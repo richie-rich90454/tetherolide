@@ -1,0 +1,315 @@
+[
+  {
+    "id": "opencode-go",
+    "displayName": "OpenCode Go",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://opencode.ai/zen/go",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "opencode-go-anthropic",
+    "displayName": "OpenCode Go (Anthropic Messages)",
+    "protocol": "anthropic",
+    "baseUrl": "https://opencode.ai/zen/go",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "openai",
+    "displayName": "OpenAI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.openai.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "anthropic",
+    "displayName": "Anthropic",
+    "protocol": "anthropic",
+    "baseUrl": "https://api.anthropic.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "google-gemini-openai",
+    "displayName": "Google Gemini (OpenAI compatibility)",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "authType": "api-key",
+    "modelsPath": "/v1beta/openai/models",
+    "metadataJson": "{\"chatPath\":\"/v1beta/openai/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "openrouter",
+    "displayName": "OpenRouter",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://openrouter.ai/api",
+    "authType": "api-key",
+    "modelsPath": "/api/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "deepseek",
+    "displayName": "DeepSeek",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.deepseek.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "xai",
+    "displayName": "xAI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.x.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "mistral",
+    "displayName": "Mistral AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.mistral.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "perplexity",
+    "displayName": "Perplexity",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.perplexity.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "groq",
+    "displayName": "Groq",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.groq.com/openai",
+    "authType": "api-key",
+    "modelsPath": "/openai/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "together",
+    "displayName": "Together AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.together.xyz",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "fireworks",
+    "displayName": "Fireworks AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.fireworks.ai/inference",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "cerebras",
+    "displayName": "Cerebras",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.cerebras.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "sambanova",
+    "displayName": "SambaNova",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.sambanova.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "nvidia-nim",
+    "displayName": "NVIDIA NIM",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://integrate.api.nvidia.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "huggingface-inference",
+    "displayName": "Hugging Face Inference",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://router.huggingface.co",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "deepinfra",
+    "displayName": "DeepInfra",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.deepinfra.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"chatPath\":\"/v1/openai/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "novita",
+    "displayName": "Novita AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.novita.ai",
+    "authType": "api-key",
+    "modelsPath": "/v3/openai/models",
+    "metadataJson": "{\"chatPath\":\"/v3/openai/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "siliconflow",
+    "displayName": "SiliconFlow",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.siliconflow.cn",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "nebius",
+    "displayName": "Nebius AI Studio",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.studio.nebius.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "hyperbolic",
+    "displayName": "Hyperbolic",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.hyperbolic.xyz",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "ai21",
+    "displayName": "AI21 Labs",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.ai21.com",
+    "authType": "api-key",
+    "modelsPath": "/studio/v1/models",
+    "metadataJson": "{\"chatPath\":\"/studio/v1/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "zhipu",
+    "displayName": "Zhipu AI (BigModel)",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://open.bigmodel.cn",
+    "authType": "api-key",
+    "modelsPath": "/api/paas/v4/models",
+    "metadataJson": "{\"chatPath\":\"/api/paas/v4/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "moonshot",
+    "displayName": "Moonshot AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.moonshot.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "minimax",
+    "displayName": "MiniMax",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.minimax.io",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "volcengine-ark",
+    "displayName": "ByteDance Volcengine Ark",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://ark.cn-beijing.volces.com",
+    "authType": "api-key",
+    "modelsPath": "/api/v3/models",
+    "metadataJson": "{\"chatPath\":\"/api/v3/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "01-ai",
+    "displayName": "01.AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.01.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "localai",
+    "displayName": "LocalAI",
+    "protocol": "openai-compatible",
+    "baseUrl": "http://localhost:8080",
+    "authType": "none",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "llama-cpp-server",
+    "displayName": "llama.cpp server",
+    "protocol": "openai-compatible",
+    "baseUrl": "http://localhost:8080",
+    "authType": "none",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "lmstudio",
+    "displayName": "LM Studio",
+    "protocol": "openai-compatible",
+    "baseUrl": "http://localhost:1234",
+    "authType": "none",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "vllm",
+    "displayName": "vLLM",
+    "protocol": "openai-compatible",
+    "baseUrl": "http://localhost:8000",
+    "authType": "none",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "ollama",
+    "displayName": "Ollama",
+    "protocol": "ollama",
+    "baseUrl": "http://localhost:11434",
+    "authType": "none",
+    "modelsPath": "/api/tags",
+    "builtIn": true
+  },
+  {
+    "id": "custom-openai-compatible",
+    "displayName": "Custom OpenAI-compatible endpoint",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"requiresEndpoint\":true}",
+    "builtIn": true
+  }
+]

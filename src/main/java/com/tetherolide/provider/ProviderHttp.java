@@ -1,0 +1,131 @@
+package com.tetherolide.provider;
+
+import com.tetherolide.domain.ProviderAccount;
+import com.tetherolide.domain.ProviderDescriptor;
+import com.tetherolide.security.CredentialStore;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Shared HTTP client, worker pool and request helpers for protocol adapters. */
+final class ProviderHttp {
+
+    static final HttpClient CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(15))
+            .build();
+
+    private static final ExecutorService EXECUTOR =
+            Executors.newFixedThreadPool(8, new ProviderThreadFactory());
+
+    private ProviderHttp() {
+    }
+
+    static ExecutorService executor() {
+        return EXECUTOR;
+    }
+
+    static String base(InferenceRequest request, ProviderDescriptor descriptor,
+                       ProviderAccount account) throws IOException {
+        String base = "";
+        if (request != null && request.getBaseUrl() != null) {
+            base = request.getBaseUrl();
+        }
+        if (base.length() == 0 && account != null && account.getEndpoint() != null) {
+            base = account.getEndpoint();
+        }
+        if (base.length() == 0 && descriptor != null && descriptor.getBaseUrl() != null) {
+            base = descriptor.getBaseUrl();
+        }
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (base.length() == 0) {
+            throw new IOException("Provider endpoint is not configured");
+        }
+        return base;
+    }
+
+    static String url(String base, String path) throws IOException {
+        String normalized = base;
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        String suffix = path == null ? "" : path;
+        if (suffix.length() > 0 && !suffix.startsWith("/")) {
+            suffix = "/" + suffix;
+        }
+        String target = normalized + suffix;
+        try {
+            URI.create(target);
+        } catch (IllegalArgumentException error) {
+            throw new IOException("Invalid provider URL", error);
+        }
+        return target;
+    }
+
+    static HttpResponse<InputStream> send(HttpRequest request) throws IOException {
+        try {
+            return CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        } catch (InterruptedException interrupted) {
+            // Restoring the interrupt flag lets cancellation propagate to the worker.
+            Thread.currentThread().interrupt();
+            throw new IOException("Provider request interrupted", interrupted);
+        }
+    }
+
+    static String secret(CredentialStore store, ProviderAccount account) throws IOException {
+        if (account == null || account.getCredentialRef() == null
+                || account.getCredentialRef().length() == 0) {
+            return "";
+        }
+        return store.read(account.getCredentialRef());
+    }
+
+    static HttpRequest.Builder authorized(String target, String secret, String headerName) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(target))
+                .timeout(Duration.ofSeconds(180));
+        if (secret.length() > 0) {
+            if ("x-api-key".equals(headerName)) {
+                builder.header("x-api-key", secret);
+            } else {
+                builder.header("Authorization", "Bearer " + secret);
+            }
+        }
+        return builder;
+    }
+
+    static String limitedText(InputStream stream, int maxBytes) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        while (true) {
+            int count = stream.read(chunk);
+            if (count < 0) {
+                break;
+            }
+            if (output.size() + count > maxBytes) {
+                throw new IOException("Response body exceeds " + maxBytes + " bytes");
+            }
+            output.write(chunk, 0, count);
+        }
+        return new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    static String metadataField(String metadataJson, String name) {
+        if (metadataJson == null || metadataJson.length() == 0) {
+            return "";
+        }
+        try {
+            String value = Json.field(metadataJson, name);
+            return value == null ? "" : value;
+        } catch (IOException malformedMetadata) {
+            return "";
+        }
+    }
+}
