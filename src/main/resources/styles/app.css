@@ -272,6 +272,15 @@
     -fx-padding: 7 9 7 9;
 }
 
+.prompt-text,
+.text-field .prompt-text, .password-field .prompt-text,
+.combo-box .prompt-text, .search-field .prompt-text,
+.text-area .prompt-text {
+    -fx-fill: -t-muted;
+    -fx-text-fill: -t-muted;
+    -fx-opacity: 1;
+}
+
 .list-view {
     -fx-background-color: transparent;
     -fx-control-inner-background: transparent;

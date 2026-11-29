@@ -6,8 +6,17 @@ import com.tetherolide.conversation.ConversationService;
 import com.tetherolide.diagnostics.Diagnostics;
 import com.tetherolide.domain.Ids;
 import com.tetherolide.harness.HarnessRegistry;
+import com.tetherolide.knowledge.KnowledgeRepository;
+import com.tetherolide.knowledge.KnowledgeService;
+import com.tetherolide.lab.ModelLabService;
+import com.tetherolide.lab.PromptPresetStore;
 import com.tetherolide.mcp.McpManager;
+import com.tetherolide.platform.RuntimeProfile;
+import com.tetherolide.platform.TaskExecutor;
+import com.tetherolide.plugin.PluginRegistry;
 import com.tetherolide.policy.DefaultPermissionEngine;
+import com.tetherolide.search.SearchService;
+import com.tetherolide.token.adapters.TokenizerRegistry;
 import com.tetherolide.policy.AuditLog;
 import com.tetherolide.security.CredentialStore;
 import com.tetherolide.security.EncryptedCredentialStore;
@@ -53,6 +62,13 @@ public class AppState {
     private final AgentCoordinator agents;
     private final ConversationService conversations;
     private final Diagnostics diagnostics;
+    private final KnowledgeService knowledge;
+    private final SearchService search;
+    private final ModelLabService modelLab;
+    private final PromptPresetStore promptPresets;
+    private final TokenizerRegistry tokenizers;
+    private final PluginRegistry plugins;
+    private final TaskExecutor executor;
     private String theme = "dark";
 
     private AppState(Path dataDirectoryValue) throws Exception {
@@ -88,6 +104,18 @@ public class AppState {
         this.agents = new AgentCoordinator(agentStore, cacheMetrics);
         this.conversations = new ConversationService(conversationRepository);
         this.diagnostics = new Diagnostics(database, agents, cacheMetrics);
+        this.knowledge = new KnowledgeService(new KnowledgeRepository(database));
+        this.search = new SearchService(database);
+        this.modelLab = new ModelLabService(providers);
+        this.promptPresets = new PromptPresetStore(dataDirectory.resolve("prompt-presets.json"));
+        this.tokenizers = new TokenizerRegistry(null);
+        this.plugins = new PluginRegistry(dataDirectory.resolve("plugins"));
+        try {
+            plugins.loadDirectory();
+        } catch (java.io.IOException error) {
+            settings.put("plugin.load.error", error.getMessage());
+        }
+        this.executor = RuntimeProfile.detect().createExecutor();
         this.theme = settings.get("theme", "dark");
     }
 
@@ -157,6 +185,34 @@ public class AppState {
         return harnesses;
     }
 
+    public KnowledgeService getKnowledge() {
+        return knowledge;
+    }
+
+    public SearchService getSearch() {
+        return search;
+    }
+
+    public ModelLabService getModelLab() {
+        return modelLab;
+    }
+
+    public PromptPresetStore getPromptPresets() {
+        return promptPresets;
+    }
+
+    public TokenizerRegistry getTokenizers() {
+        return tokenizers;
+    }
+
+    public PluginRegistry getPlugins() {
+        return plugins;
+    }
+
+    public TaskExecutor getExecutor() {
+        return executor;
+    }
+
     public CacheMetrics getCacheMetrics() {
         return cacheMetrics;
     }
@@ -184,7 +240,9 @@ public class AppState {
 
     public void close() {
         agents.shutdown();
+        executor.shutdown();
         mcp.stop();
+        plugins.stopAll();
         database.close();
     }
 }
