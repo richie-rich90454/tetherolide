@@ -16,6 +16,7 @@ public final class ComparisonListener implements StreamListener {
     private volatile TokenUsage usage;
     private volatile String error = "";
     private volatile boolean completed;
+    private volatile boolean cancelled;
 
     public ComparisonListener(int maximumChars) {
         this.maxChars = maximumChars > 0 ? maximumChars : 65536;
@@ -55,6 +56,16 @@ public final class ComparisonListener implements StreamListener {
 
     public boolean await(int seconds) throws InterruptedException {
         return this.finished.await(seconds, TimeUnit.SECONDS);
+    }
+
+    public void cancel() {
+        // Why: a cancelled side must wake immediately even if its provider never responds.
+        this.cancelled = true;
+        this.finished.countDown();
+    }
+
+    public boolean isCancelled() {
+        return this.cancelled;
     }
 
     public String getOutput() {

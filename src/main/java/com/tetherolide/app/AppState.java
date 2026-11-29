@@ -261,6 +261,7 @@ public class AppState {
     public void close() {
         agents.shutdown();
         executor.shutdown();
+        modelLab.close();
         mcp.stop();
         plugins.stopAll();
         database.close();
