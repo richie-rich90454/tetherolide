@@ -6,6 +6,7 @@ import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import com.tetherolide.stress.StressFiles;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Assertions;
@@ -34,14 +35,16 @@ public class DatabaseBenchmarkTest {
             UUID conversationId = conversation.getId();
 
             long appendStart = System.nanoTime();
+            ArrayList<ChatMessage> batch = new ArrayList<ChatMessage>();
             for (int index = 0; index < rows; index++) {
                 ChatMessage message = new ChatMessage();
                 message.setConversationId(conversationId);
                 message.setRole(index % 2 == 0 ? "user" : "assistant");
                 message.setText("benchmark marker anchor" + index + " shared token");
                 message.setCreatedAt(1000L + index);
-                repository.appendMessage(message);
+                batch.add(message);
             }
+            repository.appendMessages(batch);
             long appendElapsed = System.nanoTime() - appendStart;
 
             long coldStart = System.nanoTime();

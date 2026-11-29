@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -189,6 +190,90 @@ public final class ConversationRepository {
                 transaction.close();
             }
         }
+    }
+
+    /** Appends a whole batch in one transaction so only one commit reaches disk. */
+    public int appendMessages(List<ChatMessage> messages) {
+        if (messages == null || messages.size() == 0) {
+            return 0;
+        }
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            Connection connection = transaction.connection();
+            HashMap<UUID, Long> nextSequences = this.loadNextSequences(connection, messages);
+            BatchWriter writer = new BatchWriter(connection);
+            try {
+                for (int index = 0; index < messages.size(); index++) {
+                    ChatMessage message = messages.get(index);
+                    UUID conversationId = message.getConversationId();
+                    Long current = nextSequences.get(conversationId);
+                    long sequence = current == null ? 1L : current.longValue();
+                    nextSequences.put(conversationId, Long.valueOf(sequence + 1L));
+                    message.setSequence(sequence);
+                    byte[] documentId = StorageIds.toBytes(message.getId());
+                    writer.addMessage(message, sequence);
+                    writer.touchConversation(message);
+                    writer.removePostings(documentId);
+                    writer.mergeDocument(message, documentId);
+                    List<String> terms = this.tokens(message.getText());
+                    for (int termIndex = 0; termIndex < terms.size(); termIndex++) {
+                        byte[] termId = writer.termId(terms.get(termIndex));
+                        writer.addPosting(termId, documentId);
+                    }
+                }
+                writer.execute();
+            } finally {
+                writer.close();
+            }
+            transaction.commit();
+            return messages.size();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not append " + messages.size() + " messages", error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    private HashMap<UUID, Long> loadNextSequences(Connection connection, List<ChatMessage> messages)
+            throws SQLException {
+        ArrayList<UUID> conversationIds = new ArrayList<UUID>();
+        for (int index = 0; index < messages.size(); index++) {
+            UUID conversationId = messages.get(index).getConversationId();
+            if (!conversationIds.contains(conversationId)) {
+                conversationIds.add(conversationId);
+            }
+        }
+        StringBuilder placeholders = new StringBuilder();
+        for (int index = 0; index < conversationIds.size(); index++) {
+            if (index > 0) {
+                placeholders.append(", ");
+            }
+            placeholders.append('?');
+        }
+        HashMap<UUID, Long> nextSequences = new HashMap<UUID, Long>();
+        PreparedStatement lookup = JdbcSupport.prepare(connection,
+                "SELECT conversation_id, COALESCE(MAX(sequence_no), 0) FROM messages "
+                + "WHERE conversation_id IN (" + placeholders.toString() + ") "
+                + "GROUP BY conversation_id");
+        try {
+            for (int index = 0; index < conversationIds.size(); index++) {
+                lookup.setBytes(index + 1, StorageIds.toBytes(conversationIds.get(index)));
+            }
+            ResultSet result = lookup.executeQuery();
+            while (result.next()) {
+                UUID conversationId = StorageIds.fromBytes(result.getBytes(1));
+                nextSequences.put(conversationId, Long.valueOf(result.getLong(2) + 1L));
+            }
+        } finally {
+            lookup.close();
+        }
+        return nextSequences;
     }
 
     public List<ChatMessage> messages(UUID conversationId, int limit, long beforeSequence) {
@@ -468,6 +553,131 @@ public final class ConversationRepository {
             } catch (SQLException ignored) {
                 // A failed close must not hide the original repository error.
             }
+        }
+    }
+
+    private static void closeQuietly(PreparedStatement statement) {
+        if (statement != null) {
+            try {
+                statement.close();
+            } catch (SQLException ignored) {
+                // A failed close must not hide the original repository error.
+            }
+        }
+    }
+
+    /** Reuses one prepared statement per statement shape across every message in a batch. */
+    private static final class BatchWriter {
+
+        private final PreparedStatement messageInsert;
+        private final PreparedStatement conversationUpdate;
+        private final PreparedStatement postingDelete;
+        private final PreparedStatement documentMerge;
+        private final PreparedStatement termLookup;
+        private final PreparedStatement termInsert;
+        private final PreparedStatement postingMerge;
+        private final HashMap<String, byte[]> termIds;
+
+        BatchWriter(Connection connection) throws SQLException {
+            this.messageInsert = JdbcSupport.prepare(connection,
+                    "MERGE INTO messages (id, conversation_id, sequence_no, parent_message_id, role, "
+                    + "text, content_version, content_json, created_at) KEY(id) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            this.conversationUpdate = JdbcSupport.prepare(connection,
+                    "UPDATE conversations SET updated_at = ? WHERE id = ?");
+            this.postingDelete = JdbcSupport.prepare(connection,
+                    "DELETE FROM search_postings WHERE document_id = ?");
+            this.documentMerge = JdbcSupport.prepare(connection,
+                    "MERGE INTO search_documents (id, document_type, conversation_id, message_id, title, "
+                    + "created_at) KEY(id) VALUES (?, 'message', ?, ?, NULL, ?)");
+            this.termLookup = JdbcSupport.prepare(connection,
+                    "SELECT id FROM search_terms WHERE term = ?");
+            this.termInsert = JdbcSupport.prepare(connection,
+                    "INSERT INTO search_terms (id, term) VALUES (?, ?)");
+            this.postingMerge = JdbcSupport.prepare(connection,
+                    "MERGE INTO search_postings (term_id, document_id, position) "
+                    + "KEY(term_id, document_id, position) VALUES (?, ?, 0)");
+            this.termIds = new HashMap<String, byte[]>();
+        }
+
+        void addMessage(ChatMessage message, long sequence) throws SQLException {
+            this.messageInsert.setBytes(1, StorageIds.toBytes(message.getId()));
+            this.messageInsert.setBytes(2, StorageIds.toBytes(message.getConversationId()));
+            this.messageInsert.setLong(3, sequence);
+            this.messageInsert.setBytes(4, StorageIds.toBytes(message.getParentMessageId()));
+            this.messageInsert.setString(5, message.getRole());
+            this.messageInsert.setString(6, message.getText());
+            this.messageInsert.setInt(7, message.getContentVersion());
+            this.messageInsert.setString(8, message.getContentJson());
+            this.messageInsert.setLong(9, message.getCreatedAt());
+            this.messageInsert.addBatch();
+        }
+
+        void touchConversation(ChatMessage message) throws SQLException {
+            this.conversationUpdate.setLong(1, message.getCreatedAt());
+            this.conversationUpdate.setBytes(2, StorageIds.toBytes(message.getConversationId()));
+            this.conversationUpdate.addBatch();
+        }
+
+        void removePostings(byte[] documentId) throws SQLException {
+            this.postingDelete.setBytes(1, documentId);
+            this.postingDelete.addBatch();
+        }
+
+        void mergeDocument(ChatMessage message, byte[] documentId) throws SQLException {
+            this.documentMerge.setBytes(1, documentId);
+            this.documentMerge.setBytes(2, StorageIds.toBytes(message.getConversationId()));
+            this.documentMerge.setBytes(3, documentId);
+            this.documentMerge.setLong(4, message.getCreatedAt());
+            this.documentMerge.addBatch();
+        }
+
+        /** Caches term identifiers because batched inserts are not visible to later lookups. */
+        byte[] termId(String term) throws SQLException {
+            byte[] cached = this.termIds.get(term);
+            if (cached != null) {
+                return cached;
+            }
+            this.termLookup.setString(1, term);
+            ResultSet result = this.termLookup.executeQuery();
+            byte[] found = null;
+            if (result.next()) {
+                found = result.getBytes(1);
+            }
+            result.close();
+            if (found == null) {
+                found = StorageIds.toBytes(UUID.randomUUID());
+                this.termInsert.setBytes(1, found);
+                this.termInsert.setString(2, term);
+                this.termInsert.addBatch();
+            }
+            this.termIds.put(term, found);
+            return found;
+        }
+
+        void addPosting(byte[] termId, byte[] documentId) throws SQLException {
+            this.postingMerge.setBytes(1, termId);
+            this.postingMerge.setBytes(2, documentId);
+            this.postingMerge.addBatch();
+        }
+
+        void execute() throws SQLException {
+            this.messageInsert.executeBatch();
+            this.conversationUpdate.executeBatch();
+            this.postingDelete.executeBatch();
+            this.documentMerge.executeBatch();
+            this.termInsert.executeBatch();
+            this.postingMerge.executeBatch();
+        }
+
+        void close() {
+            closeQuietly(this.messageInsert);
+            closeQuietly(this.conversationUpdate);
+            closeQuietly(this.postingDelete);
+            closeQuietly(this.documentMerge);
+            closeQuietly(this.termLookup);
+            closeQuietly(this.termInsert);
+            closeQuietly(this.postingMerge);
         }
     }
 }

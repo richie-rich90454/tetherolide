@@ -40,7 +40,8 @@ public final class Database implements AutoCloseable {
             throw new IllegalStateException("Could not create data directory: " + this.dataDirectory, error);
         }
         String filePath = this.dataDirectory.resolve(DB_NAME).toString().replace('\\', '/');
-        this.jdbcUrl = "jdbc:h2:file:" + filePath + ";DB_CLOSE_ON_EXIT=FALSE";
+        this.jdbcUrl = "jdbc:h2:file:" + filePath
+            + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=1000;LOCK_TIMEOUT=10000";
         this.user = "tetherolide";
         this.password = "";
         this.connectionPermits = new Semaphore(MAX_CONNECTIONS, true);

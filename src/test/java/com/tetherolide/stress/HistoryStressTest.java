@@ -5,6 +5,7 @@ import com.tetherolide.domain.Conversation;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Assertions;
@@ -33,14 +34,16 @@ public class HistoryStressTest {
             Runtime runtime = Runtime.getRuntime();
             long heapBefore = runtime.totalMemory() - runtime.freeMemory();
             long appendStart = System.nanoTime();
+            ArrayList<ChatMessage> batch = new ArrayList<ChatMessage>();
             for (int index = 0; index < total; index++) {
                 ChatMessage message = new ChatMessage();
                 message.setConversationId(conversationId);
                 message.setRole(index % 2 == 0 ? "user" : "assistant");
                 message.setText("history payload marker anchor" + index);
                 message.setCreatedAt(1000L + index);
-                repository.appendMessage(message);
+                batch.add(message);
             }
+            repository.appendMessages(batch);
             long appendElapsed = System.nanoTime() - appendStart;
             long heapAfter = runtime.totalMemory() - runtime.freeMemory();
             System.out.println("[stress] appended " + total + " messages in "

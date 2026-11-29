@@ -10,6 +10,10 @@ final class WriteTransaction {
     private Connection connection;
 
     WriteTransaction(Database database) throws SQLException {
+        this(database, false);
+    }
+
+    private WriteTransaction(Database database, boolean synchronous) throws SQLException {
         this.database = database;
         this.database.lockWriter();
         boolean started = false;
@@ -26,6 +30,10 @@ final class WriteTransaction {
 
     Connection connection() {
         return this.connection;
+    }
+
+    void flush() throws SQLException {
+        this.connection.commit();
     }
 
     void commit() throws SQLException {

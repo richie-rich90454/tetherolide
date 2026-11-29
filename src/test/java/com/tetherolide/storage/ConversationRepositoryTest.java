@@ -3,6 +3,7 @@ package com.tetherolide.storage;
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -115,6 +116,39 @@ public final class ConversationRepositoryTest {
         this.conversations.delete(conversation.getId());
         Assertions.assertNull(this.conversations.find(conversation.getId()));
         Assertions.assertEquals(0, this.conversations.searchCount("beta"));
+    }
+
+    @Test
+    public void batchAppendKeepsSequenceOrderSearchHitsAndPages() {
+        Conversation conversation = new Conversation();
+        this.conversations.save(conversation);
+
+        ArrayList<ChatMessage> batch = new ArrayList<ChatMessage>();
+        for (int index = 0; index < 12; index++) {
+            ChatMessage message = this.message(conversation, "batch marker anchor" + index + " shared");
+            message.setCreatedAt(1000L + index);
+            batch.add(message);
+        }
+        Assertions.assertEquals(12, this.conversations.appendMessages(batch));
+        for (int index = 0; index < batch.size(); index++) {
+            Assertions.assertEquals(index + 1L, batch.get(index).getSequence());
+        }
+
+        List<ChatMessage> page = this.conversations.messages(conversation.getId(), 5, 0);
+        Assertions.assertEquals(5, page.size());
+        Assertions.assertEquals(8L, page.get(0).getSequence());
+        Assertions.assertEquals(12L, page.get(page.size() - 1).getSequence());
+
+        Assertions.assertEquals(1, this.conversations.searchCount("anchor0"));
+        List<ChatMessage> hits = this.conversations.search("anchor0", 10, 0);
+        Assertions.assertEquals(1, hits.size());
+        Assertions.assertEquals(1L, hits.get(0).getSequence());
+        Assertions.assertEquals(12, this.conversations.searchCount("shared"));
+
+        ChatMessage next = this.message(conversation, "batch marker anchor12 shared");
+        this.conversations.appendMessage(next);
+        Assertions.assertEquals(13L, next.getSequence());
+        Assertions.assertEquals(13, this.conversations.searchCount("shared"));
     }
 
     private ChatMessage message(Conversation conversation, String text) {
