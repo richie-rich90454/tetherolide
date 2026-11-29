@@ -2,6 +2,9 @@ package com.tetherolide.conversation.advanced;
 
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
+import com.tetherolide.search.SearchHit;
+import com.tetherolide.search.SearchQuery;
+import com.tetherolide.search.SearchService;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.nio.file.Path;
@@ -19,6 +22,7 @@ public final class ConversationExporterTest {
     private Database database;
     private ConversationRepository conversations;
     private ConversationExporter exporter;
+    private SearchService search;
 
     @BeforeEach
     public void setUp() throws Exception {
@@ -27,6 +31,7 @@ public final class ConversationExporterTest {
         this.database.migrate();
         this.conversations = new ConversationRepository(this.database);
         this.exporter = new ConversationExporter(this.database);
+        this.search = new SearchService(this.database);
     }
 
     @AfterEach
@@ -76,10 +81,39 @@ public final class ConversationExporterTest {
 
         UUID firstId = this.exporter.importConversation(json);
         int before = this.conversations.list(100, 0).size();
+        SearchQuery query = new SearchQuery();
+        query.setText("repeatable");
+        query.setConversationId(firstId);
+        query.setLimit(10);
+        int firstHits = this.search.search(query).size();
+
         UUID secondId = this.exporter.importConversation(json);
 
         Assertions.assertEquals(firstId, secondId);
         Assertions.assertEquals(before, this.conversations.list(100, 0).size());
+        Assertions.assertEquals(1, firstHits);
+        Assertions.assertEquals(firstHits, this.search.search(query).size());
+    }
+
+    @Test
+    public void importedMessagesProduceSearchHits() {
+        Conversation source = AdvancedTestSupport.conversation(this.database, "Searchable import");
+        this.conversations.appendMessage(
+                AdvancedTestSupport.message(source, "importedneedle alpha", 1000L));
+        String json = this.exporter.export(source.getId());
+
+        UUID importedId = this.exporter.importConversation(json);
+        SearchQuery query = new SearchQuery();
+        query.setText("importedneedle");
+        query.setConversationId(importedId);
+        query.setLimit(10);
+        List<SearchHit> hits = this.search.search(query);
+
+        Assertions.assertEquals(1, hits.size());
+        Assertions.assertEquals(importedId, hits.get(0).getConversationId());
+        Assertions.assertEquals(this.conversations.messages(importedId, 10, 0).get(0).getId(),
+                hits.get(0).getMessageId());
+        Assertions.assertEquals(1000L, hits.get(0).getCreatedAt());
     }
 
     @Test

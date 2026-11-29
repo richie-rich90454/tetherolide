@@ -1189,6 +1189,19 @@ public class ChatView {
         }
     }
 
+    private void importConversation() {
+        if (rootPane == null || rootPane.getScene() == null) {
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Import conversation");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+        File source = chooser.showOpenDialog(rootPane.getScene().getWindow());
+        if (source != null) {
+            background.execute(new ImportTask(source.toPath()));
+        }
+    }
+
     private class PresetSelectionListener implements ChangeListener<Number> {
         public void changed(ObservableValue<? extends Number> source,
                             Number oldValue, Number newValue) {
@@ -1256,6 +1269,9 @@ public class ChatView {
             MenuItem export = new MenuItem("Export conversation (JSON)");
             export.setOnAction(new ExportHandler());
             this.getItems().add(export);
+            MenuItem importItem = new MenuItem("Import conversation (JSON)");
+            importItem.setOnAction(new ImportHandler());
+            this.getItems().add(importItem);
         }
     }
 
@@ -1318,6 +1334,12 @@ public class ChatView {
         }
     }
 
+    private class ImportHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            importConversation();
+        }
+    }
+
     private class UpdateFlagTask implements Runnable {
         private final UUID conversationId;
         private final boolean value;
@@ -1363,6 +1385,61 @@ public class ChatView {
                 Platform.runLater(new AddToolEvent("Could not export conversation: "
                     + error.getMessage()));
             }
+        }
+    }
+
+    private class ImportTask implements Runnable {
+        private final Path source;
+
+        ImportTask(Path value) {
+            this.source = value;
+        }
+
+        public void run() {
+            try {
+                String json = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+                UUID importedId = state.getConversationExporter().importConversation(json);
+                List<Conversation> conversations = state.getConversations().list(PAGE_SIZE, 0);
+                Platform.runLater(new ImportSucceeded(importedId, conversations));
+            } catch (Exception error) {
+                Platform.runLater(new ImportFailed(error.getMessage()));
+            }
+        }
+    }
+
+    private class ImportSucceeded implements Runnable {
+        private final UUID importedId;
+        private final List<Conversation> conversations;
+
+        ImportSucceeded(UUID idValue, List<Conversation> value) {
+            this.importedId = idValue;
+            this.conversations = value;
+        }
+
+        public void run() {
+            cachedConversations.clear();
+            cachedConversations.addAll(conversations);
+            searchField.clear();
+            applyFilter("");
+            int index = conversationIds.indexOf(importedId);
+            if (index >= 0) {
+                // Clearing first makes the selection listener fire even for the same row.
+                conversationList.getSelectionModel().clearSelection();
+                conversationList.getSelectionModel().select(index);
+            }
+            addToolRow("Conversation imported.");
+        }
+    }
+
+    private class ImportFailed implements Runnable {
+        private final String message;
+
+        ImportFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            addToolRow("Could not import conversation: " + message);
         }
     }
 

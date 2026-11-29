@@ -2,6 +2,9 @@ package com.tetherolide.conversation.advanced;
 
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
+import com.tetherolide.search.SearchHit;
+import com.tetherolide.search.SearchQuery;
+import com.tetherolide.search.SearchService;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.nio.file.Path;
@@ -19,6 +22,7 @@ public final class ConversationBrancherTest {
     private Database database;
     private ConversationRepository conversations;
     private ConversationBrancher brancher;
+    private SearchService search;
 
     @BeforeEach
     public void setUp() throws Exception {
@@ -27,6 +31,7 @@ public final class ConversationBrancherTest {
         this.database.migrate();
         this.conversations = new ConversationRepository(this.database);
         this.brancher = new ConversationBrancher(this.database);
+        this.search = new SearchService(this.database);
     }
 
     @AfterEach
@@ -69,6 +74,29 @@ public final class ConversationBrancherTest {
         List<ChatMessage> original = this.conversations.messages(source.getId(), 10, 0);
         Assertions.assertEquals(4, original.size());
         Assertions.assertEquals(second.getId(), original.get(1).getId());
+    }
+
+    @Test
+    public void branchCopiesAreSearchableButSkippedSuffixIsNot() {
+        Conversation source = AdvancedTestSupport.conversation(this.database, "Branch search");
+        ChatMessage first = AdvancedTestSupport.message(source, "branchneedle alpha", 1000L);
+        this.conversations.appendMessage(first);
+        ChatMessage second = AdvancedTestSupport.message(source, "skippedneedle beta", 2000L);
+        this.conversations.appendMessage(second);
+
+        UUID branchId = this.brancher.branch(source.getId(), first.getId(), "Branch search");
+        SearchQuery query = new SearchQuery();
+        query.setConversationId(branchId);
+        query.setLimit(10);
+
+        query.setText("branchneedle");
+        List<SearchHit> hits = this.search.search(query);
+        Assertions.assertEquals(1, hits.size());
+        Assertions.assertEquals(this.conversations.messages(branchId, 10, 0).get(0).getId(),
+                hits.get(0).getMessageId());
+
+        query.setText("skippedneedle");
+        Assertions.assertEquals(0, this.search.search(query).size());
     }
 
     @Test

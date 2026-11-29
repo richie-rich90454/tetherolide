@@ -53,7 +53,6 @@ public final class ConversationBrancher {
             }
             this.insertConversation(connection, branchId, source, branchTitle, fromMessageId);
             this.insertPrefix(connection, branchId, messages, endIndex);
-            // shortcut: branched messages are not added to the inverted search index.
             connection.commit();
             return branchId;
         } catch (SQLException error) {
@@ -117,6 +116,7 @@ public final class ConversationBrancher {
             if (sourceParent != null) {
                 parentId = newIds.get(sourceParent);
             }
+            long createdAt = this.parseLong(fields.get("createdAt"), System.currentTimeMillis());
             PreparedStatement statement = AdvancedJdbc.prepare(connection,
                     "INSERT INTO messages (id, conversation_id, sequence_no, parent_message_id, "
                     + "role, text, content_version, content_json, created_at) "
@@ -130,11 +130,13 @@ public final class ConversationBrancher {
                 statement.setString(6, this.text(fields.get("text")));
                 statement.setInt(7, (int) this.parseLong(fields.get("contentVersion"), 1L));
                 statement.setString(8, this.text(fields.get("contentJson")));
-                statement.setLong(9, this.parseLong(fields.get("createdAt"), System.currentTimeMillis()));
+                statement.setLong(9, createdAt);
                 statement.executeUpdate();
             } finally {
                 statement.close();
             }
+            ConversationIndexer.index(connection, messageId, branchId,
+                this.text(fields.get("text")), createdAt);
         }
     }
 
