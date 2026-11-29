@@ -34,11 +34,11 @@ public enum AgentState {
                 || next == PAUSED || next == FAILED || next == CANCELLED;
         }
         if (this == WAITING_FOR_MODEL) {
-            return next == EXECUTING || next == WAITING_FOR_APPROVAL
+            return next == EXECUTING || next == WAITING_FOR_APPROVAL || next == COMPLETED
                 || next == FAILED || next == PAUSED || next == CANCELLED;
         }
         if (this == WAITING_FOR_APPROVAL) {
-            return next == EXECUTING || next == PAUSED || next == CANCELLED;
+            return next == EXECUTING || next == COMPLETED || next == PAUSED || next == CANCELLED;
         }
         if (this == EXECUTING) {
             return next == WAITING_FOR_MODEL || next == WAITING_FOR_APPROVAL
