@@ -18,6 +18,7 @@ if ($LASTEXITCODE -ne 0) {
 
 jpackage --type app-image --name Tetherolide --app-version 0.1.0 `
     --input target --main-jar (Split-Path $jar -Leaf) `
+    --main-class com.tetherolide.bootstrap.Launcher `
     --runtime $jlinkOutput --dest $OutputDirectory --java-options "-Dfile.encoding=UTF-8"
 if ($LASTEXITCODE -ne 0) {
     throw "jpackage failed"

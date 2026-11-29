@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Scope: CI verifies source policy, bytecode target and runtime compatibility only.
+# Platform packaging is not built or claimed verified here. Use the manual
+# Release workflow to produce Windows, macOS and Linux distributions.
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Install 17 first so the second setup leaves JAVA_HOME and PATH on JDK 25.
+      - name: Set up JDK 17 for runtime smoke
+        id: java17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up JDK 25 as the build JDK
+        id: java25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Compile on JDK 25
+        run: bash ./mvnw -B -DskipTests compile
+
+      # Full suite: unit, integration, storage/migration, provider protocol,
+      # security, AP CSA syntax and complexity benchmarks.
+      - name: Run full test suite
+        run: bash ./mvnw -B test
+
+      # javap-based check; no pom changes and no relaxed syntax rules.
+      - name: Verify Java 17 bytecode compatibility
+        run: pwsh -NoProfile -File ./scripts/development/verify-java17.ps1
+
+      - name: Resolve runtime classpath
+        run: >-
+          bash ./mvnw -B
+          org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath
+          -Dmdep.outputFile=target/runtime-classpath.txt
+
+      - name: Runtime smoke on JDK 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          DATA_DIR="$(mktemp -d)"
+          LOG="target/smoke-jdk17.log"
+          CP="target/classes:$(cat target/runtime-classpath.txt)"
+          set +e
+          timeout -k 5s 25s "${{ steps.java17.outputs.path }}/bin/java" \
+            -Dtetherolide.data.dir="$DATA_DIR" -cp "$CP" \
+            com.tetherolide.bootstrap.Launcher --data-dir="$DATA_DIR" \
+            > "$LOG" 2>&1
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -eq 124 ] || [ "$STATUS" -eq 137 ]; then
+            echo "JDK 17 runtime smoke: Launcher stayed alive for the bounded window."
+          elif grep -Eqi 'Unable to open DISPLAY|Cannot open display|no DISPLAY|JavaFX runtime components|Toolkit not initialized' "$LOG"; then
+            echo "::warning::JDK 17 runtime smoke attempted, but JavaFX needs a display that this headless runner does not provide. Bytecode compatibility is verified by the javap check; full UI startup is NOT verified here."
+            cat "$LOG"
+          else
+            echo "JDK 17 runtime smoke failed with exit code $STATUS:"
+            cat "$LOG"
+            exit 1
+          fi
+
+      - name: Runtime smoke on JDK 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          DATA_DIR="$(mktemp -d)"
+          LOG="target/smoke-jdk25.log"
+          CP="target/classes:$(cat target/runtime-classpath.txt)"
+          set +e
+          timeout -k 5s 25s "${{ steps.java25.outputs.path }}/bin/java" \
+            -Dtetherolide.data.dir="$DATA_DIR" -cp "$CP" \
+            com.tetherolide.bootstrap.Launcher --data-dir="$DATA_DIR" \
+            > "$LOG" 2>&1
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -eq 124 ] || [ "$STATUS" -eq 137 ]; then
+            echo "JDK 25 runtime smoke: Launcher stayed alive for the bounded window."
+          elif grep -Eqi 'Unable to open DISPLAY|Cannot open display|no DISPLAY|JavaFX runtime components|Toolkit not initialized' "$LOG"; then
+            echo "::warning::JDK 25 runtime smoke attempted, but JavaFX needs a display that this headless runner does not provide. Bytecode compatibility is verified by the javap check; full UI startup is NOT verified here."
+            cat "$LOG"
+          else
+            echo "JDK 25 runtime smoke failed with exit code $STATUS:"
+            cat "$LOG"
+            exit 1
+          fi
+
+      - name: Upload surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/**
+          if-no-files-found: warn

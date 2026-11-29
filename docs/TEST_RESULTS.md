@@ -26,4 +26,13 @@ Coverage by area:
 
 Live provider services were not called. Local HTTP servers and child-process JSON-RPC fixtures provide deterministic protocol coverage. Git tool test uses a temporary repository.
 
-Outstanding verification: Java 17 startup, Java 25 packaged startup, macOS and Linux runtime tests, installer/portable parity, and live-provider compatibility with real credentials.
+Runtime smoke checks on Windows:
+
+| Runtime | Command | Result |
+|---|---|---|
+| JDK 25.0.1 | `java -cp "target/classes;<deps>" com.tetherolide.bootstrap.Launcher --data-dir=target/app-data` | process remained healthy for 10 s, no exceptions |
+| Temurin JRE 17.0.21.1 | same command with JRE 17 java.exe | process remained healthy for 10 s, no exceptions |
+
+Both runs emit the expected "classes were loaded from unnamed module" warning because they use a classpath launch; packaged jlink/jpackage launches use modules and avoid that warning.
+
+Outstanding verification: Java 25 packaged startup, macOS and Linux runtime tests, installer/portable parity, and live-provider compatibility with real credentials.
