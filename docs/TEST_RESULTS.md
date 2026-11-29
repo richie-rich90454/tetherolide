@@ -4,35 +4,36 @@ Last full run: 2026-11-29, Windows, JDK 25.0.1, Maven 3.9.14, JavaFX classifier 
 
 ```text
 mvn clean test
-Tests run: 71, Failures: 0, Errors: 0, Skipped: 0
-BUILD SUCCESS (12.8 s)
+Tests run: 233, Failures: 0, Errors: 0, Skipped: 1
+BUILD SUCCESS
 ```
+
+The single skipped test is `DiskFailureTest`, which requires a POSIX read-only directory and is skipped by an explicit assumption on Windows. It is not a disabled test.
 
 Coverage by area:
 
-| Area | Tests | Result |
-|---|---|---|
-| Domain, agent state and tool-call parsing | 3 | pass |
-| Context budgeting, token accounting, cache metrics | 9 | pass |
-| Native agent execution with a tool call | 1 | pass |
-| H2 migrations, repositories, attachments, backup | 10 | pass |
-| Provider profiles, OpenAI/Anthropic/Ollama protocols, SSE, cancellation, credentials | 15 | pass |
-| Permission engine, audit chain, filesystem/terminal/git tools | 11 | pass |
-| MCP configuration, untrusted denial and stdio JSON-RPC protocol | 4 | pass |
-| Harness descriptors, ACP and Codex local protocol sessions | 5 | pass |
-| Composition root and credential non-leakage | 2 | pass |
-| AP CSA syntax enforcement | 1 | pass |
-| Complexity benchmarks | 2 | pass |
-
-Live provider services were not called. Local HTTP servers and child-process JSON-RPC fixtures provide deterministic protocol coverage. Git tool test uses a temporary repository.
+| Area | Result |
+|---|---|
+| H2 migrations (V1 + V2), repositories, attachments, backup/restore manifest | pass |
+| Provider protocols (OpenAI, Anthropic, Ollama), SSE/NDJSON, cancellation, credentials | pass |
+| OAuth2 PKCE, device authorization, refresh, token reference storage | pass |
+| Permission engine, audit hash chain, filesystem/terminal/Git tools | pass |
+| Native agent loop, checkpoints, native subagent delegation, failure propagation | pass |
+| Context budgeting, token estimators and adapters, cache accounting | pass |
+| Indexed search, knowledge library, model comparison, prompt presets | pass |
+| MCP stdio and HTTP/SSE protocol fixtures, untrusted tool denial | pass |
+| ACP, Codex, OpenCode, Claude Code adapters against local protocol fixtures | pass |
+| Plugin manifests, integrity, stdio/HTTP/WebSocket transports, trust enforcement | pass |
+| Conversation export/import, branching, flags, Markdown rendering | pass |
+| AP CSA syntax enforcement across main, test, and example sources | pass |
+| Stress, restart recovery, failure injection and bounded concurrency | pass |
+| Complexity benchmarks | pass |
 
 Runtime smoke checks on Windows:
 
-| Runtime | Command | Result |
-|---|---|---|
-| JDK 25.0.1 | `java -cp "target/classes;<deps>" com.tetherolide.bootstrap.Launcher --data-dir=target/app-data` | process remained healthy for 10 s, no exceptions |
-| Temurin JRE 17.0.21.1 | same command with JRE 17 java.exe | process remained healthy for 10 s, no exceptions |
+| Runtime | Result |
+|---|---|
+| JDK 25.0.1, classpath Launcher | healthy for 10 s, no exceptions |
+| Temurin JRE 17.0.21.1, classpath Launcher | healthy for 10 s, no exceptions |
 
-Both runs emit the expected "classes were loaded from unnamed module" warning because they use a classpath launch; packaged jlink/jpackage launches use modules and avoid that warning.
-
-Outstanding verification: Java 25 packaged startup, macOS and Linux runtime tests, installer/portable parity, and live-provider compatibility with real credentials.
+Outstanding verification: jlink/jpackage distributions, macOS and Linux runtime tests, installer/portable parity, and live provider compatibility with real credentials. No live paid provider call is made in the ordinary suite.

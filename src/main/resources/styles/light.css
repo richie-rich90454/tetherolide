@@ -44,3 +44,16 @@
 .badge-experimental {
     -fx-background-color: #fff8e5;
 }
+
+.root .prompt-text,
+.root .text-field .prompt-text, .root .password-field .prompt-text,
+.root .combo-box .prompt-text, .root .search-field .prompt-text,
+.root .text-area .prompt-text {
+    -fx-fill: #57606a;
+    -fx-text-fill: #57606a;
+    -fx-opacity: 1;
+}
+
+.text-input {
+    -fx-prompt-text-fill: #57606a;
+}
