@@ -13,6 +13,17 @@ Interpretation: hash-based deduplication and indexed retrieval avoid the large c
 factors of repeated linear scans. The context builder keeps the stable prefix unchanged
 so provider-side prompt-cache prefixes remain reusable.
 
-Not yet measured: heap/RSS at idle, 100,000-message history memory, allocation rate, GC
-pauses, streaming throughput, database latency under stress, and cold/warm startup.
-Provisional targets in `FULL_PLAN.md` remain unclaimed.
+Additional reproducible workloads were added:
+
+```text
+.\mvnw.cmd test "-Dtest=MemoryBenchmarkTest,DatabaseBenchmarkTest"
+powershell -File scripts/benchmark/profile.ps1 -Seconds 30
+powershell -File scripts/benchmark/memory.ps1 -Seconds 20 -Heap 256m
+```
+
+The stress suite also reports a 50-message indexed page read in roughly 24 ms on this machine
+(`-Dtetherolide.stress.messages` controls corpus size).
+
+Not yet measured: steady-state idle heap/RSS, allocation rate, GC pauses, streaming throughput,
+cold/warm startup, and packaged-runtime overhead. Provisional targets in `FULL_PLAN.md` remain
+unclaimed until those measurements exist.
