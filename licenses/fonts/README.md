@@ -1,0 +1,1 @@
+No font binaries are bundled. The UI requests Noto Sans and falls back to Segoe UI or the platform sans-serif font. If Noto Sans is bundled in a future release, its SIL Open Font License notice must be added here.
