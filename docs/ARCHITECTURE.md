@@ -9,8 +9,9 @@ implementation. It deliberately records only decisions that other files depend o
 
 ## Layering
 
-`ui` -> `app` -> `conversation` / `agent` / `context` / `policy` / `tool` -> `provider` / `storage` -> JDK.
-Domain types live in `com.tetherolide.domain` and have no dependency on JavaFX.
+`ui` -> `app` -> `conversation` / `agent` / `context` / `policy` / `tool` / `knowledge` / `lab` / `search`
+-> `provider` / `storage` -> JDK. Domain types live in `com.tetherolide.domain` and have no dependency
+on JavaFX. Cross-cutting packages: `mcp`, `harness`, `plugin`, `platform`, `security`, `diagnostics`.
 
 ## Language policy
 

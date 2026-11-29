@@ -16,7 +16,7 @@ Development JDK: 25. Target bytecode: Java 17.
 Optional portable data directory:
 
 ```text
-java -Djavafx.platform=win -jar target/tetherolide-0.1.0-SNAPSHOT.jar --data-dir=./data
+java -cp "target/classes;<dependencies>" com.tetherolide.bootstrap.Launcher --data-dir=./data
 ```
 
 ## Architecture
