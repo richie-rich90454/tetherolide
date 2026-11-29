@@ -1,0 +1,2 @@
+# One classpath-relative script per line, in ascending version order.
+V1__initial.sql

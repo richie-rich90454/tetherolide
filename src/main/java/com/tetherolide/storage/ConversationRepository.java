@@ -1,0 +1,473 @@
+package com.tetherolide.storage;
+
+import com.tetherolide.domain.ChatMessage;
+import com.tetherolide.domain.Conversation;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+/** Stores conversations, messages, and their incremental inverted index. */
+public final class ConversationRepository {
+
+    private final Database database;
+
+    public ConversationRepository(Database database) {
+        this.database = database;
+    }
+
+    public void save(Conversation conversation) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
+                    "MERGE INTO conversations (id, mode, title, created_at, updated_at, pinned, "
+                    + "archived, metadata_json) KEY(id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+            try {
+                statement.setBytes(1, StorageIds.toBytes(conversation.getId()));
+                statement.setString(2, conversation.getMode());
+                statement.setString(3, conversation.getTitle());
+                statement.setLong(4, conversation.getCreatedAt());
+                statement.setLong(5, conversation.getUpdatedAt());
+                statement.setBoolean(6, conversation.isPinned());
+                statement.setBoolean(7, conversation.isArchived());
+                statement.setString(8, conversation.getMetadataJson());
+                statement.executeUpdate();
+            } finally {
+                statement.close();
+            }
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not save conversation " + conversation.getId(), error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    public Conversation find(UUID id) {
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT id, mode, title, created_at, updated_at, pinned, archived, metadata_json "
+                    + "FROM conversations WHERE id = ?");
+            try {
+                statement.setBytes(1, StorageIds.toBytes(id));
+                ResultSet result = statement.executeQuery();
+                if (result.next()) {
+                    return this.readConversation(result);
+                }
+            } finally {
+                statement.close();
+            }
+            return null;
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not read conversation " + id, error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    public List<Conversation> list(int limit, int offset) {
+        ArrayList<Conversation> conversations = new ArrayList<Conversation>();
+        if (limit <= 0) {
+            return conversations;
+        }
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT id, mode, title, created_at, updated_at, pinned, archived, metadata_json "
+                    + "FROM conversations ORDER BY pinned DESC, updated_at DESC, id "
+                    + "LIMIT ? OFFSET ?");
+            try {
+                statement.setInt(1, limit);
+                statement.setInt(2, Math.max(offset, 0));
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    conversations.add(this.readConversation(result));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not list conversations", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return conversations;
+    }
+
+    public void delete(UUID id) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            Connection connection = transaction.connection();
+            this.executeWithId(connection,
+                    "DELETE FROM message_attachments WHERE message_id IN "
+                    + "(SELECT id FROM messages WHERE conversation_id = ?)", id);
+            this.executeWithId(connection,
+                    "DELETE FROM search_documents WHERE conversation_id = ?", id);
+            this.executeWithId(connection, "DELETE FROM conversations WHERE id = ?", id);
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not delete conversation " + id, error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    public void appendMessage(ChatMessage message) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            Connection connection = transaction.connection();
+
+            long nextSequence = 1;
+            PreparedStatement lookup = JdbcSupport.prepare(connection,
+                    "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM messages WHERE conversation_id = ?");
+            try {
+                lookup.setBytes(1, StorageIds.toBytes(message.getConversationId()));
+                ResultSet result = lookup.executeQuery();
+                if (result.next()) {
+                    nextSequence = result.getLong(1);
+                }
+            } finally {
+                lookup.close();
+            }
+            message.setSequence(nextSequence);
+
+            PreparedStatement insert = JdbcSupport.prepare(connection,
+                    "MERGE INTO messages (id, conversation_id, sequence_no, parent_message_id, role, "
+                    + "text, content_version, content_json, created_at) KEY(id) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            try {
+                insert.setBytes(1, StorageIds.toBytes(message.getId()));
+                insert.setBytes(2, StorageIds.toBytes(message.getConversationId()));
+                insert.setLong(3, message.getSequence());
+                insert.setBytes(4, StorageIds.toBytes(message.getParentMessageId()));
+                insert.setString(5, message.getRole());
+                insert.setString(6, message.getText());
+                insert.setInt(7, message.getContentVersion());
+                insert.setString(8, message.getContentJson());
+                insert.setLong(9, message.getCreatedAt());
+                insert.executeUpdate();
+            } finally {
+                insert.close();
+            }
+
+            this.executeWithLong(connection,
+                    "UPDATE conversations SET updated_at = ? WHERE id = ?",
+                    message.getCreatedAt(), StorageIds.toBytes(message.getConversationId()));
+
+            this.index(connection, message);
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not append message " + message.getId(), error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    public List<ChatMessage> messages(UUID conversationId, int limit, long beforeSequence) {
+        ArrayList<ChatMessage> messages = new ArrayList<ChatMessage>();
+        if (limit <= 0) {
+            return messages;
+        }
+        long boundary = beforeSequence;
+        if (boundary <= 0) {
+            boundary = Long.MAX_VALUE;
+        }
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT id, conversation_id, sequence_no, parent_message_id, role, text, "
+                    + "content_version, content_json, created_at FROM messages "
+                    + "WHERE conversation_id = ? AND sequence_no < ? "
+                    + "ORDER BY sequence_no DESC LIMIT ?");
+            try {
+                statement.setBytes(1, StorageIds.toBytes(conversationId));
+                statement.setLong(2, boundary);
+                statement.setInt(3, limit);
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    messages.add(this.readMessage(result));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not read messages for " + conversationId, error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        Collections.reverse(messages);
+        return messages;
+    }
+
+    public int searchCount(String query) {
+        List<String> terms = this.tokens(query);
+        if (terms.size() == 0) {
+            return 0;
+        }
+        String sql = "SELECT COUNT(*) FROM (" + this.matchSql(terms.size()) + ")";
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection, sql);
+            try {
+                this.setSearchParameters(statement, terms, 1);
+                statement.setInt(terms.size() + 1, terms.size());
+                ResultSet result = statement.executeQuery();
+                if (result.next()) {
+                    return result.getInt(1);
+                }
+            } finally {
+                statement.close();
+            }
+            return 0;
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not count search results", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    public List<ChatMessage> search(String query, int limit, int offset) {
+        ArrayList<ChatMessage> messages = new ArrayList<ChatMessage>();
+        List<String> terms = this.tokens(query);
+        if (terms.size() == 0 || limit <= 0) {
+            return messages;
+        }
+        String sql = "SELECT id, conversation_id, sequence_no, parent_message_id, role, text, "
+                + "content_version, content_json, created_at FROM messages m "
+                + "WHERE m.id IN (" + this.matchSql(terms.size()) + ") "
+                + "ORDER BY m.created_at DESC, m.sequence_no DESC LIMIT ? OFFSET ?";
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection, sql);
+            try {
+                this.setSearchParameters(statement, terms, 1);
+                statement.setInt(terms.size() + 1, terms.size());
+                statement.setInt(terms.size() + 2, limit);
+                statement.setInt(terms.size() + 3, Math.max(offset, 0));
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    messages.add(this.readMessage(result));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not search messages", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return messages;
+    }
+
+    public void indexMessage(ChatMessage message) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            this.index(transaction.connection(), message);
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not index message " + message.getId(), error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    private void index(Connection connection, ChatMessage message) throws SQLException {
+        byte[] documentId = StorageIds.toBytes(message.getId());
+        this.executeWithId(connection, "DELETE FROM search_postings WHERE document_id = ?", message.getId());
+
+        PreparedStatement document = JdbcSupport.prepare(connection,
+                "MERGE INTO search_documents (id, document_type, conversation_id, message_id, title, "
+                + "created_at) KEY(id) VALUES (?, 'message', ?, ?, NULL, ?)");
+        try {
+            document.setBytes(1, documentId);
+            document.setBytes(2, StorageIds.toBytes(message.getConversationId()));
+            document.setBytes(3, documentId);
+            document.setLong(4, message.getCreatedAt());
+            document.executeUpdate();
+        } finally {
+            document.close();
+        }
+
+        List<String> terms = this.tokens(message.getText());
+        for (int index = 0; index < terms.size(); index++) {
+            String term = terms.get(index);
+            byte[] termId = null;
+            PreparedStatement lookup = JdbcSupport.prepare(connection,
+                    "SELECT id FROM search_terms WHERE term = ?");
+            try {
+                lookup.setString(1, term);
+                ResultSet result = lookup.executeQuery();
+                if (result.next()) {
+                    termId = result.getBytes(1);
+                }
+            } finally {
+                lookup.close();
+            }
+            if (termId == null) {
+                termId = StorageIds.toBytes(java.util.UUID.randomUUID());
+                PreparedStatement insert = JdbcSupport.prepare(connection,
+                        "INSERT INTO search_terms (id, term) VALUES (?, ?)");
+                try {
+                    insert.setBytes(1, termId);
+                    insert.setString(2, term);
+                    insert.executeUpdate();
+                } finally {
+                    insert.close();
+                }
+            }
+            PreparedStatement posting = JdbcSupport.prepare(connection,
+                    "MERGE INTO search_postings (term_id, document_id, position) "
+                    + "KEY(term_id, document_id, position) VALUES (?, ?, 0)");
+            try {
+                posting.setBytes(1, termId);
+                posting.setBytes(2, documentId);
+                posting.executeUpdate();
+            } finally {
+                posting.close();
+            }
+        }
+    }
+
+    private String matchSql(int termCount) {
+        StringBuilder placeholders = new StringBuilder();
+        for (int index = 0; index < termCount; index++) {
+            if (index > 0) {
+                placeholders.append(", ");
+            }
+            placeholders.append('?');
+        }
+        return "SELECT p.document_id FROM search_postings p "
+                + "JOIN search_terms t ON t.id = p.term_id "
+                + "WHERE t.term IN (" + placeholders.toString() + ") "
+                + "GROUP BY p.document_id "
+                + "HAVING COUNT(DISTINCT p.term_id) = ?";
+    }
+
+    private void setSearchParameters(PreparedStatement statement, List<String> terms, int start)
+            throws SQLException {
+        for (int index = 0; index < terms.size(); index++) {
+            statement.setString(start + index, terms.get(index));
+        }
+    }
+
+    private List<String> tokens(String text) {
+        ArrayList<String> terms = new ArrayList<String>();
+        if (text == null) {
+            return terms;
+        }
+        Set<String> unique = new HashSet<String>();
+        String lower = text.toLowerCase(Locale.ROOT);
+        int start = -1;
+        for (int index = 0; index <= lower.length(); index++) {
+            boolean wordCharacter = index < lower.length()
+                    && Character.isLetterOrDigit(lower.charAt(index));
+            if (wordCharacter && start < 0) {
+                start = index;
+            } else if (!wordCharacter && start >= 0) {
+                String term = lower.substring(start, index);
+                if (term.length() >= 2 && !unique.contains(term)) {
+                    unique.add(term);
+                    terms.add(term);
+                }
+                start = -1;
+            }
+        }
+        return terms;
+    }
+
+    private void executeWithId(Connection connection, String sql, UUID id) throws SQLException {
+        PreparedStatement statement = JdbcSupport.prepare(connection, sql);
+        try {
+            statement.setBytes(1, StorageIds.toBytes(id));
+            statement.executeUpdate();
+        } finally {
+            statement.close();
+        }
+    }
+
+    private void executeWithLong(Connection connection, String sql, long value, byte[] id)
+            throws SQLException {
+        PreparedStatement statement = JdbcSupport.prepare(connection, sql);
+        try {
+            statement.setLong(1, value);
+            statement.setBytes(2, id);
+            statement.executeUpdate();
+        } finally {
+            statement.close();
+        }
+    }
+
+    private Conversation readConversation(ResultSet result) throws SQLException {
+        Conversation conversation = new Conversation();
+        conversation.setId(StorageIds.fromBytes(result.getBytes("id")));
+        conversation.setMode(result.getString("mode"));
+        conversation.setTitle(result.getString("title"));
+        conversation.setCreatedAt(result.getLong("created_at"));
+        conversation.setUpdatedAt(result.getLong("updated_at"));
+        conversation.setPinned(result.getBoolean("pinned"));
+        conversation.setArchived(result.getBoolean("archived"));
+        conversation.setMetadataJson(result.getString("metadata_json"));
+        return conversation;
+    }
+
+    private ChatMessage readMessage(ResultSet result) throws SQLException {
+        ChatMessage message = new ChatMessage();
+        message.setId(StorageIds.fromBytes(result.getBytes("id")));
+        message.setConversationId(StorageIds.fromBytes(result.getBytes("conversation_id")));
+        message.setSequence(result.getLong("sequence_no"));
+        message.setParentMessageId(StorageIds.fromBytes(result.getBytes("parent_message_id")));
+        message.setRole(result.getString("role"));
+        message.setText(result.getString("text"));
+        message.setContentVersion(result.getInt("content_version"));
+        message.setContentJson(result.getString("content_json"));
+        message.setCreatedAt(result.getLong("created_at"));
+        return message;
+    }
+
+    private void closeQuietly(Connection connection) {
+        if (connection != null) {
+            try {
+                connection.close();
+            } catch (SQLException ignored) {
+                // A failed close must not hide the original repository error.
+            }
+        }
+    }
+}

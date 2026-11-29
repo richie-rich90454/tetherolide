@@ -1,0 +1,268 @@
+package com.tetherolide.storage;
+
+import com.tetherolide.domain.Ids;
+import com.tetherolide.domain.ModelCapabilities;
+import com.tetherolide.domain.ModelDescriptor;
+import com.tetherolide.domain.ProviderAccount;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** Stores provider accounts and the models discovered for each account. */
+public final class AccountRepository {
+
+    private final Database database;
+
+    public AccountRepository(Database database) {
+        this.database = database;
+    }
+
+    public void save(ProviderAccount account) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
+                    "MERGE INTO provider_accounts (id, provider_id, display_name, auth_type, "
+                    + "endpoint_id, endpoint, credential_ref, metadata_json, created_at, updated_at) "
+                    + "KEY(id) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)");
+            try {
+                statement.setBytes(1, StorageIds.toBytes(account.getId()));
+                statement.setString(2, account.getProviderId());
+                statement.setString(3, account.getDisplayName());
+                statement.setString(4, account.getAuthType());
+                statement.setString(5, account.getEndpoint());
+                statement.setString(6, account.getCredentialRef());
+                statement.setString(7, account.getMetadataJson());
+                statement.setLong(8, account.getCreatedAt());
+                statement.setLong(9, account.getUpdatedAt());
+                statement.executeUpdate();
+            } finally {
+                statement.close();
+            }
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not save provider account " + account.getId(), error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    public List<ProviderAccount> list() {
+        ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT id, provider_id, display_name, auth_type, endpoint, credential_ref, "
+                    + "metadata_json, created_at, updated_at FROM provider_accounts "
+                    + "ORDER BY updated_at DESC, id");
+            try {
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    accounts.add(this.readAccount(result));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not list provider accounts", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return accounts;
+    }
+
+    public ProviderAccount find(UUID id) {
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT id, provider_id, display_name, auth_type, endpoint, credential_ref, "
+                    + "metadata_json, created_at, updated_at FROM provider_accounts WHERE id = ?");
+            try {
+                statement.setBytes(1, StorageIds.toBytes(id));
+                ResultSet result = statement.executeQuery();
+                if (result.next()) {
+                    return this.readAccount(result);
+                }
+            } finally {
+                statement.close();
+            }
+            return null;
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not read provider account " + id, error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    public void delete(UUID id) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            Connection connection = transaction.connection();
+            String accountKey = Ids.text(id);
+            PreparedStatement endpoints = JdbcSupport.prepare(connection,
+                    "DELETE FROM provider_endpoints WHERE account_id = ?");
+            try {
+                endpoints.setBytes(1, StorageIds.toBytes(id));
+                endpoints.executeUpdate();
+            } finally {
+                endpoints.close();
+            }
+            PreparedStatement models = JdbcSupport.prepare(connection,
+                    "DELETE FROM model_catalog WHERE account_id = ?");
+            try {
+                models.setString(1, accountKey);
+                models.executeUpdate();
+            } finally {
+                models.close();
+            }
+            PreparedStatement accounts = JdbcSupport.prepare(connection,
+                    "DELETE FROM provider_accounts WHERE id = ?");
+            try {
+                accounts.setBytes(1, StorageIds.toBytes(id));
+                accounts.executeUpdate();
+            } finally {
+                accounts.close();
+            }
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not delete provider account " + id, error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    public void saveModel(ModelDescriptor model) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
+                    "MERGE INTO model_catalog (account_id, id, provider_id, display_name, context_window, "
+                    + "streaming, tools, structured_output, reasoning, vision, prompt_caching, "
+                    + "unknown_fields_json, metadata_json) KEY(account_id, id) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            try {
+                ModelCapabilities capabilities = model.getCapabilities();
+                if (capabilities == null) {
+                    capabilities = new ModelCapabilities();
+                }
+                statement.setString(1, model.getAccountId());
+                statement.setString(2, model.getId());
+                statement.setString(3, model.getProviderId());
+                statement.setString(4, model.getDisplayName());
+                statement.setLong(5, model.getContextWindow());
+                statement.setBoolean(6, capabilities.isStreaming());
+                statement.setBoolean(7, capabilities.isTools());
+                statement.setBoolean(8, capabilities.isStructuredOutput());
+                statement.setBoolean(9, capabilities.isReasoning());
+                statement.setBoolean(10, capabilities.isVision());
+                statement.setBoolean(11, capabilities.isPromptCaching());
+                statement.setString(12, capabilities.getUnknownFieldsJson());
+                statement.setString(13, model.getMetadataJson());
+                statement.executeUpdate();
+            } finally {
+                statement.close();
+            }
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not save model " + model.getId(), error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    public List<ModelDescriptor> models(UUID accountId) {
+        ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>();
+        if (accountId == null) {
+            return models;
+        }
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT id, provider_id, display_name, context_window, streaming, tools, "
+                    + "structured_output, reasoning, vision, prompt_caching, unknown_fields_json, "
+                    + "metadata_json FROM model_catalog WHERE account_id = ? ORDER BY id");
+            try {
+                statement.setString(1, Ids.text(accountId));
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    models.add(this.readModel(result, accountId));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not list models for " + accountId, error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return models;
+    }
+
+    private ProviderAccount readAccount(ResultSet result) throws SQLException {
+        ProviderAccount account = new ProviderAccount();
+        account.setId(StorageIds.fromBytes(result.getBytes("id")));
+        account.setProviderId(result.getString("provider_id"));
+        account.setDisplayName(result.getString("display_name"));
+        account.setAuthType(result.getString("auth_type"));
+        account.setEndpoint(result.getString("endpoint"));
+        account.setCredentialRef(result.getString("credential_ref"));
+        account.setMetadataJson(result.getString("metadata_json"));
+        account.setCreatedAt(result.getLong("created_at"));
+        account.setUpdatedAt(result.getLong("updated_at"));
+        return account;
+    }
+
+    private ModelDescriptor readModel(ResultSet result, UUID accountId) throws SQLException {
+        ModelCapabilities capabilities = new ModelCapabilities();
+        capabilities.setStreaming(result.getBoolean("streaming"));
+        capabilities.setTools(result.getBoolean("tools"));
+        capabilities.setStructuredOutput(result.getBoolean("structured_output"));
+        capabilities.setReasoning(result.getBoolean("reasoning"));
+        capabilities.setVision(result.getBoolean("vision"));
+        capabilities.setPromptCaching(result.getBoolean("prompt_caching"));
+        capabilities.setUnknownFieldsJson(result.getString("unknown_fields_json"));
+
+        ModelDescriptor model = new ModelDescriptor();
+        model.setId(result.getString("id"));
+        model.setProviderId(result.getString("provider_id"));
+        model.setDisplayName(result.getString("display_name"));
+        model.setAccountId(Ids.text(accountId));
+        model.setContextWindow(result.getLong("context_window"));
+        model.setCapabilities(capabilities);
+        model.setMetadataJson(result.getString("metadata_json"));
+        return model;
+    }
+
+    private void closeQuietly(Connection connection) {
+        if (connection != null) {
+            try {
+                connection.close();
+            } catch (SQLException ignored) {
+                // A failed close must not hide the original repository error.
+            }
+        }
+    }
+}
