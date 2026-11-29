@@ -8,10 +8,13 @@ Timings are informational, not hard CI assertions.
 |---|---|---|
 | Context assembly | 10,000 messages, 20 builds, 8,000-token budget | ~3.5-4.7 ms per build |
 | Hash lookup vs linear scan | 20,000 entries, 2,000 lookups | ~0.3 ms vs ~38-59 ms |
+| Bulk message append | 2,000 messages, one batched transaction | 106,497 ms before, 651 ms after (about 160x) |
 
 Interpretation: hash-based deduplication and indexed retrieval avoid the large constant
 factors of repeated linear scans. The context builder keeps the stable prefix unchanged
-so provider-side prompt-cache prefixes remain reusable.
+so provider-side prompt-cache prefixes remain reusable. Bulk writes now use one transaction
+and reusable prepared statements instead of one disk sync per message; single-message
+appends remain durable for chat.
 
 Additional reproducible workloads were added:
 
