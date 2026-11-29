@@ -42,6 +42,7 @@ public class DataView {
 
     private final TextField destinationField = new TextField();
     private final TextField verifyPathField = new TextField();
+    private final TextField restoreTargetField = new TextField();
     private final TextField confirmField = new TextField();
     private final Label backupStatus = Ui.muted("");
     private final Label verifyStatus = Ui.muted("");
@@ -57,11 +58,15 @@ public class DataView {
         "Choose backup", "subtle-button", new ChooseBackupHandler());
     private final Button verifyButton = Ui.button(
         "Verify backup", "primary-button", new VerifyBackupHandler());
+    private final Button chooseRestoreTargetButton = Ui.button(
+        "Choose target folder", "subtle-button", new ChooseRestoreTargetHandler());
     private final Button restoreButton = Ui.button(
         "Restore", "danger-button", new RestoreHandler());
 
     private volatile Path destinationDirectory;
     private volatile Path verifyDirectory;
+    private volatile Path restoreTargetDirectory;
+    private volatile boolean restoreRunning;
 
     public DataView(AppState stateValue) {
         this.state = stateValue;
@@ -72,6 +77,9 @@ public class DataView {
         this.verifyPathField.setEditable(false);
         this.verifyPathField.setPromptText("Choose a backup to verify");
         this.verifyPathField.getStyleClass().add("text-field");
+        this.restoreTargetField.setEditable(false);
+        this.restoreTargetField.setPromptText("Choose a separate restore target");
+        this.restoreTargetField.getStyleClass().add("text-field");
         this.confirmField.setPromptText("Type RESTORE to confirm");
         this.confirmField.getStyleClass().add("text-field");
         this.confirmField.textProperty().addListener(new ConfirmationListener());
@@ -123,7 +131,7 @@ public class DataView {
         // A raw copy of the live database can capture a partial write and be unusable.
         box.getChildren().add(Ui.muted(
             "Never raw-copy the live database file while Tetherolide is running. "
-            + "This uses the engine's consistent online BACKUP command instead."));
+            + "This uses the engine's consistent SQL export instead."));
         box.getChildren().add(backupResult);
         box.getChildren().add(backupStatus);
         return box;
@@ -177,8 +185,11 @@ public class DataView {
     private VBox restoreContent() {
         VBox box = new VBox(10);
         box.getChildren().add(Ui.muted(
-            "Restore replaces local data and cannot be undone. "
-            + "Type the word exactly as shown to enable the button."));
+            "Restore writes a verified backup into a separate, empty data folder. "
+            + "The live database directory is never used as a target."));
+        box.getChildren().add(restoreTargetField);
+        box.getChildren().add(chooseRestoreTargetButton);
+        box.getChildren().add(Ui.muted("Type the word exactly as shown to enable the button."));
         box.getChildren().add(confirmField);
         box.getChildren().add(restoreButton);
         box.getChildren().add(restoreStatus);
@@ -259,6 +270,21 @@ public class DataView {
         }
     }
 
+    private class ChooseRestoreTargetHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            DirectoryChooser chooser = new DirectoryChooser();
+            chooser.setTitle("Choose restore target folder");
+            chooser.setInitialDirectory(state.getDataDirectory().toFile());
+            File chosen = chooser.showDialog(window());
+            if (chosen == null) {
+                return;
+            }
+            restoreTargetDirectory = chosen.toPath().toAbsolutePath().normalize();
+            restoreTargetField.setText(restoreTargetDirectory.toString());
+            restoreStatus.setText("Restore target set. Verify the backup, then type RESTORE.");
+        }
+    }
+
     private class VerifyBackupHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             if (verifyDirectory == null) {
@@ -275,12 +301,24 @@ public class DataView {
     private class RestoreHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             if (!CONFIRM_WORD.equals(confirmField.getText())) {
+                restoreStatus.setText("Type RESTORE exactly to enable restore.");
                 return;
             }
-            // Restore is deliberately manual here so this screen cannot overwrite live data.
-            restoreStatus.setText("Restore is not performed from this screen. Stop the app, "
-                + "verify the backup, then restore database.sql into a new data directory "
-                + "with the database engine's RESTORE FROM command. Current data is untouched.");
+            if (verifyDirectory == null) {
+                restoreStatus.setText("Choose a backup first.");
+                return;
+            }
+            if (restoreTargetDirectory == null) {
+                restoreStatus.setText("Choose a separate restore target folder first.");
+                return;
+            }
+            Path source = verifyDirectory;
+            Path target = restoreTargetDirectory;
+            restoreRunning = true;
+            restoreButton.setDisable(true);
+            chooseRestoreTargetButton.setDisable(true);
+            restoreStatus.setText("Restoring into " + target + "...");
+            background.execute(new RestoreTask(source, target));
         }
     }
 
@@ -288,8 +326,8 @@ public class DataView {
         public void changed(ObservableValue<? extends String> source, String oldText,
                             String newText) {
             boolean confirmed = CONFIRM_WORD.equals(newText);
-            restoreButton.setDisable(!confirmed);
-            if (!confirmed) {
+            restoreButton.setDisable(restoreRunning || !confirmed);
+            if (!confirmed && !restoreRunning) {
                 restoreStatus.setText("");
             }
         }
@@ -325,6 +363,26 @@ public class DataView {
                 Platform.runLater(new VerifySucceeded());
             } catch (Exception error) {
                 Platform.runLater(new VerifyFailed(error.getMessage()));
+            }
+        }
+    }
+
+    private class RestoreTask implements Runnable {
+        private final Path source;
+        private final Path target;
+
+        RestoreTask(Path backupDirectory, Path targetDirectory) {
+            this.source = backupDirectory;
+            this.target = targetDirectory;
+        }
+
+        public void run() {
+            try {
+                backups.restore(source, target);
+                Platform.runLater(new RestoreSucceeded(target));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new RestoreFailed(message == null ? error.toString() : message));
             }
         }
     }
@@ -373,6 +431,36 @@ public class DataView {
         public void run() {
             verifyButton.setDisable(false);
             verifyStatus.setText("Verification failed: " + message);
+        }
+    }
+
+    private class RestoreSucceeded implements Runnable {
+        private final Path target;
+
+        RestoreSucceeded(Path value) {
+            this.target = value;
+        }
+
+        public void run() {
+            restoreRunning = false;
+            restoreButton.setDisable(!CONFIRM_WORD.equals(confirmField.getText()));
+            chooseRestoreTargetButton.setDisable(false);
+            restoreStatus.setText("Restore complete. Data is in " + target + ".");
+        }
+    }
+
+    private class RestoreFailed implements Runnable {
+        private final String message;
+
+        RestoreFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            restoreRunning = false;
+            restoreButton.setDisable(!CONFIRM_WORD.equals(confirmField.getText()));
+            chooseRestoreTargetButton.setDisable(false);
+            restoreStatus.setText("Restore failed: " + message);
         }
     }
 }

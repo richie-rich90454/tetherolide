@@ -1,14 +1,20 @@
 package com.tetherolide.storage;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 
@@ -17,6 +23,7 @@ public final class BackupService {
 
     private static final int DEFAULT_KEEP_COUNT = 5;
     private static final String ATTACHMENT_PREFIX = "attachments/";
+    private static final String STAGING_PREFIX = ".tetherolide-restore-";
 
     private final Database database;
     private final Path attachmentsRoot;
@@ -65,13 +72,8 @@ public final class BackupService {
 
     /** Verifies that every file listed in the manifest still has its recorded hash. */
     public void verify(Path backupDirectory) {
-        Path manifest = backupDirectory.resolve("manifest.txt");
-        List<String> lines;
-        try {
-            lines = Files.readAllLines(manifest, StandardCharsets.UTF_8);
-        } catch (Exception error) {
-            throw new IllegalStateException("Could not read backup manifest: " + manifest, error);
-        }
+        Path root = backupDirectory.toAbsolutePath().normalize();
+        List<String> lines = this.readManifest(root);
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
             int split = line.indexOf("  ");
@@ -80,23 +82,73 @@ public final class BackupService {
             }
             String expected = line.substring(0, split);
             String relative = line.substring(split + 2);
-            Path file;
-            if (relative.startsWith(ATTACHMENT_PREFIX)) {
-                file = this.attachmentsRoot.resolve(relative.substring(ATTACHMENT_PREFIX.length()));
-            } else {
-                file = backupDirectory.resolve(relative);
-            }
+            Path file = this.resolveEntry(root, relative);
             if (!Files.exists(file)) {
-                throw new IllegalStateException("Backup file is missing: " + file);
+                throw new IllegalStateException("Backup file is missing: " + relative);
             }
             String actual;
             try {
                 actual = HexFormat.of().formatHex(this.attachmentStore.hash(file));
             } catch (Exception error) {
-                throw new IllegalStateException("Could not hash backup file: " + file, error);
+                throw new IllegalStateException("Could not hash backup file: " + relative, error);
             }
             if (!expected.equals(actual)) {
                 throw new IllegalStateException("Backup hash mismatch for " + relative);
+            }
+        }
+    }
+
+    /**
+     * Restores a verified backup into a fresh directory that is separate from the live
+     * database directory. Nothing is written to the target until every check passes.
+     */
+    public void restore(Path backupDirectory, Path targetDataDirectory) {
+        // Verification must happen before any target file is touched.
+        Path root = backupDirectory.toAbsolutePath().normalize();
+        this.verify(root);
+
+        Path live;
+        Path target;
+        try {
+            live = this.database.dataDirectory().toRealPath();
+            Path absolute = targetDataDirectory.toAbsolutePath().normalize();
+            target = Files.exists(absolute) ? absolute.toRealPath() : absolute;
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not resolve restore paths: " + error.getMessage(), error);
+        }
+        if (live.equals(target)) {
+            throw new IllegalStateException(
+                    "Restore target must be separate from the live database directory: " + target);
+        }
+        if (target.getParent() == null) {
+            throw new IllegalStateException("Restore target has no parent directory: " + target);
+        }
+        if (Files.exists(target) && !this.isEmptyDirectory(target)) {
+            throw new IllegalStateException("Restore target is not empty: " + target);
+        }
+
+        Path staging = null;
+        try {
+            Files.createDirectories(target.getParent());
+            staging = Files.createTempDirectory(target.getParent(), STAGING_PREFIX);
+            Database restored = new Database(staging);
+            try {
+                this.runScript(root.resolve("database.sql"), restored);
+                this.verifyImported(restored);
+            } finally {
+                restored.close();
+            }
+            this.restoreAttachments(root, staging);
+            this.swap(staging, target);
+            staging = null;
+        } catch (Exception error) {
+            if (error instanceof IllegalStateException) {
+                throw (IllegalStateException) error;
+            }
+            throw new IllegalStateException("Restore failed: " + error.getMessage(), error);
+        } finally {
+            if (staging != null) {
+                this.deleteTree(staging.toFile());
             }
         }
     }
@@ -107,13 +159,169 @@ public final class BackupService {
             Statement statement = JdbcSupport.statement(connection);
             try {
                 String path = sqlFile.toAbsolutePath().toString().replace('\\', '/').replace("'", "''");
-                statement.execute("BACKUP TO '" + path + "'");
+                // SCRIPT emits portable SQL; BACKUP emits a zip of live database files.
+                statement.execute("SCRIPT TO '" + path + "'");
             } finally {
                 statement.close();
             }
         } finally {
             connection.close();
         }
+    }
+
+    private void runScript(Path sqlFile, Database restored) {
+        if (!Files.exists(sqlFile)) {
+            throw new IllegalStateException("Backup SQL file is missing: " + sqlFile);
+        }
+        Connection connection = null;
+        try {
+            connection = restored.connection();
+            Statement statement = JdbcSupport.statement(connection);
+            try {
+                String path = sqlFile.toAbsolutePath().normalize().toString()
+                        .replace('\\', '/').replace("'", "''");
+                statement.execute("RUNSCRIPT FROM '" + path + "'");
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not import the backed-up SQL: " + error.getMessage(), error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    private void verifyImported(Database restored) {
+        String[] required = {"SCHEMA_VERSION", "CONVERSATIONS", "MESSAGES", "ATTACHMENTS"};
+        Connection connection = null;
+        try {
+            connection = restored.connection();
+            HashSet<String> found = new HashSet<String>();
+            PreparedStatement tables = JdbcSupport.prepare(connection,
+                    "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
+                    + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_TYPE = 'BASE TABLE'");
+            try {
+                ResultSet result = tables.executeQuery();
+                while (result.next()) {
+                    found.add(result.getString(1));
+                }
+            } finally {
+                tables.close();
+            }
+            for (int index = 0; index < required.length; index++) {
+                if (!found.contains(required[index])) {
+                    throw new IllegalStateException("Restored database is missing table: " + required[index]);
+                }
+            }
+
+            PreparedStatement history = JdbcSupport.prepare(connection,
+                    "SELECT version, checksum FROM schema_version ORDER BY version");
+            int expected = 1;
+            try {
+                ResultSet result = history.executeQuery();
+                while (result.next()) {
+                    int version = result.getInt(1);
+                    String checksum = result.getString(2);
+                    if (version != expected || checksum == null || checksum.length() == 0) {
+                        throw new IllegalStateException(
+                                "Restored migration history is invalid at version " + version);
+                    }
+                    expected++;
+                }
+            } finally {
+                history.close();
+            }
+            if (expected == 1) {
+                throw new IllegalStateException("Restored database has no migration history");
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not verify the restored database: " + error.getMessage(), error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    private void restoreAttachments(Path backupDirectory, Path staging) {
+        Path targetRoot = staging.resolve("attachments");
+        List<String> lines = this.readManifest(backupDirectory);
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
+            int split = line.indexOf("  ");
+            if (split < 0) {
+                throw new IllegalStateException("Malformed backup manifest entry: " + line);
+            }
+            String expected = line.substring(0, split);
+            String relative = line.substring(split + 2);
+            if (!relative.startsWith(ATTACHMENT_PREFIX)) {
+                continue;
+            }
+            Path source = this.resolveAttachment(relative);
+            Path destination = targetRoot.resolve(relative.substring(ATTACHMENT_PREFIX.length())).normalize();
+            if (!destination.startsWith(targetRoot)) {
+                throw new IllegalStateException("Attachment path escapes the restore directory: " + relative);
+            }
+            try {
+                Files.createDirectories(destination.getParent());
+                Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING);
+                String actual = HexFormat.of().formatHex(this.attachmentStore.hash(destination));
+                if (!expected.equals(actual)) {
+                    throw new IllegalStateException("Restored attachment hash mismatch for " + relative);
+                }
+            } catch (IOException error) {
+                throw new IllegalStateException(
+                        "Could not restore attachment " + relative + ": " + error.getMessage(), error);
+            }
+        }
+    }
+
+    private void swap(Path staging, Path target) {
+        try {
+            if (Files.exists(target)) {
+                Files.delete(target);
+            }
+            try {
+                Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException error) {
+                // Some file systems cannot atomically rename a freshly created directory.
+                Files.move(staging, target);
+            }
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not place the restored database: " + error.getMessage(), error);
+        }
+    }
+
+    private boolean isEmptyDirectory(Path path) {
+        File[] entries = path.toFile().listFiles();
+        return entries != null && entries.length == 0;
+    }
+
+    private List<String> readManifest(Path backupDirectory) {
+        Path manifest = backupDirectory.resolve("manifest.txt");
+        try {
+            return Files.readAllLines(manifest, StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            throw new IllegalStateException("Could not read backup manifest: " + manifest, error);
+        }
+    }
+
+    private Path resolveEntry(Path backupDirectory, String relative) {
+        if (relative.startsWith(ATTACHMENT_PREFIX)) {
+            return this.resolveAttachment(relative);
+        }
+        Path file = backupDirectory.resolve(relative).normalize();
+        if (!file.startsWith(backupDirectory)) {
+            throw new IllegalStateException("Backup entry path escapes its directory: " + relative);
+        }
+        return file;
+    }
+
+    private Path resolveAttachment(String relative) {
+        String key = relative.substring(ATTACHMENT_PREFIX.length());
+        Path source = this.attachmentsRoot.resolve(key).normalize();
+        if (!source.startsWith(this.attachmentsRoot)) {
+            throw new IllegalStateException("Attachment path escapes its root: " + relative);
+        }
+        return source;
     }
 
     private void writeManifest(Path backupDirectory, Path sqlFile) throws Exception {
@@ -181,5 +389,15 @@ public final class BackupService {
             }
         }
         file.delete();
+    }
+
+    private void closeQuietly(Connection connection) {
+        if (connection != null) {
+            try {
+                connection.close();
+            } catch (SQLException ignored) {
+                // A failed close must not hide the original restore error.
+            }
+        }
     }
 }
