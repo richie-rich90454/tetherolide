@@ -1,100 +1,255 @@
 package com.tetherolide.ui.edit;
 
 import com.tetherolide.agent.AgentBudget;
-import com.tetherolide.agent.AgentCoordinator;
 import com.tetherolide.agent.AgentListener;
 import com.tetherolide.agent.AgentRequest;
 import com.tetherolide.agent.ApprovalHandler;
 import com.tetherolide.app.AppState;
 import com.tetherolide.domain.AgentEvent;
 import com.tetherolide.domain.AgentRun;
+import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.policy.PermissionRequest;
+import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.PageHeader;
+import com.tetherolide.ui.components.SectionCard;
+import com.tetherolide.ui.components.Ui;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.DirectoryChooser;
+import javafx.util.Callback;
+import java.io.File;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/** Edit environment driving the independent native agent harness. */
+/** Autonomous workbench for the independent native agent harness. */
 public class EditView {
+
+    private static final int MAX_EVENTS = 500;
+    private static final int APPROVAL_WAIT_SECONDS = 120;
+    private static final double COMPACT_WIDTH = 900;
 
     private final AppState state;
     private final TextField workspace = new TextField();
     private final TextArea task = new TextArea();
     private final ComboBox<String> modelBox = new ComboBox<String>();
-    private final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
-    private final ObservableList<String> eventTexts = FXCollections.observableArrayList();
-    private final ListView<String> events = new ListView<String>(eventTexts);
-    private final Label approvalText = new Label("No pending approval");
-    private final Button allowButton = new Button("Allow once");
-    private final Button denyButton = new Button("Deny");
-    private final Label stateLabel = new Label("Idle");
-    private final UiApprovalHandler approvals = new UiApprovalHandler();
+    private final TextField iterations = new TextField();
+    private final TextField timeout = new TextField();
+    private final TextField toolCalls = new TextField();
+    private final ArrayList<ProviderAccount> modelAccounts = new ArrayList<ProviderAccount>();
+    private final ObservableList<TimelineRow> eventItems = FXCollections.observableArrayList();
+    private final ListView<TimelineRow> timeline = new ListView<TimelineRow>(eventItems);
+    private final Label status = new Label("Idle");
+    private final Label pendingText = Ui.muted("No operation is waiting for approval.");
+    private final Label summaryState = Ui.muted("State: idle");
+    private final Label summaryOutput = new Label("");
+    private final EmptyState summaryPlaceholder = new EmptyState("edit", "No output yet",
+        "Run a task to see the final state and response here.");
+    private final Button allowButton = Ui.button("Allow once", "primary-button", new AllowHandler());
+    private final Button denyButton = Ui.button("Deny", "danger-button", new DenyHandler());
+    private final WorkbenchApprovalHandler approvals = new WorkbenchApprovalHandler();
+    private final SectionCard approvalCard;
+    private VBox leftColumn;
+    private VBox rightColumn;
+    private SplitPane split;
     private volatile UUID runId;
 
     public EditView(AppState stateValue) {
         this.state = stateValue;
         workspace.setText(state.getWorkspace().toString());
-        task.setPromptText("Describe the change you want the native agent to make.");
-        allowButton.setOnAction(new AllowHandler());
-        denyButton.setOnAction(new DenyHandler());
-        allowButton.setDisable(true);
-        denyButton.setDisable(true);
+        task.setPromptText("Describe the change...");
+        task.setWrapText(true);
+        task.setPrefRowCount(6);
+        task.getStyleClass().add("task-input");
+        iterations.getStyleClass().add("budget-field");
+        timeout.getStyleClass().add("budget-field");
+        toolCalls.getStyleClass().add("budget-field");
+        AgentBudget defaults = new AgentBudget();
+        iterations.setText(Integer.toString(defaults.getMaxIterations()));
+        timeout.setText(Integer.toString(defaults.getTimeoutSeconds()));
+        toolCalls.setText(Integer.toString(defaults.getMaxToolCalls()));
+        status.getStyleClass().add("status-pill");
+        summaryOutput.setWrapText(true);
+        timeline.getStyleClass().add("timeline");
+        timeline.setCellFactory(new TimelineCellFactory());
+        timeline.setPlaceholder(new EmptyState("agents", "No events yet",
+            "Events from the native agent will appear here as it works."));
+        approvalCard = createApprovalCard();
+        setApprovalPending(false);
         refreshModels();
     }
 
     public Parent root() {
-        BorderPane root = new BorderPane();
-        HBox top = new HBox(8, new Label("Workspace"), workspace, new Label("Model"),
-            modelBox, button("Run agent", new RunHandler()),
-            button("Cancel", new CancelHandler()));
-        HBox.setHgrow(workspace, Priority.ALWAYS);
-        top.setPadding(new Insets(12));
-        VBox left = new VBox(8, new Label("Task"), task, new Label("Status"), stateLabel);
-        VBox.setVgrow(task, Priority.ALWAYS);
-        left.setPadding(new Insets(0, 12, 12, 12));
-        HBox approval = new HBox(8, approvalText, allowButton, denyButton);
-        approval.setPadding(new Insets(8, 12, 8, 12));
-        VBox right = new VBox(8, new Label("Execution events"), events, approval);
-        VBox.setVgrow(events, Priority.ALWAYS);
-        right.setPadding(new Insets(12, 12, 12, 0));
-        root.setTop(top);
-        root.setLeft(left);
-        root.setCenter(right);
-        return root;
+        VBox page = new VBox(16);
+        page.getStyleClass().add("page");
+        page.setPadding(new Insets(20));
+        page.getChildren().add(new PageHeader("Edit workbench",
+            "Describe a change, set limits, and watch the native agent work step by step.", null));
+        page.getChildren().add(createHeaderCard());
+
+        leftColumn = new VBox(14);
+        leftColumn.getChildren().add(createTaskCard());
+        leftColumn.getChildren().add(approvalCard);
+
+        rightColumn = new VBox(14);
+        SectionCard timelineCard = createTimelineCard();
+        VBox.setVgrow(timelineCard, Priority.ALWAYS);
+        rightColumn.getChildren().add(timelineCard);
+        rightColumn.getChildren().add(createSummaryCard());
+
+        split = new SplitPane();
+        split.getItems().add(leftColumn);
+        split.getItems().add(rightColumn);
+        page.getChildren().add(split);
+
+        ScrollPane scroller = new ScrollPane();
+        scroller.getStyleClass().add("page");
+        scroller.setFitToWidth(true);
+        scroller.setContent(page);
+        scroller.widthProperty().addListener(new WidthListener());
+        applyOrientation(scroller.getWidth());
+        return scroller;
     }
 
-    private Button button(String text, javafx.event.EventHandler<javafx.event.ActionEvent> handler) {
-        Button button = new Button(text);
-        button.setOnAction(handler);
-        return button;
+    private SectionCard createHeaderCard() {
+        VBox body = new VBox(12);
+
+        HBox workspaceBar = new HBox(8);
+        workspaceBar.getStyleClass().add("workspace-bar");
+        workspace.setMinWidth(0);
+        HBox.setHgrow(workspace, Priority.ALWAYS);
+        workspaceBar.getChildren().add(Ui.muted("Workspace"));
+        workspaceBar.getChildren().add(workspace);
+        workspaceBar.getChildren().add(Ui.iconButton("folder", "Choose workspace",
+            "ghost-button", new FolderHandler()));
+
+        HBox controls = new HBox(10);
+        modelBox.setMinWidth(140);
+        HBox.setHgrow(modelBox, Priority.SOMETIMES);
+        controls.getChildren().add(Ui.muted("Model"));
+        controls.getChildren().add(modelBox);
+        controls.getChildren().add(Ui.spacer());
+        controls.getChildren().add(Ui.button("Run", "primary-button", new RunHandler()));
+        controls.getChildren().add(Ui.button("Cancel", "danger-button", new CancelHandler()));
+
+        HBox statusRow = new HBox(8);
+        statusRow.getChildren().add(Ui.muted("Status"));
+        statusRow.getChildren().add(status);
+
+        body.getChildren().add(workspaceBar);
+        body.getChildren().add(controls);
+        body.getChildren().add(statusRow);
+        return new SectionCard("Run configuration",
+            "Choose a workspace and model, then start the native agent.", body);
+    }
+
+    private SectionCard createTaskCard() {
+        VBox body = new VBox(10);
+        VBox.setVgrow(task, Priority.ALWAYS);
+        body.getChildren().add(task);
+
+        HBox budget = new HBox(12);
+        budget.getChildren().add(budgetField("Iterations", iterations));
+        budget.getChildren().add(budgetField("Timeout (s)", timeout));
+        budget.getChildren().add(budgetField("Max tool calls", toolCalls));
+        body.getChildren().add(budget);
+        return new SectionCard("Task", "Describe the change and cap the agent's work.", body);
+    }
+
+    private VBox budgetField(String caption, TextField field) {
+        field.setMaxWidth(120);
+        VBox box = new VBox(4);
+        box.getChildren().add(Ui.muted(caption));
+        box.getChildren().add(field);
+        return box;
+    }
+
+    private SectionCard createApprovalCard() {
+        VBox body = new VBox(10);
+        pendingText.setWrapText(true);
+        HBox actions = new HBox(8);
+        actions.getChildren().add(allowButton);
+        actions.getChildren().add(denyButton);
+        body.getChildren().add(pendingText);
+        body.getChildren().add(actions);
+        return new SectionCard("Permissions",
+            "Review each proposed operation before it runs.", body);
+    }
+
+    private SectionCard createTimelineCard() {
+        VBox body = new VBox(8);
+        VBox.setVgrow(timeline, Priority.ALWAYS);
+        body.getChildren().add(timeline);
+        return new SectionCard("Event timeline", "Newest activity appears at the bottom.", body);
+    }
+
+    private SectionCard createSummaryCard() {
+        VBox body = new VBox(8);
+        body.getChildren().add(summaryState);
+        body.getChildren().add(summaryOutput);
+        body.getChildren().add(summaryPlaceholder);
+        return new SectionCard("Summary", "Latest state and output from the run.", body);
+    }
+
+    private void applyOrientation(double width) {
+        if (width > 0 && width < COMPACT_WIDTH) {
+            if (split.getOrientation() != Orientation.VERTICAL) {
+                split.setOrientation(Orientation.VERTICAL);
+                split.setDividerPositions(0.5);
+            }
+            leftColumn.setMinWidth(0);
+            rightColumn.setMinWidth(0);
+            leftColumn.setMinHeight(340);
+            rightColumn.setMinHeight(320);
+            split.setPrefHeight(900);
+        } else {
+            if (split.getOrientation() != Orientation.HORIZONTAL) {
+                split.setOrientation(Orientation.HORIZONTAL);
+                split.setDividerPositions(0.46);
+            }
+            leftColumn.setMinWidth(320);
+            rightColumn.setMinWidth(360);
+            leftColumn.setMinHeight(0);
+            rightColumn.setMinHeight(0);
+            split.setPrefHeight(560);
+        }
     }
 
     private void refreshModels() {
-        accounts.clear();
-        accounts.addAll(state.getProviders().listAccounts());
+        modelAccounts.clear();
         ObservableList<String> ids = FXCollections.observableArrayList();
+        List<ProviderAccount> accounts = state.getProviders().listAccounts();
         for (int index = 0; index < accounts.size(); index++) {
-            List<com.tetherolide.domain.ModelDescriptor> models =
-                state.getProviders().models(accounts.get(index).getId());
+            ProviderAccount account = accounts.get(index);
+            List<ModelDescriptor> models = state.getProviders().models(account.getId());
             for (int position = 0; position < models.size(); position++) {
                 ids.add(models.get(position).getId());
+                modelAccounts.add(account);
             }
         }
         modelBox.setItems(ids);
@@ -105,17 +260,30 @@ public class EditView {
 
     private void run() {
         if (runId != null && state.getAgents().activeCount() > 0) {
-            stateLabel.setText("An agent is already running");
+            setStatus("An agent is already running");
             return;
         }
-        ProviderAccount account = accounts.size() > 0 ? accounts.get(0) : null;
+        String description = task.getText() == null ? "" : task.getText().trim();
+        if (description.length() == 0) {
+            setStatus("Describe the change before running");
+            return;
+        }
+        int selected = modelBox.getSelectionModel().getSelectedIndex();
+        ProviderAccount account = selected >= 0 && selected < modelAccounts.size()
+            ? modelAccounts.get(selected) : null;
         String model = modelBox.getSelectionModel().getSelectedItem();
         if (account == null || model == null) {
-            stateLabel.setText("Configure a provider and discover models first");
+            setStatus("Configure a provider and discover models first");
             return;
         }
+
+        AgentBudget budget = new AgentBudget();
+        budget.setMaxIterations(number(iterations, budget.getMaxIterations()));
+        budget.setTimeoutSeconds(number(timeout, budget.getTimeoutSeconds()));
+        budget.setMaxToolCalls(number(toolCalls, budget.getMaxToolCalls()));
+
         AgentRequest request = new AgentRequest();
-        request.setTask(task.getText());
+        request.setTask(description);
         request.setWorkspace(workspace.getText());
         request.setAccount(account);
         request.setModelId(model);
@@ -123,103 +291,295 @@ public class EditView {
         request.setTools(state.getTools());
         request.setPermissions(state.getPermissions());
         request.setApprovals(approvals);
-        request.setBudget(new AgentBudget());
-        eventTexts.clear();
-        runId = state.getAgents().submit(request, new UiAgentListener());
-        stateLabel.setText("Run " + runId + " queued");
+        request.setBudget(budget);
+
+        eventItems.clear();
+        summaryState.setText("State: queued");
+        summaryOutput.setText("");
+        showSummaryPlaceholder(true);
+        setStatus("Submitting run...");
+        runId = state.getAgents().submit(request, new WorkbenchAgentListener());
+        setStatus("Run " + runId + " queued");
     }
 
-    private void post(String text) {
-        eventTexts.add(text);
-        if (eventTexts.size() > 500) {
-            eventTexts.remove(0, eventTexts.size() - 500);
+    // shortcut: invalid budget text keeps the default until the field is corrected.
+    private int number(TextField field, int fallback) {
+        try {
+            return Integer.parseInt(field.getText().trim());
+        } catch (NumberFormatException error) {
+            return fallback;
         }
     }
 
-    private class RunHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
+    private void setStatus(String text) {
+        status.setText(text);
+    }
+
+    private void showSummaryPlaceholder(boolean visible) {
+        summaryPlaceholder.setVisible(visible);
+        summaryPlaceholder.setManaged(visible);
+    }
+
+    private void setApprovalPending(boolean pending) {
+        allowButton.setDisable(!pending);
+        denyButton.setDisable(!pending);
+        if (pending) {
+            if (!approvalCard.getStyleClass().contains("approval-card")) {
+                approvalCard.getStyleClass().add("approval-card");
+            }
+        } else {
+            approvalCard.getStyleClass().remove("approval-card");
+        }
+    }
+
+    private void postEvent(String type, String payload) {
+        String time = LocalTime.now().withNano(0).toString();
+        eventItems.add(new TimelineRow(time, type, clip(payload, 400)));
+        while (eventItems.size() > MAX_EVENTS) {
+            eventItems.remove(0);
+        }
+        timeline.scrollTo(eventItems.size() - 1);
+    }
+
+    private String clip(String text, int limit) {
+        if (text == null) {
+            return "";
+        }
+        if (text.length() <= limit) {
+            return text;
+        }
+        return text.substring(0, limit) + "...";
+    }
+
+    private class WidthListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            applyOrientation(newValue.doubleValue());
+        }
+    }
+
+    private class FolderHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            DirectoryChooser chooser = new DirectoryChooser();
+            chooser.setTitle("Choose workspace folder");
+            String current = workspace.getText();
+            if (current != null && current.length() > 0) {
+                File folder = new File(current);
+                if (folder.isDirectory()) {
+                    chooser.setInitialDirectory(folder);
+                }
+            }
+            File chosen = chooser.showDialog(
+                workspace.getScene() == null ? null : workspace.getScene().getWindow());
+            if (chosen != null) {
+                workspace.setText(chosen.getAbsolutePath());
+            }
+        }
+    }
+
+    private class RunHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
             refreshModels();
             run();
         }
     }
 
-    private class CancelHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
+    private class CancelHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
             if (runId != null) {
                 state.getAgents().cancel(runId);
-                stateLabel.setText("Cancellation requested");
+                setStatus("Cancellation requested");
             }
         }
     }
 
-    private class AllowHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
+    private class AllowHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
             approvals.allow();
         }
     }
 
-    private class DenyHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
+    private class DenyHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
             approvals.deny();
         }
     }
 
-    private class UiAgentListener implements AgentListener {
-        public void onEvent(final AgentEvent event) {
-            Platform.runLater(new PostEvent(event.getEventType() + ": " + event.getPayloadJson()));
-        }
-        public void onState(final AgentRun run) {
-            Platform.runLater(new PostState(run.getState().name()));
-        }
-        public void onOutput(final String text) {
-            Platform.runLater(new PostEvent("answer: " + text));
-        }
-        public void onComplete(final AgentRun run) {
-            Platform.runLater(new PostState("Completed " + run.getId()));
-        }
-        public void onError(final String message) {
-            Platform.runLater(new PostState("Error: " + message));
+    private class TimelineRow {
+        private final String time;
+        private final String type;
+        private final String detail;
+        private final Node graphic;
+
+        TimelineRow(String timeValue, String typeValue, String detailValue) {
+            this.time = timeValue;
+            this.type = typeValue;
+            this.detail = detailValue;
+            VBox box = new VBox(5);
+            box.getStyleClass().add("timeline-row");
+            Label timeLabel = new Label(time);
+            timeLabel.getStyleClass().add("timeline-time");
+            HBox heading = new HBox(8);
+            heading.getChildren().add(timeLabel);
+            heading.getChildren().add(Ui.chip(type));
+            Label message = new Label(detail);
+            message.setWrapText(true);
+            box.getChildren().add(heading);
+            box.getChildren().add(message);
+            this.graphic = box;
         }
     }
 
-    private class PostEvent implements Runnable {
-        private final String text;
-        PostEvent(String value) {
-            this.text = value;
+    private class TimelineCellFactory
+            implements Callback<ListView<TimelineRow>, ListCell<TimelineRow>> {
+        public ListCell<TimelineRow> call(ListView<TimelineRow> list) {
+            return new TimelineCell();
         }
+    }
+
+    private class TimelineCell extends ListCell<TimelineRow> {
+        @Override
+        protected void updateItem(TimelineRow row, boolean empty) {
+            super.updateItem(row, empty);
+            if (empty || row == null) {
+                setGraphic(null);
+            } else {
+                setGraphic(row.graphic);
+            }
+        }
+    }
+
+    private class AddEvent implements Runnable {
+        private final String type;
+        private final String payload;
+
+        AddEvent(String typeValue, String payloadValue) {
+            this.type = typeValue;
+            this.payload = payloadValue;
+        }
+
         public void run() {
-            post(text);
+            postEvent(type, payload);
         }
     }
 
-    private class PostState implements Runnable {
+    private class SetStatus implements Runnable {
         private final String text;
-        PostState(String value) {
-            this.text = value;
+
+        SetStatus(String textValue) {
+            this.text = textValue;
         }
+
         public void run() {
-            stateLabel.setText(text);
+            setStatus(text);
         }
     }
 
-    private class UiApprovalHandler implements ApprovalHandler {
+    private class SetSummary implements Runnable {
+        private final String stateText;
+        private final String outputText;
+
+        SetSummary(String stateValue, String outputValue) {
+            this.stateText = stateValue;
+            this.outputText = outputValue;
+        }
+
+        public void run() {
+            if (stateText != null) {
+                summaryState.setText("State: " + stateText);
+            }
+            if (outputText != null) {
+                summaryOutput.setText(outputText);
+                showSummaryPlaceholder(false);
+            }
+        }
+    }
+
+    private class WorkbenchAgentListener implements AgentListener {
+        public void onEvent(AgentEvent event) {
+            Platform.runLater(new AddEvent(event.getEventType(), event.getPayloadJson()));
+        }
+
+        public void onState(AgentRun run) {
+            String name = run.getState() == null ? "UNKNOWN" : run.getState().name();
+            Platform.runLater(new AddEvent("state", name));
+            Platform.runLater(new SetStatus("State: " + name));
+            Platform.runLater(new SetSummary(name, null));
+        }
+
+        public void onOutput(String text) {
+            Platform.runLater(new AddEvent("output", text));
+            Platform.runLater(new SetSummary(null, text));
+        }
+
+        public void onComplete(AgentRun run) {
+            String name = run.getState() == null ? "UNKNOWN" : run.getState().name();
+            Platform.runLater(new AddEvent("complete", run.getId().toString()));
+            Platform.runLater(new SetStatus("Completed " + run.getId()));
+            Platform.runLater(new SetSummary(name, null));
+        }
+
+        public void onError(String message) {
+            Platform.runLater(new AddEvent("error", message));
+            Platform.runLater(new SetStatus("Error: " + message));
+        }
+    }
+
+    private class ShowApproval implements Runnable {
+        private final PermissionRequest request;
+
+        ShowApproval(PermissionRequest value) {
+            this.request = value;
+        }
+
+        public void run() {
+            String target = request.getPath();
+            if (target == null || target.length() == 0) {
+                target = request.getCommand();
+            }
+            if (target == null || target.length() == 0) {
+                target = request.getNetworkDestination();
+            }
+            if (target == null || target.length() == 0) {
+                target = "the workspace";
+            }
+            pendingText.setText("Allow " + request.getOperation() + " on " + clip(target, 200));
+            setApprovalPending(true);
+            setStatus("Waiting for approval");
+        }
+    }
+
+    private class HideApproval implements Runnable {
+        public void run() {
+            pendingText.setText("No operation is waiting for approval.");
+            setApprovalPending(false);
+        }
+    }
+
+    private class WorkbenchApprovalHandler implements ApprovalHandler {
         private final Object lock = new Object();
-        private volatile CountDownLatch latch;
-        private volatile boolean result;
+        private CountDownLatch latch;
+        private boolean result;
+        private boolean pending;
 
         public boolean approve(PermissionRequest request) {
+            CountDownLatch current = new CountDownLatch(1);
             synchronized (lock) {
-                latch = new CountDownLatch(1);
+                latch = current;
                 result = false;
+                pending = true;
             }
             Platform.runLater(new ShowApproval(request));
             try {
-                latch.await(120, TimeUnit.SECONDS);
+                current.await(APPROVAL_WAIT_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
             }
             Platform.runLater(new HideApproval());
-            return result;
+            synchronized (lock) {
+                pending = false;
+                return result;
+            }
         }
 
         void allow() {
@@ -232,33 +592,16 @@ public class EditView {
 
         private void finish(boolean value) {
             synchronized (lock) {
+                if (!pending) {
+                    return;
+                }
                 result = value;
+                pending = false;
                 CountDownLatch current = latch;
                 if (current != null) {
                     current.countDown();
                 }
             }
-        }
-    }
-
-    private class ShowApproval implements Runnable {
-        private final PermissionRequest request;
-        ShowApproval(PermissionRequest value) {
-            this.request = value;
-        }
-        public void run() {
-            approvalText.setText("Allow " + request.getOperation() + " on "
-                + (request.getPath().length() > 0 ? request.getPath() : request.getCommand()));
-            allowButton.setDisable(false);
-            denyButton.setDisable(false);
-        }
-    }
-
-    private class HideApproval implements Runnable {
-        public void run() {
-            approvalText.setText("No pending approval");
-            allowButton.setDisable(true);
-            denyButton.setDisable(true);
         }
     }
 }

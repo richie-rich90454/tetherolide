@@ -8,183 +8,314 @@ import com.tetherolide.domain.Conversation;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.TokenUsage;
+import com.tetherolide.provider.InferenceChunk;
 import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.InferenceRequest;
 import com.tetherolide.provider.RequestMessage;
+import com.tetherolide.provider.StreamListener;
+import com.tetherolide.ui.components.AppIcons;
+import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
-import javafx.scene.layout.BorderPane;
+import javafx.scene.control.TextField;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+import javafx.util.Callback;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Chat environment with paginated history and coalesced streaming updates. */
+/** A responsive chat environment with a conversation sidebar and coalesced streaming. */
 public class ChatView {
 
     private static final int PAGE_SIZE = 100;
+    private static final int NARROW_WIDTH = 820;
+    private static final double SIDEBAR_WIDTH = 270;
+    private static final double THREAD_WIDTH = 840;
+    private static final double COMPOSER_WIDTH = 900;
 
     private final AppState state;
     private final ObservableList<String> titles = FXCollections.observableArrayList();
+    private final ArrayList<Conversation> cachedConversations = new ArrayList<Conversation>();
     private final ArrayList<UUID> conversationIds = new ArrayList<UUID>();
     private final ListView<String> conversationList = new ListView<String>(titles);
-    private final VBox messages = new VBox(8);
-    private final ScrollPane messageScroll = new ScrollPane(messages);
+    private final TextField searchField = new TextField();
+    private final VBox messages = new VBox(18);
+    private final ScrollPane messageScroll = new ScrollPane();
     private final TextArea composer = new TextArea();
     private final ComboBox<String> accountBox = new ComboBox<String>();
     private final ComboBox<String> modelBox = new ComboBox<String>();
     private final ArrayList<ProviderAccount> accountList = new ArrayList<ProviderAccount>();
     private final ArrayList<ModelDescriptor> modelList = new ArrayList<ModelDescriptor>();
+    private final Label chatTitle = new Label("New conversation");
+    private final Label accountChip = Ui.chip("No account");
+    private final Label modelChip = Ui.chip("No model");
     private final Label usageLabel = new Label("Tokens: 0");
+    private final Label streamingLabel = new Label("Streaming...");
+    private final Button conversationsButton = new Button("Conversations");
+    private final Button stopButton = new Button("Stop", AppIcons.create("stop"));
     private final ExecutorService background = Executors.newSingleThreadExecutor(
         new UiThreadFactory("chat"));
+    private SplitPane rootPane;
+    private VBox sidebarPane;
+    private boolean sidebarVisible = true;
+    private boolean dividerInitialized = false;
+    private double savedDivider = 0.24;
     private volatile Conversation current;
     private volatile InferenceHandle activeHandle;
     private volatile Label activeBubble;
     private volatile ChatStreamListener activeListener;
+    private volatile boolean cancelRequested;
+    private boolean streamFinalized = true;
 
     public ChatView(AppState stateValue) {
         this.state = stateValue;
+        chatTitle.getStyleClass().add("chat-title");
+        usageLabel.getStyleClass().add("usage-label");
+        searchField.getStyleClass().add("search-field");
+        searchField.setPromptText("Search conversations");
+        searchField.textProperty().addListener(new SearchTextListener());
+        conversationList.getStyleClass().add("conversation-list");
+        conversationList.setCellFactory(new ConversationCellFactory());
+        conversationList.getSelectionModel().selectedIndexProperty()
+            .addListener(new ConversationSelectionListener());
+        composer.getStyleClass().add("composer-input");
+        composer.setWrapText(true);
+        composer.setPromptText("Message Tetherolide. Ctrl+Enter sends; Escape stops.");
+        composer.setPrefRowCount(3);
+        composer.setOnKeyPressed(new ComposerKeyHandler());
+        accountBox.getSelectionModel().selectedIndexProperty()
+            .addListener(new AccountSelectionListener());
+        conversationsButton.getStyleClass().add("ghost-button");
+        conversationsButton.setOnAction(new ToggleSidebarHandler());
+        conversationsButton.setVisible(false);
+        conversationsButton.setManaged(false);
+        stopButton.getStyleClass().add("stop-button");
+        stopButton.setOnAction(new CancelHandler());
+        stopButton.setVisible(false);
+        stopButton.setManaged(false);
+        streamingLabel.getStyleClass().add("typing-dot");
+        streamingLabel.setVisible(false);
+        streamingLabel.setManaged(false);
         background.execute(new InitialLoad());
     }
 
     public Parent root() {
-        SplitPane split = new SplitPane();
-        split.getItems().add(sidebar());
-        split.getItems().add(center());
-        split.setDividerPositions(0.24);
-        return split;
+        if (rootPane != null) {
+            return rootPane;
+        }
+        rootPane = new SplitPane();
+        sidebarPane = buildSidebar();
+        sidebarPane.setPrefWidth(SIDEBAR_WIDTH);
+        SplitPane.setResizableWithParent(sidebarPane, false);
+        rootPane.getItems().add(sidebarPane);
+        rootPane.getItems().add(buildCenter());
+        rootPane.setDividerPositions(savedDivider);
+        rootPane.widthProperty().addListener(new SidebarWidthListener());
+        return rootPane;
     }
 
-    private Parent sidebar() {
-        VBox box = new VBox(8, new Label("Conversations"), conversationList,
-            newButton("New", new NewConversationHandler()));
+    private VBox buildSidebar() {
+        VBox box = new VBox(10);
+        box.setPadding(new Insets(14, 12, 12, 12));
+        Label heading = new Label("Conversations");
+        heading.getStyleClass().add("section-label");
+        Button newChat = new Button("New chat", AppIcons.create("plus"));
+        newChat.getStyleClass().add("primary-button");
+        newChat.setOnAction(new NewConversationHandler());
+        box.getChildren().add(heading);
+        box.getChildren().add(searchField);
+        box.getChildren().add(newChat);
+        box.getChildren().add(conversationList);
         VBox.setVgrow(conversationList, Priority.ALWAYS);
-        box.setPadding(new Insets(12));
-        conversationList.getSelectionModel().selectedIndexProperty()
-            .addListener(new ConversationSelectionListener());
         return box;
     }
 
-    private Parent center() {
+    private Parent buildCenter() {
+        messageScroll.getStyleClass().add("thread-scroll");
         messageScroll.setFitToWidth(true);
-        messages.setPadding(new Insets(12));
-        composer.setPromptText("Write a message. Shift+Enter adds a line.");
-        composer.setPrefRowCount(4);
-        Button send = newButton("Send", new SendHandler());
-        Button cancel = newButton("Cancel", new CancelHandler());
-        HBox modelRow = new HBox(8, accountBox, modelBox, send, cancel);
-        HBox bottom = new HBox(8, composer, usageLabel);
-        HBox.setHgrow(composer, Priority.ALWAYS);
-        VBox box = new VBox(8, modelRow, messageScroll, bottom);
+        messages.getStyleClass().add("thread");
+        messages.setMaxWidth(THREAD_WIDTH);
+        messages.setAlignment(Pos.TOP_CENTER);
+        // Top-center keeps the thread centered without clipping its beginning while scrolling.
+        StackPane centeredThread = new StackPane(messages);
+        centeredThread.setAlignment(Pos.TOP_CENTER);
+        messageScroll.setContent(centeredThread);
+
+        HBox header = new HBox(10);
+        header.getStyleClass().add("chat-header");
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getChildren().add(conversationsButton);
+        header.getChildren().add(chatTitle);
+        header.getChildren().add(Ui.spacer());
+        header.getChildren().add(accountChip);
+        header.getChildren().add(modelChip);
+
+        Button attach = new Button("", AppIcons.create("attach"));
+        attach.getStyleClass().add("ghost-button");
+        attach.setOnAction(new AttachHandler());
+        Button send = new Button("Send", AppIcons.create("send"));
+        send.getStyleClass().add("send-button");
+        send.setOnAction(new SendHandler());
+        HBox bar = new HBox(8);
+        bar.getStyleClass().add("composer-bar");
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.getChildren().add(accountBox);
+        bar.getChildren().add(modelBox);
+        bar.getChildren().add(attach);
+        bar.getChildren().add(Ui.spacer());
+        bar.getChildren().add(streamingLabel);
+        bar.getChildren().add(usageLabel);
+        bar.getChildren().add(stopButton);
+        bar.getChildren().add(send);
+
+        VBox composerBox = new VBox(4, composer, bar);
+        composerBox.getStyleClass().add("composer");
+        composerBox.setMaxWidth(COMPOSER_WIDTH);
+        HBox composerWrapper = new HBox(composerBox);
+        composerWrapper.setAlignment(Pos.CENTER);
+
+        VBox center = new VBox(header, messageScroll, composerWrapper);
         VBox.setVgrow(messageScroll, Priority.ALWAYS);
-        box.setPadding(new Insets(12));
-        return box;
+        showEmptyState();
+        return center;
     }
 
-    private Button newButton(String text, javafx.event.EventHandler<javafx.event.ActionEvent> handler) {
-        Button button = new Button(text);
-        button.setOnAction(handler);
-        return button;
+    private void showEmptyState() {
+        EmptyState empty = new EmptyState("chat", "Start a conversation",
+            "Ask a question, or try one of these suggestions.");
+        String[] suggestions = new String[] {
+            "Summarize a document",
+            "Write a small Java function",
+            "Explain a concept simply"
+        };
+        for (int index = 0; index < suggestions.length; index++) {
+            Button chip = new Button(suggestions[index]);
+            chip.getStyleClass().add("chip");
+            chip.setOnAction(new SuggestionHandler(suggestions[index]));
+            empty.getChildren().add(chip);
+        }
+        messages.getChildren().setAll(empty);
     }
 
-    private void refreshConversations() {
-        final List<Conversation> conversations = state.getConversations().list(PAGE_SIZE, 0);
-        Platform.runLater(new PopulateConversations(conversations));
+    private void clearEmptyState() {
+        if (messages.getChildren().size() == 1
+                && messages.getChildren().get(0) instanceof EmptyState) {
+            messages.getChildren().clear();
+        }
+    }
+
+    private Label createMessageCard(String role, String text, String cardStyle,
+                                    Pos alignment, double maxWidth) {
+        Label body = new Label(text);
+        body.getStyleClass().add("message-text");
+        body.setWrapText(true);
+        body.setMaxWidth(Double.MAX_VALUE);
+        Label roleLabel = new Label(role);
+        roleLabel.getStyleClass().add("message-role");
+        VBox card = new VBox(6, roleLabel, body);
+        card.getStyleClass().addAll("card", "message-card", cardStyle);
+        card.setMaxWidth(maxWidth);
+        HBox row = new HBox(card);
+        row.setAlignment(alignment);
+        row.setMaxWidth(Double.MAX_VALUE);
+        messages.getChildren().add(row);
+        return body;
+    }
+
+    private void addUserCard(String text) {
+        createMessageCard("You", text, "message-user", Pos.CENTER_RIGHT, 620);
+        messageScroll.setVvalue(1.0);
+    }
+
+    private Label addAssistantCard(String text) {
+        Label body = createMessageCard("Tetherolide", text, "message-assistant",
+            Pos.CENTER_LEFT, Double.MAX_VALUE);
+        messageScroll.setVvalue(1.0);
+        return body;
+    }
+
+    private void addToolRow(String text) {
+        Label row = new Label(text);
+        row.getStyleClass().addAll("message-tool", "message-text", "label-muted");
+        row.setWrapText(true);
+        row.setMaxWidth(Double.MAX_VALUE);
+        messages.getChildren().add(row);
+        messageScroll.setVvalue(1.0);
+    }
+
+    private void applyFilter(String query) {
+        titles.clear();
+        conversationIds.clear();
+        String needle = query == null ? "" : query.trim().toLowerCase();
+        for (int index = 0; index < cachedConversations.size(); index++) {
+            Conversation conversation = cachedConversations.get(index);
+            String title = conversation.getTitle();
+            if (needle.length() == 0
+                    || title != null && title.toLowerCase().contains(needle)) {
+                titles.add(title);
+                conversationIds.add(conversation.getId());
+            }
+        }
     }
 
     private void selectConversation(int index) {
         if (index < 0 || index >= conversationIds.size()) {
             return;
         }
-        current = findConversation(conversationIds.get(index));
-        loadMessages();
-    }
-
-    private Conversation findConversation(UUID id) {
-        List<Conversation> all = state.getConversations().list(1000, 0);
-        for (int index = 0; index < all.size(); index++) {
-            if (id.equals(all.get(index).getId())) {
-                return all.get(index);
+        UUID id = conversationIds.get(index);
+        for (int position = 0; position < cachedConversations.size(); position++) {
+            if (id.equals(cachedConversations.get(position).getId())) {
+                current = cachedConversations.get(position);
+                break;
             }
         }
-        return null;
+        updateHeader();
+        background.execute(new LoadMessages(id));
     }
 
-    private void loadMessages() {
+    private void updateHeader() {
         if (current == null) {
-            messages.getChildren().clear();
-            return;
+            chatTitle.setText("New conversation");
+        } else {
+            chatTitle.setText(current.getTitle());
         }
-        final List<ChatMessage> loaded = state.getConversations()
-            .messages(current.getId(), PAGE_SIZE, Long.MAX_VALUE);
-        Platform.runLater(new PopulateMessages(loaded));
-    }
-
-    private void populateMessages(List<ChatMessage> loaded) {
-        messages.getChildren().clear();
-        for (int index = 0; index < loaded.size(); index++) {
-            ChatMessage message = loaded.get(index);
-            addBubble(message.getRole(), message.getText());
+        int index = accountBox.getSelectionModel().getSelectedIndex();
+        if (index >= 0 && index < accountList.size()) {
+            accountChip.setText(accountList.get(index).getDisplayName());
+        } else {
+            accountChip.setText("No account");
         }
-    }
-
-    private void addBubble(String role, String text) {
-        Label label = new Label(text);
-        label.setWrapText(true);
-        label.getStyleClass().add("message-" + role);
-        label.setMaxWidth(Double.MAX_VALUE);
-        VBox.setVgrow(label, Priority.NEVER);
-        messages.getChildren().add(label);
-    }
-
-    private void send() {
-        String text = composer.getText().trim();
-        if (text.length() == 0 || activeListener != null && !activeListener.isComplete()) {
-            return;
-        }
-        ProviderAccount account = selectedAccount();
-        String modelId = modelBox.getSelectionModel().getSelectedItem();
-        if (account == null || modelId == null) {
-            addBubble("assistant", "Add a provider account and discover a model first.");
-            return;
-        }
-        if (current == null) {
-            String title = text.length() > 56 ? text.substring(0, 56) : text;
-            current = state.getConversations().create(title, "chat");
-            conversationIds.add(0, current.getId());
-            titles.add(0, title);
-        }
-        state.getConversations().append(current.getId(), "user", text);
-        addBubble("user", text);
-        composer.clear();
-
-        final Label bubble = new Label("...");
-        bubble.setWrapText(true);
-        bubble.getStyleClass().add("message-assistant");
-        bubble.setMaxWidth(Double.MAX_VALUE);
-        messages.getChildren().add(bubble);
-        activeBubble = bubble;
-
-        final String resolvedModel = state.getProviders().resolveModel(account, modelId);
-        final ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
-        activeListener = listener;
-        background.execute(new SendTask(account, resolvedModel, text, listener, bubble));
+        String model = modelBox.getSelectionModel().getSelectedItem();
+        modelChip.setText(model == null ? "No model" : model);
     }
 
     private ProviderAccount selectedAccount() {
@@ -199,115 +330,237 @@ public class ChatView {
         return accountList.get(index);
     }
 
-    private void refreshModels() {
-        final List<ProviderAccount> accounts = state.getProviders().listAccounts();
-        Platform.runLater(new PopulateAccounts(accounts));
-    }
-
-    private void populateAccounts(List<ProviderAccount> accounts) {
-        accountList.clear();
-        accountList.addAll(accounts);
-        ObservableList<String> names = FXCollections.observableArrayList();
-        for (int index = 0; index < accounts.size(); index++) {
-            names.add(accounts.get(index).getDisplayName());
+    private void send() {
+        String text = composer.getText().trim();
+        if (text.length() == 0 || activeListener != null && !activeListener.isComplete()) {
+            return;
         }
-        accountBox.setItems(names);
-        if (names.size() > 0) {
-            accountBox.getSelectionModel().select(0);
-        }
-        updateModelList();
-    }
-
-    private void updateModelList() {
         ProviderAccount account = selectedAccount();
-        modelList.clear();
-        ObservableList<String> ids = FXCollections.observableArrayList();
-        if (account != null) {
-            modelList.addAll(state.getProviders().models(account.getId()));
-            for (int index = 0; index < modelList.size(); index++) {
-                ids.add(modelList.get(index).getId());
-            }
+        String modelId = modelBox.getSelectionModel().getSelectedItem();
+        if (account == null || modelId == null) {
+            addToolRow("Add a provider account and discover a model first.");
+            return;
         }
-        if (ids.isEmpty()) {
-            ids.add("(discover models in Providers)");
+        boolean isNew = current == null;
+        clearEmptyState();
+        composer.clear();
+        addUserCard(text);
+        Label answerLabel = addAssistantCard("");
+        activeBubble = answerLabel;
+
+        ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
+        ToolAwareListener aware = new ToolAwareListener(listener);
+        activeListener = listener;
+        streamFinalized = false;
+        cancelRequested = false;
+        streamingLabel.setVisible(true);
+        streamingLabel.setManaged(true);
+        stopButton.setVisible(true);
+        stopButton.setManaged(true);
+        background.execute(new SendTask(account, modelId, text, aware, isNew));
+    }
+
+    private void cancel() {
+        InferenceHandle handle = activeHandle;
+        if (handle != null && !handle.isDone()) {
+            handle.cancel();
         }
-        modelBox.setItems(ids);
-        modelBox.getSelectionModel().select(0);
+        // A cancel can arrive before the provider returns its handle.
+        cancelRequested = true;
+        finalizeStream();
+    }
+
+    private void finalizeStream() {
+        ChatStreamListener listener = activeListener;
+        if (listener == null || streamFinalized) {
+            return;
+        }
+        streamFinalized = true;
+        streamingLabel.setVisible(false);
+        streamingLabel.setManaged(false);
+        stopButton.setVisible(false);
+        stopButton.setManaged(false);
+        String answer = listener.getText();
+        TokenUsage usage = listener.getUsage();
+        boolean failed = listener.getError() != null;
+        Conversation conversation = current;
+        activeListener = null;
+        activeHandle = null;
+        background.execute(new PersistAnswer(conversation, answer, usage, failed));
+    }
+
+    private void hideSidebar() {
+        if (rootPane.getDividerPositions().length > 0) {
+            savedDivider = rootPane.getDividerPositions()[0];
+        }
+        rootPane.getItems().remove(sidebarPane);
+        sidebarVisible = false;
+        conversationsButton.setVisible(true);
+        conversationsButton.setManaged(true);
+    }
+
+    private void showSidebar() {
+        if (!rootPane.getItems().contains(sidebarPane)) {
+            rootPane.getItems().add(0, sidebarPane);
+        }
+        sidebarVisible = true;
+        double position = savedDivider;
+        if (position < 0.1) {
+            position = 0.1;
+        }
+        if (position > 0.5) {
+            position = 0.5;
+        }
+        rootPane.setDividerPositions(position);
+        conversationsButton.setVisible(false);
+        conversationsButton.setManaged(false);
     }
 
     private class InitialLoad implements Runnable {
         public void run() {
-            refreshConversations();
-            refreshModels();
-        }
-    }
-
-    private class NewConversationHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
-            current = state.getConversations().create("New conversation", "chat");
-            conversationIds.add(0, current.getId());
-            titles.add(0, "New conversation");
-            messages.getChildren().clear();
-        }
-    }
-
-    private class CancelHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
-            InferenceHandle handle = activeHandle;
-            if (handle != null) {
-                handle.cancel();
-            }
-        }
-    }
-
-    private class SendHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
-            send();
-        }
-    }
-
-    private class ConversationSelectionListener implements javafx.beans.value.ChangeListener<Number> {
-        public void changed(javafx.beans.value.ObservableValue<? extends Number> source,
-                            Number oldValue, Number newValue) {
-            if (newValue != null) {
-                selectConversation(newValue.intValue());
-            }
+            List<Conversation> conversations = state.getConversations().list(PAGE_SIZE, 0);
+            Platform.runLater(new PopulateConversations(conversations));
+            List<ProviderAccount> accounts = state.getProviders().listAccounts();
+            Platform.runLater(new PopulateAccounts(accounts));
         }
     }
 
     private class PopulateConversations implements Runnable {
         private final List<Conversation> conversations;
+
         PopulateConversations(List<Conversation> value) {
             this.conversations = value;
         }
+
         public void run() {
-            titles.clear();
-            conversationIds.clear();
-            for (int index = 0; index < conversations.size(); index++) {
-                Conversation conversation = conversations.get(index);
-                titles.add(conversation.getTitle());
-                conversationIds.add(conversation.getId());
+            cachedConversations.clear();
+            cachedConversations.addAll(conversations);
+            applyFilter(searchField.getText());
+        }
+    }
+
+    private class PopulateAccounts implements Runnable {
+        private final List<ProviderAccount> accounts;
+
+        PopulateAccounts(List<ProviderAccount> value) {
+            this.accounts = value;
+        }
+
+        public void run() {
+            accountList.clear();
+            accountList.addAll(accounts);
+            ObservableList<String> names = FXCollections.observableArrayList();
+            for (int index = 0; index < accounts.size(); index++) {
+                names.add(accounts.get(index).getDisplayName());
+            }
+            accountBox.setItems(names);
+            if (names.size() > 0) {
+                accountBox.getSelectionModel().select(0);
+            } else {
+                ArrayList<String> empty = new ArrayList<String>();
+                empty.add("(add an account in Providers)");
+                ObservableList<String> items = FXCollections.observableArrayList(empty);
+                modelBox.setItems(items);
+                modelBox.getSelectionModel().select(0);
+            }
+            updateHeader();
+        }
+    }
+
+    private class LoadModels implements Runnable {
+        private final ProviderAccount account;
+
+        LoadModels(ProviderAccount value) {
+            this.account = value;
+        }
+
+        public void run() {
+            List<ModelDescriptor> models = state.getProviders().models(account.getId());
+            Platform.runLater(new PopulateModels(models));
+        }
+    }
+
+    private class PopulateModels implements Runnable {
+        private final List<ModelDescriptor> models;
+
+        PopulateModels(List<ModelDescriptor> value) {
+            this.models = value;
+        }
+
+        public void run() {
+            modelList.clear();
+            modelList.addAll(models);
+            ObservableList<String> ids = FXCollections.observableArrayList();
+            for (int index = 0; index < modelList.size(); index++) {
+                ids.add(modelList.get(index).getId());
+            }
+            if (ids.isEmpty()) {
+                ids.add("(discover models in Providers)");
+            }
+            modelBox.setItems(ids);
+            modelBox.getSelectionModel().select(0);
+            updateHeader();
+        }
+    }
+
+    private class LoadMessages implements Runnable {
+        private final UUID id;
+
+        LoadMessages(UUID value) {
+            this.id = value;
+        }
+
+        public void run() {
+            try {
+                List<ChatMessage> loaded = state.getConversations()
+                    .messages(id, PAGE_SIZE, Long.MAX_VALUE);
+                Platform.runLater(new PopulateMessages(loaded));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load messages: "
+                    + error.getMessage()));
             }
         }
     }
 
     private class PopulateMessages implements Runnable {
         private final List<ChatMessage> loaded;
+
         PopulateMessages(List<ChatMessage> value) {
             this.loaded = value;
         }
+
         public void run() {
-            populateMessages(loaded);
+            messages.getChildren().clear();
+            if (loaded.size() == 0) {
+                showEmptyState();
+                return;
+            }
+            for (int index = 0; index < loaded.size(); index++) {
+                ChatMessage message = loaded.get(index);
+                String role = message.getRole();
+                if ("tool".equals(role)) {
+                    addToolRow(message.getText());
+                } else if ("assistant".equals(role)) {
+                    addAssistantCard(message.getText());
+                } else {
+                    addUserCard(message.getText());
+                }
+            }
+            messageScroll.setVvalue(1.0);
         }
     }
 
-    private class PopulateAccounts implements Runnable {
-        private final List<ProviderAccount> accounts;
-        PopulateAccounts(List<ProviderAccount> value) {
-            this.accounts = value;
+    private class ConversationCreated implements Runnable {
+        private final Conversation conversation;
+
+        ConversationCreated(Conversation value) {
+            this.conversation = value;
         }
+
         public void run() {
-            populateAccounts(accounts);
+            cachedConversations.add(0, conversation);
+            applyFilter(searchField.getText());
+            updateHeader();
         }
     }
 
@@ -318,23 +571,67 @@ public class ChatView {
             if (listener == null || bubble == null || !listener.consumeUpdateFlag()) {
                 return;
             }
-            bubble.setText(listener.getError() == null ? listener.getText()
-                : "Error: " + listener.getError());
+            if (listener.getError() != null) {
+                bubble.setText("Error: " + listener.getError());
+            } else {
+                bubble.setText(listener.getText());
+            }
             TokenUsage usage = listener.getUsage();
             if (usage != null) {
                 usageLabel.setText("Prompt: " + usage.getPromptTokens()
                     + "  Completion: " + usage.getCompletionTokens()
                     + "  Cached: " + usage.getCachedTokens());
-                state.getCacheMetrics().record(usage);
             }
+            messageScroll.setVvalue(1.0);
             if (listener.isComplete()) {
-                String answer = listener.getText();
-                if (answer.length() > 0 && current != null) {
-                    state.getConversations().append(current.getId(), "assistant", answer);
-                }
-                activeListener = null;
-                activeHandle = null;
+                finalizeStream();
             }
+        }
+    }
+
+    private class ToolAwareListener implements StreamListener {
+        private final ChatStreamListener delegate;
+
+        ToolAwareListener(ChatStreamListener value) {
+            this.delegate = value;
+        }
+
+        public void onChunk(InferenceChunk chunk) {
+            delegate.onChunk(chunk);
+            if (chunk == null || !InferenceChunk.TOOL_CALL.equals(chunk.getType())) {
+                return;
+            }
+            String detail = chunk.getToolCallJson();
+            if (detail == null || detail.length() == 0) {
+                detail = chunk.getText();
+            }
+            if (detail == null) {
+                detail = "";
+            }
+            if (detail.length() > 120) {
+                detail = detail.substring(0, 120) + "...";
+            }
+            Platform.runLater(new AddToolEvent(detail));
+        }
+
+        public void onError(Throwable error) {
+            delegate.onError(error);
+        }
+
+        public void onComplete() {
+            delegate.onComplete();
+        }
+    }
+
+    private class AddToolEvent implements Runnable {
+        private final String detail;
+
+        AddToolEvent(String value) {
+            this.detail = value;
+        }
+
+        public void run() {
+            addToolRow(detail);
         }
     }
 
@@ -342,43 +639,274 @@ public class ChatView {
         private final ProviderAccount account;
         private final String modelId;
         private final String text;
-        private final ChatStreamListener listener;
-        private final Label bubble;
+        private final ToolAwareListener listener;
+        private final boolean isNew;
 
         SendTask(ProviderAccount accountValue, String modelValue, String textValue,
-                 ChatStreamListener listenerValue, Label bubbleValue) {
+                 ToolAwareListener listenerValue, boolean newValue) {
             this.account = accountValue;
             this.modelId = modelValue;
             this.text = textValue;
             this.listener = listenerValue;
-            this.bubble = bubbleValue;
+            this.isNew = newValue;
         }
 
         public void run() {
-            InferenceRequest request = new InferenceRequest();
-            request.setAccount(account);
-            request.setModelId(modelId);
-            request.setBaseUrl(account.getEndpoint());
-            request.setStreaming(true);
-            request.setMaxTokens(4096);
-            request.setCachePrefix(true);
-            request.setSystemInstruction("You are Tetherolide, a helpful local-first assistant. "
-                + "Use clear Markdown and concise answers.");
-            List<ChatMessage> history = current == null
-                ? new ArrayList<ChatMessage>()
-                : state.getConversations().messages(current.getId(), PAGE_SIZE, Long.MAX_VALUE);
-            ContextBuilder builder = new ContextBuilder();
-            ContextSnapshot context = builder.build(request.getSystemInstruction(), "", "",
-                history, 32000);
-            request.setSystemInstruction(context.getPrefix());
-            for (int index = 0; index < context.getMessages().size(); index++) {
-                String message = context.getMessages().get(index);
-                String role = message.startsWith("assistant: ") ? "assistant" : "user";
-                int separator = message.indexOf(':');
-                request.getMessages().add(new RequestMessage(role,
-                    message.substring(Math.min(separator + 2, message.length()))));
+            try {
+                String resolvedModel = state.getProviders().resolveModel(account, modelId);
+                Conversation conversation = current;
+                if (isNew || conversation == null) {
+                    String title = text.length() > 56 ? text.substring(0, 56) : text;
+                    conversation = state.getConversations().create(title, "chat");
+                    current = conversation;
+                    Platform.runLater(new ConversationCreated(conversation));
+                }
+                state.getConversations().append(conversation.getId(), "user", text);
+
+                InferenceRequest request = new InferenceRequest();
+                request.setAccount(account);
+                request.setModelId(resolvedModel);
+                request.setBaseUrl(account.getEndpoint());
+                request.setStreaming(true);
+                request.setMaxTokens(4096);
+                request.setCachePrefix(true);
+                request.setSystemInstruction("You are Tetherolide, a helpful local-first assistant. "
+                    + "Use clear Markdown and concise answers.");
+                List<ChatMessage> history = state.getConversations()
+                    .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
+                ContextBuilder builder = new ContextBuilder();
+                ContextSnapshot context = builder.build(request.getSystemInstruction(), "", "",
+                    history, 32000);
+                request.setSystemInstruction(context.getPrefix());
+                for (int index = 0; index < context.getMessages().size(); index++) {
+                    String message = context.getMessages().get(index);
+                    String role = message.startsWith("assistant: ") ? "assistant" : "user";
+                    int separator = message.indexOf(':');
+                    request.getMessages().add(new RequestMessage(role,
+                        message.substring(Math.min(separator + 2, message.length()))));
+                }
+                InferenceHandle handle = state.getProviders().execute(request, listener);
+                activeHandle = handle;
+                if (cancelRequested) {
+                    handle.cancel();
+                }
+            } catch (Exception error) {
+                listener.onError(error);
             }
-            activeHandle = state.getProviders().execute(request, listener);
+        }
+    }
+
+    private class PersistAnswer implements Runnable {
+        private final Conversation conversation;
+        private final String answer;
+        private final TokenUsage usage;
+        private final boolean failed;
+
+        PersistAnswer(Conversation conversationValue, String answerValue,
+                      TokenUsage usageValue, boolean failedValue) {
+            this.conversation = conversationValue;
+            this.answer = answerValue;
+            this.usage = usageValue;
+            this.failed = failedValue;
+        }
+
+        public void run() {
+            try {
+                if (!failed && conversation != null && answer.length() > 0) {
+                    state.getConversations().append(conversation.getId(), "assistant", answer);
+                }
+                if (usage != null) {
+                    state.getCacheMetrics().record(usage);
+                }
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not save response: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class StoreAttachmentTask implements Runnable {
+        private final Path path;
+
+        StoreAttachmentTask(Path value) {
+            this.path = value;
+        }
+
+        public void run() {
+            try {
+                String mediaType = Files.probeContentType(path);
+                if (mediaType == null) {
+                    mediaType = "application/octet-stream";
+                }
+                state.getAttachments().store(path, path.getFileName().toString(), mediaType);
+                Platform.runLater(new AppendAttachment(path.getFileName().toString()));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not attach file: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class AppendAttachment implements Runnable {
+        private final String fileName;
+
+        AppendAttachment(String value) {
+            this.fileName = value;
+        }
+
+        public void run() {
+            composer.appendText(" [attached: " + fileName + "] ");
+            composer.requestFocus();
+        }
+    }
+
+    private class NewConversationHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            current = null;
+            chatTitle.setText("New conversation");
+            showEmptyState();
+            searchField.clear();
+        }
+    }
+
+    private class SuggestionHandler implements EventHandler<ActionEvent> {
+        private final String suggestion;
+
+        SuggestionHandler(String value) {
+            this.suggestion = value;
+        }
+
+        public void handle(ActionEvent event) {
+            composer.setText(suggestion);
+            composer.requestFocus();
+            composer.positionCaret(suggestion.length());
+        }
+    }
+
+    private class SendHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            send();
+        }
+    }
+
+    private class CancelHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            cancel();
+        }
+    }
+
+    private class AttachHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            if (rootPane == null || rootPane.getScene() == null) {
+                return;
+            }
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Attach a file");
+            File chosen = chooser.showOpenDialog(rootPane.getScene().getWindow());
+            if (chosen != null) {
+                background.execute(new StoreAttachmentTask(chosen.toPath()));
+            }
+        }
+    }
+
+    private class ToggleSidebarHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            if (sidebarVisible) {
+                hideSidebar();
+            } else {
+                showSidebar();
+            }
+        }
+    }
+
+    private class ComposerKeyHandler implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (event.getCode() == KeyCode.ENTER
+                    && (event.isControlDown() || event.isMetaDown())) {
+                send();
+                event.consume();
+            } else if (event.getCode() == KeyCode.ESCAPE) {
+                cancel();
+                event.consume();
+            }
+        }
+    }
+
+    private class ConversationSelectionListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            if (newValue != null) {
+                selectConversation(newValue.intValue());
+            }
+        }
+    }
+
+    private class SearchTextListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            applyFilter(newValue);
+        }
+    }
+
+    private class AccountSelectionListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            if (newValue == null) {
+                return;
+            }
+            int index = newValue.intValue();
+            if (index >= 0 && index < accountList.size()) {
+                background.execute(new LoadModels(accountList.get(index)));
+            }
+        }
+    }
+
+    private class SidebarWidthListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            double width = newValue.doubleValue();
+            if (width <= 0) {
+                return;
+            }
+            if (!dividerInitialized) {
+                dividerInitialized = true;
+                double fraction = SIDEBAR_WIDTH / width;
+                if (fraction > 0.15 && fraction < 0.5) {
+                    savedDivider = fraction;
+                    if (sidebarVisible && rootPane.getDividerPositions().length > 0) {
+                        rootPane.setDividerPosition(0, fraction);
+                    }
+                }
+            }
+            if (sidebarVisible && rootPane.getDividerPositions().length > 0) {
+                savedDivider = rootPane.getDividerPositions()[0];
+            }
+            if (width < NARROW_WIDTH && sidebarVisible) {
+                hideSidebar();
+            } else if (width >= NARROW_WIDTH && !sidebarVisible) {
+                showSidebar();
+            }
+        }
+    }
+
+    private class ConversationCellFactory
+            implements Callback<ListView<String>, ListCell<String>> {
+        public ListCell<String> call(ListView<String> view) {
+            return new ConversationCell();
+        }
+    }
+
+    private class ConversationCell extends ListCell<String> {
+        ConversationCell() {
+            getStyleClass().add("conversation-row");
+        }
+
+        public void updateItem(String item, boolean empty) {
+            super.updateItem(item, empty);
+            if (empty || item == null) {
+                setText(null);
+            } else {
+                setText(item);
+            }
         }
     }
 }
