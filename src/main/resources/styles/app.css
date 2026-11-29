@@ -1,0 +1,70 @@
+.root {
+    -fx-font-family: "Noto Sans", "Segoe UI", sans-serif;
+    -fx-font-size: 13px;
+    -fx-base: #1c1f24;
+    -fx-background: #16181d;
+    -fx-text-fill: #e6e8ec;
+    -fx-control-inner-background: #24272e;
+}
+
+.app-title {
+    -fx-font-weight: bold;
+    -fx-font-size: 15px;
+    -fx-text-fill: #7fb3ff;
+    -fx-letter-spacing: 1px;
+}
+
+.status-bar {
+    -fx-background-color: #202329;
+    -fx-padding: 6 12 6 12;
+    -fx-text-fill: #9aa2af;
+}
+
+.content-area {
+    -fx-background-color: #16181d;
+}
+
+.list-view {
+    -fx-background-color: #1c1f24;
+    -fx-control-inner-background: #1c1f24;
+}
+
+.list-cell:filled:selected {
+    -fx-background-color: #2f4a70;
+}
+
+.message-user {
+    -fx-background-color: #2a3340;
+    -fx-text-fill: #eef2f7;
+    -fx-padding: 10;
+    -fx-background-radius: 8;
+}
+
+.message-assistant {
+    -fx-background-color: #232a31;
+    -fx-text-fill: #e6e8ec;
+    -fx-padding: 10;
+    -fx-background-radius: 8;
+}
+
+.message-tool {
+    -fx-background-color: #2d2b23;
+    -fx-text-fill: #e8dfc8;
+    -fx-padding: 10;
+    -fx-background-radius: 8;
+}
+
+.button {
+    -fx-background-color: #303845;
+    -fx-text-fill: #e6e8ec;
+    -fx-background-radius: 5;
+    -fx-padding: 6 12 6 12;
+}
+
+.button:hover {
+    -fx-background-color: #3d4a5c;
+}
+
+.text-area, .text-field, .password-field {
+    -fx-control-inner-background: #24272e;
+}
