@@ -4,32 +4,55 @@ import com.tetherolide.app.AppState;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
+import com.tetherolide.domain.TokenUsage;
+import com.tetherolide.lab.ComparisonRequest;
+import com.tetherolide.lab.ComparisonResult;
+import com.tetherolide.lab.ComparisonSide;
+import com.tetherolide.lab.ModelLabService;
+import com.tetherolide.lab.PromptPreset;
+import com.tetherolide.lab.PromptPresetStore;
+import com.tetherolide.lab.SideResult;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.components.UiThreadFactory;
+import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Parent;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.Callback;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class ModelsView {
+
+    private static final int FIRST = 0;
+    private static final int SECOND = 1;
+    private static final int OUTPUT_PREVIEW_CHARS = 2000;
 
     private final AppState state;
     private final TextField filter = new TextField();
@@ -38,26 +61,71 @@ public class ModelsView {
     private final VBox listArea = new VBox(8);
     private final VBox detailArea = new VBox(8);
     private final VBox comparisonArea = new VBox(8);
+    private final VBox resultArea = new VBox(10);
+    private final EmptyState resultEmpty = new EmptyState("models", "No comparison yet",
+        "Choose two models, enter a prompt and select Compare.");
+    private final ObservableList<String> accountNames = FXCollections.observableArrayList();
+    private final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
+    private final ComboBox<String> leftAccountChoice = new ComboBox<String>(accountNames);
+    private final ComboBox<String> rightAccountChoice = new ComboBox<String>(accountNames);
     private final ObservableList<String> leftOptions = FXCollections.observableArrayList();
     private final ObservableList<String> rightOptions = FXCollections.observableArrayList();
     private final ComboBox<String> leftChoice = new ComboBox<String>(leftOptions);
     private final ComboBox<String> rightChoice = new ComboBox<String>(rightOptions);
     private final Map<String, ModelDescriptor> byLabel = new HashMap<String, ModelDescriptor>();
+    private final TextArea prompt = new TextArea();
+    private final TextField presetName = new TextField();
+    private final ObservableList<String> presetNames = FXCollections.observableArrayList();
+    private final ComboBox<String> presetChoice = new ComboBox<String>(presetNames);
+    private final ArrayList<PromptPreset> presets = new ArrayList<PromptPreset>();
+    private final Label status = new Label("Ready");
+    // A bounded queue keeps repeated clicks from accumulating network work.
+    private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
+        TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
+        new UiThreadFactory("models"), new ThreadPoolExecutor.AbortPolicy());
+    private final Button compareButton;
+    private final Button savePresetButton;
 
     public ModelsView(AppState stateValue) {
         this.state = stateValue;
+        this.compareButton = Ui.button("Compare", "primary-button", new CompareHandler());
+        this.savePresetButton = Ui.button("Save preset", "subtle-button", new SavePresetHandler());
+
         filter.getStyleClass().add("text-field");
         filter.setPromptText("Filter model identifiers");
         filter.textProperty().addListener(new FilterListener());
         list.setCellFactory(new ModelCellFactory());
         list.getSelectionModel().selectedItemProperty().addListener(new DetailListener());
+
+        leftAccountChoice.getStyleClass().add("combo-box");
+        rightAccountChoice.getStyleClass().add("combo-box");
+        leftAccountChoice.setPromptText("First account");
+        rightAccountChoice.setPromptText("Second account");
+        leftAccountChoice.valueProperty().addListener(new AccountListener(FIRST));
+        rightAccountChoice.valueProperty().addListener(new AccountListener(SECOND));
+
         leftChoice.getStyleClass().add("combo-box");
         rightChoice.getStyleClass().add("combo-box");
         leftChoice.setPromptText("First model");
         rightChoice.setPromptText("Second model");
         leftChoice.valueProperty().addListener(new ComparisonListener());
         rightChoice.valueProperty().addListener(new ComparisonListener());
+
+        prompt.getStyleClass().add("text-area");
+        prompt.setPromptText("Enter the prompt to send to both models");
+        prompt.setPrefRowCount(5);
+        prompt.setWrapText(true);
+        presetName.getStyleClass().add("text-field");
+        presetName.setPromptText("Preset name");
+        presetChoice.getStyleClass().add("combo-box");
+        presetChoice.setPromptText("Saved presets");
+        presetChoice.valueProperty().addListener(new PresetSelectedListener());
+        status.getStyleClass().add("label-muted");
+        status.setWrapText(true);
+
+        resultArea.getChildren().add(resultEmpty);
         refresh();
+        submit(new LoadPresetsTask());
     }
 
     public Parent root() {
@@ -67,18 +135,23 @@ public class ModelsView {
             "Grouped by provider account; filter by identifier", catalogContent);
         SectionCard details = new SectionCard("Model details",
             "Capabilities reported by discovery", detailArea);
-        SectionCard compare = new SectionCard("Compare models",
-            "Choose two models to see their reported differences", comparisonContent());
+        SectionCard compare = new SectionCard("Live comparison",
+            "Send one prompt to two account and model pairs and measure both sides.",
+            comparisonContent());
+        SectionCard results = new SectionCard("Comparison results",
+            "Latency, tokens, errors and a bounded output preview for each side.", resultArea);
 
         VBox page = new VBox(18);
         page.getStyleClass().addAll("page", "page-inner");
         page.setMaxWidth(1100);
         page.setPadding(new Insets(24));
         page.getChildren().add(new PageHeader("Models",
-            "Inspect discovered models and compare their capabilities.", null));
+            "Inspect discovered models and compare their capabilities and responses.", null));
         page.getChildren().add(catalog);
         page.getChildren().add(details);
         page.getChildren().add(compare);
+        page.getChildren().add(results);
+        page.getChildren().add(status);
 
         ScrollPane scroll = new ScrollPane();
         scroll.getStyleClass().add("page-scroll");
@@ -88,34 +161,105 @@ public class ModelsView {
     }
 
     private VBox comparisonContent() {
-        VBox leftBox = new VBox(4, Ui.muted("First"), leftChoice);
-        VBox rightBox = new VBox(4, Ui.muted("Second"), rightChoice);
+        VBox leftBox = new VBox(4, Ui.muted("First account"), leftAccountChoice,
+            Ui.muted("First model"), leftChoice);
+        VBox rightBox = new VBox(4, Ui.muted("Second account"), rightAccountChoice,
+            Ui.muted("Second model"), rightChoice);
+        HBox.setHgrow(leftBox, Priority.ALWAYS);
+        HBox.setHgrow(rightBox, Priority.ALWAYS);
         HBox choices = new HBox(16, leftBox, rightBox);
-        return new VBox(10, choices, comparisonArea);
+
+        VBox promptBox = new VBox(4, Ui.muted("Prompt"), prompt);
+        HBox presetRow = new HBox(8, presetChoice, presetName, savePresetButton);
+        VBox presetBox = new VBox(4, Ui.muted("Prompt presets"), presetRow);
+        HBox actions = new HBox(8, compareButton,
+            Ui.button("Clear results", "ghost-button", new ClearResultsHandler()));
+        return new VBox(12, choices, promptBox, presetBox, actions, comparisonArea);
     }
 
     private void refresh() {
-        models.clear();
+        String firstAccount = leftAccountChoice.getValue();
+        String secondAccount = rightAccountChoice.getValue();
         byLabel.clear();
-        leftOptions.clear();
-        rightOptions.clear();
-        List<ProviderAccount> accounts = state.getProviders().listAccounts();
-        String query = filter.getText();
-        if (query == null) {
-            query = "";
-        }
-        query = query.toLowerCase();
+        accounts.clear();
+        accounts.addAll(state.getProviders().listAccounts());
+        accountNames.clear();
         for (int index = 0; index < accounts.size(); index++) {
-            ProviderAccount account = accounts.get(index);
+            accountNames.add(accountLabel(accounts.get(index)));
+        }
+        restoreAccount(leftAccountChoice, firstAccount);
+        restoreAccount(rightAccountChoice, secondAccount);
+        updateModelOptions(FIRST, leftChoice, leftOptions);
+        updateModelOptions(SECOND, rightChoice, rightOptions);
+        rebuildCatalog();
+        showDetail(list.getSelectionModel().getSelectedItem());
+        updateComparison();
+    }
+
+    private void restoreAccount(ComboBox<String> box, String previous) {
+        if (previous != null && accountNames.contains(previous)) {
+            box.setValue(previous);
+        } else if (accountNames.size() > 0) {
+            box.setValue(accountNames.get(0));
+        } else {
+            box.setValue(null);
+        }
+    }
+
+    private String accountLabel(ProviderAccount account) {
+        return account.getDisplayName() + " (" + account.getProviderId() + ")";
+    }
+
+    private ProviderAccount selectedAccount(int side) {
+        ComboBox<String> box = side == FIRST ? leftAccountChoice : rightAccountChoice;
+        int index = box.getSelectionModel().getSelectedIndex();
+        if (index < 0 || index >= accounts.size()) {
+            return null;
+        }
+        return accounts.get(index);
+    }
+
+    private ModelDescriptor selectedModel(int side) {
+        ComboBox<String> box = side == FIRST ? leftChoice : rightChoice;
+        String value = box.getValue();
+        if (value == null) {
+            return null;
+        }
+        return byLabel.get(value);
+    }
+
+    private void updateModelOptions(int side, ComboBox<String> choice,
+                                    ObservableList<String> options) {
+        String previous = choice.getValue();
+        options.clear();
+        ProviderAccount account = selectedAccount(side);
+        if (account != null) {
             List<ModelDescriptor> found = state.getProviders().models(account.getId());
-            for (int modelIndex = 0; modelIndex < found.size(); modelIndex++) {
-                ModelDescriptor model = found.get(modelIndex);
+            for (int index = 0; index < found.size(); index++) {
+                ModelDescriptor model = found.get(index);
                 String label = label(model);
                 byLabel.put(label, model);
-                if (query.length() == 0 || model.getId().toLowerCase().contains(query)) {
+                if (matchesFilter(model)) {
+                    options.add(label);
+                }
+            }
+        }
+        if (previous != null && options.contains(previous)) {
+            choice.setValue(previous);
+        } else {
+            choice.setValue(null);
+        }
+    }
+
+    private void rebuildCatalog() {
+        models.clear();
+        for (int index = 0; index < accounts.size(); index++) {
+            List<ModelDescriptor> found = state.getProviders().models(accounts.get(index).getId());
+            for (int modelIndex = 0; modelIndex < found.size(); modelIndex++) {
+                ModelDescriptor model = found.get(modelIndex);
+                byLabel.put(label(model), model);
+                if (matchesFilter(model)) {
                     models.add(model);
-                    leftOptions.add(label);
-                    rightOptions.add(label);
                 }
             }
         }
@@ -126,8 +270,15 @@ public class ModelsView {
         } else {
             listArea.getChildren().add(list);
         }
-        showDetail(list.getSelectionModel().getSelectedItem());
-        updateComparison();
+    }
+
+    private boolean matchesFilter(ModelDescriptor model) {
+        String query = filter.getText();
+        if (query == null) {
+            query = "";
+        }
+        query = query.toLowerCase();
+        return query.length() == 0 || model.getId().toLowerCase().contains(query);
     }
 
     private String label(ModelDescriptor model) {
@@ -236,6 +387,125 @@ public class ModelsView {
         }
     }
 
+    private ComparisonRequest buildRequest() {
+        ProviderAccount firstAccount = selectedAccount(FIRST);
+        ProviderAccount secondAccount = selectedAccount(SECOND);
+        ModelDescriptor firstModel = selectedModel(FIRST);
+        ModelDescriptor secondModel = selectedModel(SECOND);
+        String promptText = prompt.getText();
+        if (firstAccount == null || secondAccount == null) {
+            status.setText("Choose an account for each side first.");
+            return null;
+        }
+        if (firstModel == null || secondModel == null) {
+            status.setText("Choose a model for each side first.");
+            return null;
+        }
+        if (promptText == null || promptText.trim().length() == 0) {
+            status.setText("Enter a prompt first.");
+            return null;
+        }
+        ComparisonSide firstSide = new ComparisonSide(firstAccount, firstModel.getId());
+        ComparisonSide secondSide = new ComparisonSide(secondAccount, secondModel.getId());
+        return new ComparisonRequest(firstSide, secondSide, promptText);
+    }
+
+    private boolean submit(Runnable task) {
+        try {
+            background.execute(task);
+            return true;
+        } catch (RejectedExecutionException error) {
+            status.setText("Too many pending tasks; try again shortly.");
+            return false;
+        }
+    }
+
+    private void showResult(ComparisonResult result) {
+        resultArea.getChildren().clear();
+        resultArea.getChildren().add(sideCard("First", result.getFirst()));
+        resultArea.getChildren().add(sideCard("Second", result.getSecond()));
+    }
+
+    private VBox sideCard(String title, SideResult side) {
+        VBox card = new VBox(8);
+        card.getStyleClass().add("card");
+
+        Label heading = new Label(title + " — " + text(side.getProviderId())
+            + " / " + text(side.getModelId()));
+        heading.getStyleClass().add("card-title");
+        card.getChildren().add(heading);
+
+        HBox badges = new HBox(8);
+        badges.getChildren().add(Ui.chip(stateLabel(side)));
+        badges.getChildren().add(Ui.chip("latency " + side.getLatencyMillis() + " ms"));
+        card.getChildren().add(badges);
+
+        TokenUsage usage = side.getUsage();
+        long promptTokens = usage == null ? 0L : usage.getPromptTokens();
+        long completionTokens = usage == null ? 0L : usage.getCompletionTokens();
+        long cachedTokens = usage == null ? 0L : usage.getCachedTokens();
+        HBox stats = new HBox(16,
+            tile("Latency", Long.toString(side.getLatencyMillis()) + " ms"),
+            tile("Prompt tokens", Long.toString(promptTokens)),
+            tile("Completion tokens", Long.toString(completionTokens)),
+            tile("Total tokens", Long.toString(usage == null ? 0L : usage.getTotalTokens())),
+            tile("Cached tokens", Long.toString(cachedTokens)));
+        card.getChildren().add(stats);
+
+        String error = side.getError();
+        if (error.length() > 0) {
+            Label errorLabel = Ui.muted("Error: " + error);
+            errorLabel.getStyleClass().add("card-hint");
+            card.getChildren().add(errorLabel);
+        }
+
+        String output = side.getOutput();
+        boolean truncated = output.length() > OUTPUT_PREVIEW_CHARS;
+        String preview = truncated ? output.substring(0, OUTPUT_PREVIEW_CHARS) : output;
+        Label outputLabel = new Label(preview.length() == 0 ? "No output returned." : preview);
+        outputLabel.setWrapText(true);
+        card.getChildren().add(outputLabel);
+        if (truncated) {
+            // The cap keeps long generations from flooding the result view.
+            Label note = Ui.muted("Output truncated after " + OUTPUT_PREVIEW_CHARS + " characters.");
+            note.getStyleClass().add("card-hint");
+            card.getChildren().add(note);
+        }
+        return card;
+    }
+
+    private String stateLabel(SideResult side) {
+        if (side.isCancelled()) {
+            return "canceled";
+        }
+        if (side.getError().length() > 0) {
+            return "error";
+        }
+        if (side.isCompleted()) {
+            return "completed";
+        }
+        return "incomplete";
+    }
+
+    private VBox tile(String name, String value) {
+        Label number = new Label(value);
+        number.getStyleClass().add("stat-value");
+        Label caption = new Label(name);
+        caption.getStyleClass().add("stat-label");
+        return new VBox(4, number, caption);
+    }
+
+    private void applyPresets(List<PromptPreset> loaded) {
+        presets.clear();
+        for (int index = 0; index < loaded.size(); index++) {
+            presets.add(loaded.get(index));
+        }
+        presetNames.clear();
+        for (int index = 0; index < presets.size(); index++) {
+            presetNames.add(presets.get(index).getName());
+        }
+    }
+
     private class FilterListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
@@ -254,6 +524,233 @@ public class ModelsView {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
             updateComparison();
+        }
+    }
+
+    private class AccountListener implements ChangeListener<String> {
+
+        private final int side;
+
+        AccountListener(int sideValue) {
+            this.side = sideValue;
+        }
+
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            if (side == FIRST) {
+                updateModelOptions(FIRST, leftChoice, leftOptions);
+            } else {
+                updateModelOptions(SECOND, rightChoice, rightOptions);
+            }
+        }
+    }
+
+    private class PresetSelectedListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            if (newValue == null) {
+                return;
+            }
+            for (int index = 0; index < presets.size(); index++) {
+                PromptPreset preset = presets.get(index);
+                if (newValue.equals(preset.getName())) {
+                    prompt.setText(preset.getPrompt());
+                    return;
+                }
+            }
+        }
+    }
+
+    private class CompareHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            ComparisonRequest request = buildRequest();
+            if (request == null) {
+                return;
+            }
+            status.setText("Comparing in the background...");
+            compareButton.setDisable(true);
+            if (!submit(new CompareTask(request))) {
+                compareButton.setDisable(false);
+            }
+        }
+    }
+
+    private class SavePresetHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String name = presetName.getText();
+            String body = prompt.getText();
+            if (name == null || name.trim().length() == 0) {
+                status.setText("Enter a preset name first.");
+                return;
+            }
+            if (body == null || body.trim().length() == 0) {
+                status.setText("Enter a prompt first.");
+                return;
+            }
+            PromptPreset preset = new PromptPreset();
+            preset.setName(name.trim());
+            preset.setPrompt(body);
+            ArrayList<PromptPreset> snapshot = new ArrayList<PromptPreset>();
+            for (int index = 0; index < presets.size(); index++) {
+                snapshot.add(presets.get(index));
+            }
+            int existing = -1;
+            for (int index = 0; index < snapshot.size(); index++) {
+                if (preset.getName().equals(snapshot.get(index).getName())) {
+                    existing = index;
+                }
+            }
+            if (existing >= 0) {
+                snapshot.set(existing, preset);
+            } else {
+                snapshot.add(preset);
+            }
+            status.setText("Saving preset in the background...");
+            savePresetButton.setDisable(true);
+            if (!submit(new SavePresetsTask(snapshot, preset.getName()))) {
+                savePresetButton.setDisable(false);
+            }
+        }
+    }
+
+    private class ClearResultsHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            resultArea.getChildren().setAll(resultEmpty);
+            status.setText("Results cleared.");
+        }
+    }
+
+    private class CompareTask implements Runnable {
+
+        private final ComparisonRequest request;
+
+        CompareTask(ComparisonRequest requestValue) {
+            this.request = requestValue;
+        }
+
+        public void run() {
+            // Comparison blocks on provider I/O, so it never runs on the JavaFX thread.
+            try {
+                ModelLabService lab = state.getModelLab();
+                ComparisonResult result = lab.compare(this.request);
+                Platform.runLater(new ComparisonPosted(result));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                if (message == null || message.length() == 0) {
+                    message = error.getClass().getSimpleName();
+                }
+                Platform.runLater(new ComparisonFailed(message));
+            }
+        }
+    }
+
+    private class ComparisonPosted implements Runnable {
+
+        private final ComparisonResult result;
+
+        ComparisonPosted(ComparisonResult resultValue) {
+            this.result = resultValue;
+        }
+
+        public void run() {
+            compareButton.setDisable(false);
+            showResult(this.result);
+            status.setText("Comparison complete.");
+        }
+    }
+
+    private class ComparisonFailed implements Runnable {
+
+        private final String message;
+
+        ComparisonFailed(String messageValue) {
+            this.message = messageValue;
+        }
+
+        public void run() {
+            compareButton.setDisable(false);
+            status.setText("Comparison failed: " + this.message);
+        }
+    }
+
+    private class LoadPresetsTask implements Runnable {
+        public void run() {
+            // Preset storage is disk I/O, so it stays off the JavaFX thread too.
+            try {
+                PromptPresetStore store = state.getPromptPresets();
+                Platform.runLater(new PresetsLoaded(store.load(), null));
+            } catch (IOException error) {
+                Platform.runLater(new PresetsLoaded(null,
+                    "Could not load presets: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class PresetsLoaded implements Runnable {
+
+        private final List<PromptPreset> loaded;
+        private final String message;
+
+        PresetsLoaded(List<PromptPreset> loadedValue, String messageValue) {
+            this.loaded = loadedValue;
+            this.message = messageValue;
+        }
+
+        public void run() {
+            if (this.loaded != null) {
+                applyPresets(this.loaded);
+            }
+            if (this.message != null) {
+                status.setText(this.message);
+            } else {
+                status.setText("Ready");
+            }
+        }
+    }
+
+    private class SavePresetsTask implements Runnable {
+
+        private final ArrayList<PromptPreset> snapshot;
+        private final String name;
+
+        SavePresetsTask(ArrayList<PromptPreset> snapshotValue, String nameValue) {
+            this.snapshot = snapshotValue;
+            this.name = nameValue;
+        }
+
+        public void run() {
+            // The combo updates only after a successful write, so failures keep the old list.
+            try {
+                PromptPresetStore store = state.getPromptPresets();
+                store.save(this.snapshot);
+                Platform.runLater(new PresetsSaved(this.snapshot, this.name, null));
+            } catch (IOException error) {
+                Platform.runLater(new PresetsSaved(null, this.name,
+                    "Could not save preset: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class PresetsSaved implements Runnable {
+
+        private final List<PromptPreset> saved;
+        private final String name;
+        private final String message;
+
+        PresetsSaved(List<PromptPreset> savedValue, String nameValue, String messageValue) {
+            this.saved = savedValue;
+            this.name = nameValue;
+            this.message = messageValue;
+        }
+
+        public void run() {
+            savePresetButton.setDisable(false);
+            if (this.saved != null) {
+                applyPresets(this.saved);
+                status.setText("Saved preset: " + this.name);
+            } else {
+                status.setText(this.message);
+            }
         }
     }
 

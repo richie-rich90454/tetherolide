@@ -542,3 +542,28 @@
     -fx-background-color: -t-accent;
     -fx-background-radius: 4;
 }
+
+/* Markdown */
+.md-heading-1 { -fx-font-size: 22px; -fx-font-weight: 700; -fx-fill: -t-text; }
+.md-heading-2 { -fx-font-size: 19px; -fx-font-weight: 700; -fx-fill: -t-text; }
+.md-heading-3 { -fx-font-size: 16px; -fx-font-weight: 700; -fx-fill: -t-text; }
+.md-heading-4 { -fx-font-size: 14px; -fx-font-weight: 700; -fx-fill: -t-text; }
+.md-heading-5 { -fx-font-size: 13px; -fx-font-weight: 700; -fx-fill: -t-text; }
+.md-heading-6 { -fx-font-size: 12px; -fx-font-weight: 700; -fx-fill: -t-muted; }
+.md-paragraph, .md-list, .md-quote { -fx-fill: -t-text; -fx-font-size: 14px; }
+.md-quote { -fx-fill: -t-muted; }
+.md-bold { -fx-font-weight: 700; }
+.md-italic { -fx-font-style: italic; }
+.md-link { -fx-fill: -t-accent; -fx-underline: true; }
+.md-inline-code {
+    -fx-fill: -t-accent;
+    -fx-font-family: "Cascadia Mono", "Consolas", monospace;
+    -fx-font-size: 12px;
+}
+.md-code-block {
+    -fx-fill: -t-text;
+    -fx-font-family: "Cascadia Mono", "Consolas", monospace;
+    -fx-font-size: 12px;
+}
+.md-code-lang { -fx-fill: -t-muted; -fx-font-size: 11px; }
+.md-rule { -fx-background-color: -t-border; -fx-pref-height: 1; -fx-max-width: 400; }

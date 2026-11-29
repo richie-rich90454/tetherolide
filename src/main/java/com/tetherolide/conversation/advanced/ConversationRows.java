@@ -1,0 +1,81 @@
+package com.tetherolide.conversation.advanced;
+
+import com.tetherolide.domain.Ids;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Reads conversation and message rows into ordered field maps. */
+final class ConversationRows {
+
+    private ConversationRows() {
+    }
+
+    static Map<String, String> conversation(Connection connection, UUID conversationId)
+            throws SQLException {
+        PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                "SELECT mode, title, created_at, updated_at, pinned, archived, metadata_json "
+                + "FROM conversations WHERE id = ?");
+        try {
+            statement.setBytes(1, AdvancedIds.toBytes(conversationId));
+            ResultSet result = statement.executeQuery();
+            if (!result.next()) {
+                return null;
+            }
+            LinkedHashMap<String, String> fields = new LinkedHashMap<String, String>();
+            fields.put("id", Ids.text(conversationId));
+            fields.put("mode", text(result.getString("mode")));
+            fields.put("title", text(result.getString("title")));
+            fields.put("createdAt", Long.toString(result.getLong("created_at")));
+            fields.put("updatedAt", Long.toString(result.getLong("updated_at")));
+            fields.put("pinned", Boolean.toString(result.getBoolean("pinned")));
+            fields.put("archived", Boolean.toString(result.getBoolean("archived")));
+            fields.put("metadataJson", text(result.getString("metadata_json")));
+            return fields;
+        } finally {
+            statement.close();
+        }
+    }
+
+    static List<Map<String, String>> messages(Connection connection, UUID conversationId)
+            throws SQLException {
+        ArrayList<Map<String, String>> messages = new ArrayList<Map<String, String>>();
+        PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                "SELECT id, sequence_no, parent_message_id, role, text, content_version, "
+                + "content_json, created_at FROM messages WHERE conversation_id = ? "
+                + "ORDER BY sequence_no ASC");
+        try {
+            statement.setBytes(1, AdvancedIds.toBytes(conversationId));
+            ResultSet result = statement.executeQuery();
+            while (result.next()) {
+                LinkedHashMap<String, String> fields = new LinkedHashMap<String, String>();
+                fields.put("id", Ids.text(AdvancedIds.fromBytes(result.getBytes("id"))));
+                fields.put("sequenceNo", Long.toString(result.getLong("sequence_no")));
+                fields.put("parentMessageId",
+                        Ids.text(AdvancedIds.fromBytes(result.getBytes("parent_message_id"))));
+                fields.put("role", text(result.getString("role")));
+                fields.put("text", text(result.getString("text")));
+                fields.put("contentVersion", Integer.toString(result.getInt("content_version")));
+                fields.put("contentJson", text(result.getString("content_json")));
+                fields.put("createdAt", Long.toString(result.getLong("created_at")));
+                messages.add(fields);
+            }
+            return messages;
+        } finally {
+            statement.close();
+        }
+    }
+
+    private static String text(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value;
+    }
+}

@@ -1,0 +1,299 @@
+package com.tetherolide.conversation.advanced;
+
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.tetherolide.domain.Ids;
+import com.tetherolide.storage.Database;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Exports and imports versioned conversation JSON using the shared database. */
+public final class ConversationExporter {
+
+    private static final String FORMAT = "tetherolide-conversation";
+    private static final int VERSION = 1;
+    private static final char SEPARATOR = (char) 31;
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+    private static final JsonFactory FACTORY = new JsonFactory();
+
+    private final Database database;
+
+    public ConversationExporter(Database database) {
+        if (database == null) {
+            throw new IllegalArgumentException("Database is required");
+        }
+        this.database = database;
+    }
+
+    /** Returns a versioned JSON document with metadata and messages in sequence order. */
+    public String export(UUID conversationId) {
+        if (conversationId == null) {
+            throw new IllegalArgumentException("Conversation id is required");
+        }
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            Map<String, String> conversation = ConversationRows.conversation(connection, conversationId);
+            if (conversation == null) {
+                throw new IllegalArgumentException("Conversation not found: " + conversationId);
+            }
+            List<Map<String, String>> messages = ConversationRows.messages(connection, conversationId);
+            return this.toJson(conversation, messages);
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not export conversation " + conversationId, error);
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not encode conversation " + conversationId, error);
+        } finally {
+            AdvancedJdbc.closeQuietly(connection);
+        }
+    }
+
+    /** Recreates an export with fresh message ids; importing the same document twice is a no-op. */
+    public UUID importConversation(String json) {
+        if (json == null || json.trim().length() == 0) {
+            throw new IllegalArgumentException("Export JSON is required");
+        }
+        try {
+            Map<String, String> root = AdvancedJson.object(json);
+            if (!FORMAT.equals(root.get("format"))
+                    || !Integer.toString(VERSION).equals(root.get("version"))) {
+                throw new IllegalArgumentException("Unsupported conversation export format");
+            }
+            Map<String, String> conversation = AdvancedJson.object(root.get("conversation"));
+            List<String> rawMessages = AdvancedJson.elements(root.get("messages"));
+            ArrayList<Map<String, String>> messages = new ArrayList<Map<String, String>>();
+            for (int index = 0; index < rawMessages.size(); index++) {
+                messages.add(AdvancedJson.object(rawMessages.get(index)));
+            }
+
+            byte[] hash = this.sourceHash(conversation, messages);
+            UUID importedId = this.idFromHash(hash);
+            LinkedHashMap<String, String> metadata = new LinkedHashMap<String, String>();
+            metadata.put("sourceHash", this.hex(hash));
+            metadata.put("sourceConversationId", this.text(conversation.get("id")));
+            String metadataJson = AdvancedJson.stringify(metadata);
+
+            Connection connection = null;
+            try {
+                connection = this.database.connection();
+                connection.setAutoCommit(false);
+                if (!this.exists(connection, importedId)) {
+                    // Why: the id comes from the source hash, so a repeat import is an indexed no-op.
+                    this.insertConversation(connection, importedId, conversation, metadataJson);
+                    this.insertMessages(connection, importedId, messages);
+                }
+                connection.commit();
+                // shortcut: imported messages are not added to the inverted search index.
+                return importedId;
+            } catch (SQLException error) {
+                AdvancedJdbc.rollbackQuietly(connection);
+                throw new IllegalStateException("Could not import conversation", error);
+            } finally {
+                AdvancedJdbc.closeQuietly(connection);
+            }
+        } catch (IOException error) {
+            throw new IllegalArgumentException("Invalid conversation export JSON", error);
+        }
+    }
+
+    private String toJson(Map<String, String> conversation, List<Map<String, String>> messages)
+            throws IOException {
+        StringWriter output = new StringWriter();
+        JsonGenerator generator = FACTORY.createGenerator(output);
+        try {
+            generator.writeStartObject();
+            generator.writeStringField("format", FORMAT);
+            generator.writeNumberField("version", VERSION);
+            generator.writeFieldName("conversation");
+            this.writeConversation(generator, conversation);
+            generator.writeArrayFieldStart("messages");
+            for (int index = 0; index < messages.size(); index++) {
+                this.writeMessage(generator, messages.get(index));
+            }
+            generator.writeEndArray();
+            generator.writeEndObject();
+            generator.flush();
+            return output.toString();
+        } finally {
+            generator.close();
+        }
+    }
+
+    private void writeConversation(JsonGenerator generator, Map<String, String> fields)
+            throws IOException {
+        generator.writeStartObject();
+        generator.writeStringField("id", this.text(fields.get("id")));
+        generator.writeStringField("mode", this.text(fields.get("mode")));
+        generator.writeStringField("title", this.text(fields.get("title")));
+        generator.writeNumberField("createdAt", this.parseLong(fields.get("createdAt"), 0L));
+        generator.writeNumberField("updatedAt", this.parseLong(fields.get("updatedAt"), 0L));
+        generator.writeBooleanField("pinned", this.parseBoolean(fields.get("pinned")));
+        generator.writeBooleanField("archived", this.parseBoolean(fields.get("archived")));
+        generator.writeStringField("metadataJson", this.text(fields.get("metadataJson")));
+        generator.writeEndObject();
+    }
+
+    private void writeMessage(JsonGenerator generator, Map<String, String> fields)
+            throws IOException {
+        generator.writeStartObject();
+        generator.writeStringField("id", this.text(fields.get("id")));
+        generator.writeNumberField("sequenceNo", this.parseLong(fields.get("sequenceNo"), 0L));
+        generator.writeStringField("parentMessageId", this.text(fields.get("parentMessageId")));
+        generator.writeStringField("role", this.text(fields.get("role")));
+        generator.writeStringField("text", this.text(fields.get("text")));
+        generator.writeNumberField("contentVersion",
+                (int) this.parseLong(fields.get("contentVersion"), 1L));
+        generator.writeStringField("contentJson", this.text(fields.get("contentJson")));
+        generator.writeNumberField("createdAt", this.parseLong(fields.get("createdAt"), 0L));
+        generator.writeEndObject();
+    }
+
+    private boolean exists(Connection connection, UUID id) throws SQLException {
+        PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                "SELECT 1 FROM conversations WHERE id = ?");
+        try {
+            statement.setBytes(1, AdvancedIds.toBytes(id));
+            ResultSet result = statement.executeQuery();
+            return result.next();
+        } finally {
+            statement.close();
+        }
+    }
+
+    private void insertConversation(Connection connection, UUID id, Map<String, String> fields,
+            String metadataJson) throws SQLException {
+        PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                "INSERT INTO conversations (id, mode, title, created_at, updated_at, pinned, "
+                + "archived, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        try {
+            statement.setBytes(1, AdvancedIds.toBytes(id));
+            statement.setString(2, this.text(fields.get("mode")));
+            statement.setString(3, this.text(fields.get("title")));
+            statement.setLong(4, this.parseLong(fields.get("createdAt"), System.currentTimeMillis()));
+            statement.setLong(5, this.parseLong(fields.get("updatedAt"), System.currentTimeMillis()));
+            statement.setBoolean(6, this.parseBoolean(fields.get("pinned")));
+            statement.setBoolean(7, this.parseBoolean(fields.get("archived")));
+            statement.setString(8, metadataJson);
+            statement.executeUpdate();
+        } finally {
+            statement.close();
+        }
+    }
+
+    private void insertMessages(Connection connection, UUID conversationId,
+            List<Map<String, String>> messages) throws SQLException {
+        HashMap<UUID, UUID> newIds = new HashMap<UUID, UUID>();
+        for (int index = 0; index < messages.size(); index++) {
+            Map<String, String> fields = messages.get(index);
+            UUID messageId = Ids.newId();
+            UUID sourceId = Ids.parse(this.text(fields.get("id")));
+            if (sourceId != null) {
+                newIds.put(sourceId, messageId);
+            }
+            UUID sourceParent = Ids.parse(this.text(fields.get("parentMessageId")));
+            UUID parentId = null;
+            if (sourceParent != null) {
+                parentId = newIds.get(sourceParent);
+            }
+            PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                    "INSERT INTO messages (id, conversation_id, sequence_no, parent_message_id, "
+                    + "role, text, content_version, content_json, created_at) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            try {
+                statement.setBytes(1, AdvancedIds.toBytes(messageId));
+                statement.setBytes(2, AdvancedIds.toBytes(conversationId));
+                statement.setLong(3, index + 1L);
+                statement.setBytes(4, AdvancedIds.toBytes(parentId));
+                statement.setString(5, this.text(fields.get("role")));
+                statement.setString(6, this.text(fields.get("text")));
+                statement.setInt(7, (int) this.parseLong(fields.get("contentVersion"), 1L));
+                statement.setString(8, this.text(fields.get("contentJson")));
+                statement.setLong(9, this.parseLong(fields.get("createdAt"), System.currentTimeMillis()));
+                statement.executeUpdate();
+            } finally {
+                statement.close();
+            }
+        }
+    }
+
+    private byte[] sourceHash(Map<String, String> conversation, List<Map<String, String>> messages) {
+        StringBuilder canonical = new StringBuilder();
+        this.append(canonical, conversation.get("id"));
+        this.append(canonical, conversation.get("mode"));
+        this.append(canonical, conversation.get("title"));
+        for (int index = 0; index < messages.size(); index++) {
+            Map<String, String> fields = messages.get(index);
+            this.append(canonical, fields.get("sequenceNo"));
+            this.append(canonical, fields.get("parentMessageId"));
+            this.append(canonical, fields.get("role"));
+            this.append(canonical, fields.get("text"));
+            this.append(canonical, fields.get("contentJson"));
+            this.append(canonical, fields.get("createdAt"));
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return digest.digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException("SHA-256 is unavailable", error);
+        }
+    }
+
+    private UUID idFromHash(byte[] hash) {
+        if (hash.length < 16) {
+            throw new IllegalStateException("Source hash is too short");
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(hash, 0, 16);
+        return new UUID(buffer.getLong(), buffer.getLong());
+    }
+
+    private String hex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (int index = 0; index < bytes.length; index++) {
+            int value = bytes[index] & 0xFF;
+            result.append(HEX[value >> 4]);
+            result.append(HEX[value & 0x0F]);
+        }
+        return result.toString();
+    }
+
+    private void append(StringBuilder builder, String value) {
+        builder.append(this.text(value));
+        builder.append(SEPARATOR);
+    }
+
+    private String text(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value;
+    }
+
+    private long parseLong(String value, long fallback) {
+        if (value == null || value.length() == 0) {
+            return fallback;
+        }
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException error) {
+            return fallback;
+        }
+    }
+
+    private boolean parseBoolean(String value) {
+        return "true".equalsIgnoreCase(this.text(value));
+    }
+}
