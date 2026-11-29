@@ -3,6 +3,8 @@ package com.tetherolide.context;
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.token.TokenCount;
 import com.tetherolide.token.TokenEstimator;
+import com.tetherolide.token.adapters.TokenizerAdapter;
+import com.tetherolide.token.adapters.TokenizerRegistry;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -15,15 +17,30 @@ import java.util.Set;
  */
 public class ContextBuilder {
 
-    private final TokenEstimator estimator;
+    private final TokenizerAdapter adapter;
 
     public ContextBuilder() {
-        this.estimator = new TokenEstimator();
+        this.adapter = new TokenEstimator();
+    }
+
+    public ContextBuilder(TokenizerRegistry registry, String modelFamilyHint) {
+        this.adapter = registry.adapterFor(modelFamilyHint);
+    }
+
+    public TokenizerAdapter adapter() {
+        return adapter;
     }
 
     public ContextSnapshot build(String systemInstruction, String workspaceInstruction,
                                  String toolsJson, List<ChatMessage> history,
                                  int maxContextTokens) {
+        return build(systemInstruction, workspaceInstruction, toolsJson, history,
+            maxContextTokens, -1L);
+    }
+
+    public ContextSnapshot build(String systemInstruction, String workspaceInstruction,
+                                 String toolsJson, List<ChatMessage> history,
+                                 int maxContextTokens, long knownPromptTokens) {
         StringBuilder prefixBuilder = new StringBuilder();
         if (systemInstruction != null && systemInstruction.length() > 0) {
             prefixBuilder.append(systemInstruction).append('\n');
@@ -35,7 +52,8 @@ public class ContextBuilder {
             prefixBuilder.append("TOOLS\n").append(toolsJson).append('\n');
         }
         String prefix = prefixBuilder.toString();
-        TokenCount prefixCount = estimator.count(prefix);
+        TokenCount prefixCount = adapter.count(prefix);
+        boolean exact = prefixCount.isExact();
 
         ArrayList<String> selected = new ArrayList<String>();
         Set<String> seen = new HashSet<String>();
@@ -53,7 +71,7 @@ public class ContextBuilder {
                     dropped++;
                     continue;
                 }
-                TokenCount count = estimator.count(text);
+                TokenCount count = adapter.count(text);
                 if (used + count.getCount() > maxContextTokens) {
                     dropped++;
                     continue;
@@ -61,9 +79,17 @@ public class ContextBuilder {
                 seen.add(signature);
                 selected.add(message.getRole() + ": " + text);
                 used += count.getCount();
+                if (!count.isExact()) {
+                    exact = false;
+                }
             }
         }
         java.util.Collections.reverse(selected);
-        return new ContextSnapshot(prefix, selected, prefixCount.getCount(), used, dropped);
+        // A provider-reported total is authoritative even when it exceeds the budget.
+        if (knownPromptTokens >= 0) {
+            used = knownPromptTokens;
+            exact = true;
+        }
+        return new ContextSnapshot(prefix, selected, prefixCount.getCount(), used, dropped, exact);
     }
 }

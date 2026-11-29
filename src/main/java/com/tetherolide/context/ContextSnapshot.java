@@ -10,14 +10,22 @@ public class ContextSnapshot {
     private final long prefixTokens;
     private final long totalTokens;
     private final int droppedMessages;
+    private final boolean countsExact;
 
     public ContextSnapshot(String prefixValue, List<String> messageValues,
                            long prefixTokenValue, long totalTokenValue, int dropped) {
+        this(prefixValue, messageValues, prefixTokenValue, totalTokenValue, dropped, false);
+    }
+
+    public ContextSnapshot(String prefixValue, List<String> messageValues,
+                           long prefixTokenValue, long totalTokenValue, int dropped,
+                           boolean exactCounts) {
         this.prefix = prefixValue;
         this.messages = messageValues;
         this.prefixTokens = prefixTokenValue;
         this.totalTokens = totalTokenValue;
         this.droppedMessages = dropped;
+        this.countsExact = exactCounts;
     }
 
     public String getPrefix() {
@@ -38,5 +46,9 @@ public class ContextSnapshot {
 
     public int getDroppedMessages() {
         return droppedMessages;
+    }
+
+    public boolean isCountsExact() {
+        return countsExact;
     }
 }

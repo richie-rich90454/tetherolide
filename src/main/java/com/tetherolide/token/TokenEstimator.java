@@ -1,10 +1,14 @@
 package com.tetherolide.token;
 
+import com.tetherolide.token.adapters.TokenizerAdapter;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Conservative fallback token accounting. Provider-reported counts always win; the
  * estimate is deliberately high enough that a budget based on it stays safe.
  */
-public class TokenEstimator {
+public class TokenEstimator implements TokenizerAdapter {
 
     public TokenCount count(String text) {
         if (text == null || text.length() == 0) {
@@ -34,5 +38,24 @@ public class TokenEstimator {
 
     public TokenCount exact(long providerCount) {
         return new TokenCount(providerCount, true);
+    }
+
+    public String familyId() {
+        return "generic";
+    }
+
+    public boolean isExact() {
+        return false;
+    }
+
+    public List<TokenCount> countBatch(List<String> texts) {
+        ArrayList<TokenCount> result = new ArrayList<TokenCount>();
+        if (texts == null) {
+            return result;
+        }
+        for (int index = 0; index < texts.size(); index++) {
+            result.add(count(texts.get(index)));
+        }
+        return result;
     }
 }
