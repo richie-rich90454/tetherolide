@@ -26,8 +26,13 @@ java -cp "target/classes;<dependencies>" com.tetherolide.bootstrap.Launcher --da
 - `storage` - H2, migrations, attachments, repositories
 - `agent`, `policy`, `tool` - native harness, permissions, real tools
 - `context`, `token`, `cache` - budgeted context and prompt-cache accounting
-- `ui` - JavaFX environments
+- `ui` - JavaFX environments with a responsive icon rail, conversation sidebar and centered reading canvas
 - `app` - composition root
+- `knowledge`, `search`, `lab` - library, indexed search and model comparison
+- `mcp`, `harness`, `plugin` - optional integrations with explicit trust boundaries
+- `platform`, `diagnostics` - bounded executors and live health
+
+Keyboard: Ctrl/Cmd+Enter sends a message, Escape cancels, Ctrl/Cmd+1..0 switches environments, and Ctrl/Cmd+N starts a new chat.
 
 All Java source follows the AP Computer Science A readable syntax policy documented in `FULL_PLAN.md`; `ApCsaSyntaxTest` enforces it in CI.
 
