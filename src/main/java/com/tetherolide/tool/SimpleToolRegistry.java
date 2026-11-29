@@ -1,0 +1,36 @@
+package com.tetherolide.tool;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Hash-based tool lookup with deterministic listing. */
+public final class SimpleToolRegistry implements ToolRegistry {
+
+    private final Map<String, Tool> tools;
+
+    public SimpleToolRegistry() {
+        this.tools = new HashMap<String, Tool>();
+    }
+
+    public void register(Tool tool) {
+        if (tool != null && tool.name() != null) {
+            this.tools.put(tool.name(), tool);
+        }
+    }
+
+    public Tool find(String name) {
+        if (name == null) {
+            return null;
+        }
+        return this.tools.get(name);
+    }
+
+    public List<Tool> all() {
+        List<Tool> result = new ArrayList<Tool>(this.tools.values());
+        Collections.sort(result, new ToolNameComparator());
+        return result;
+    }
+}
