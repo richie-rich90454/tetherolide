@@ -1,0 +1,120 @@
+package com.tetherolide.ui.components;
+
+import javafx.scene.Group;
+import javafx.scene.Node;
+import javafx.scene.shape.Circle;
+import javafx.scene.shape.Line;
+import javafx.scene.shape.Polygon;
+import javafx.scene.shape.Rectangle;
+
+/** Small original line icons drawn with JavaFX shapes, so no renderer or font is required. */
+public final class AppIcons {
+
+    private AppIcons() {
+    }
+
+    public static Node create(String name) {
+        Group group = new Group();
+        group.getStyleClass().add("icon");
+        if ("chat".equals(name)) {
+            group.getChildren().add(outline(2, 3, 16, 12));
+            group.getChildren().add(stroke(6, 15, 4, 18));
+        } else if ("edit".equals(name)) {
+            group.getChildren().add(stroke(4, 16, 16, 4));
+            group.getChildren().add(stroke(3, 17, 6, 17));
+            group.getChildren().add(stroke(13, 3, 17, 7));
+        } else if ("agents".equals(name)) {
+            group.getChildren().add(outline(5, 7, 10, 10));
+            group.getChildren().add(stroke(10, 3, 10, 7));
+            group.getChildren().add(dot(8, 12));
+            group.getChildren().add(dot(12, 12));
+        } else if ("models".equals(name)) {
+            group.getChildren().add(polygon(10, 2, 18, 7, 10, 12, 2, 7));
+            group.getChildren().add(stroke(2, 13, 10, 18));
+            group.getChildren().add(stroke(18, 13, 10, 18));
+        } else if ("library".equals(name)) {
+            group.getChildren().add(outline(3, 3, 6, 14));
+            group.getChildren().add(outline(10, 3, 6, 14));
+            group.getChildren().add(stroke(3, 3, 9, 2));
+        } else if ("providers".equals(name)) {
+            group.getChildren().add(dot(10, 6));
+            group.getChildren().add(stroke(10, 9, 10, 17));
+            group.getChildren().add(stroke(4, 13, 10, 17));
+            group.getChildren().add(stroke(16, 13, 10, 17));
+        } else if ("integrations".equals(name)) {
+            group.getChildren().add(outline(2, 8, 6, 6));
+            group.getChildren().add(outline(12, 8, 6, 6));
+            group.getChildren().add(stroke(8, 11, 12, 11));
+            group.getChildren().add(stroke(5, 14, 5, 17));
+            group.getChildren().add(stroke(15, 14, 15, 17));
+        } else if ("usage".equals(name)) {
+            group.getChildren().add(stroke(3, 17, 3, 10));
+            group.getChildren().add(stroke(8, 17, 8, 5));
+            group.getChildren().add(stroke(13, 17, 13, 12));
+            group.getChildren().add(stroke(18, 17, 18, 3));
+        } else if ("diagnostics".equals(name)) {
+            group.getChildren().add(ring(10, 10, 7));
+            group.getChildren().add(stroke(10, 10, 10, 5));
+            group.getChildren().add(stroke(10, 10, 14, 12));
+        } else if ("settings".equals(name)) {
+            group.getChildren().add(ring(10, 10, 6));
+            group.getChildren().add(stroke(10, 1, 10, 4));
+            group.getChildren().add(stroke(10, 16, 10, 19));
+            group.getChildren().add(stroke(1, 10, 4, 10));
+            group.getChildren().add(stroke(16, 10, 19, 10));
+        } else if ("plus".equals(name)) {
+            group.getChildren().add(stroke(10, 4, 10, 16));
+            group.getChildren().add(stroke(4, 10, 16, 10));
+        } else if ("send".equals(name)) {
+            group.getChildren().add(polygon(3, 10, 17, 3, 13, 10, 17, 17));
+        } else if ("stop".equals(name)) {
+            group.getChildren().add(outline(5, 5, 10, 10));
+        } else if ("search".equals(name)) {
+            group.getChildren().add(ring(8, 8, 5));
+            group.getChildren().add(stroke(12, 12, 17, 17));
+        } else if ("attach".equals(name)) {
+            group.getChildren().add(stroke(5, 15, 15, 5));
+            group.getChildren().add(stroke(4, 8, 4, 16));
+            group.getChildren().add(stroke(4, 16, 12, 16));
+        } else if ("theme".equals(name)) {
+            group.getChildren().add(ring(10, 10, 6));
+            group.getChildren().add(dot(12, 8));
+        } else if ("folder".equals(name)) {
+            group.getChildren().add(stroke(2, 6, 8, 6));
+            group.getChildren().add(outline(2, 6, 16, 11));
+        } else {
+            group.getChildren().add(outline(4, 4, 12, 12));
+        }
+        return group;
+    }
+
+    private static Rectangle outline(double x, double y, double width, double height) {
+        Rectangle shape = new Rectangle(x, y, width, height);
+        shape.getStyleClass().add("icon-stroke");
+        return shape;
+    }
+
+    private static Line stroke(double startX, double startY, double endX, double endY) {
+        Line line = new Line(startX, startY, endX, endY);
+        line.getStyleClass().add("icon-stroke");
+        return line;
+    }
+
+    private static Circle dot(double centerX, double centerY) {
+        Circle circle = new Circle(centerX, centerY, 1.5);
+        circle.getStyleClass().add("icon-fill");
+        return circle;
+    }
+
+    private static Circle ring(double centerX, double centerY, double radius) {
+        Circle circle = new Circle(centerX, centerY, radius);
+        circle.getStyleClass().add("icon-stroke");
+        return circle;
+    }
+
+    private static Polygon polygon(double... points) {
+        Polygon shape = new Polygon(points);
+        shape.getStyleClass().add("icon-stroke");
+        return shape;
+    }
+}

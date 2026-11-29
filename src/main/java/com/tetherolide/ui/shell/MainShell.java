@@ -3,6 +3,9 @@ package com.tetherolide.ui.shell;
 import com.tetherolide.app.AppState;
 import com.tetherolide.ui.agents.AgentsView;
 import com.tetherolide.ui.chat.ChatView;
+import com.tetherolide.ui.components.AppIcons;
+import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.diagnostics.DiagnosticsView;
 import com.tetherolide.ui.edit.EditView;
 import com.tetherolide.ui.integrations.IntegrationsView;
 import com.tetherolide.ui.library.LibraryView;
@@ -12,26 +15,57 @@ import com.tetherolide.ui.settings.SettingsView;
 import com.tetherolide.ui.usage.UsageView;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
-import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
-import javafx.scene.control.Separator;
-import javafx.scene.control.ToolBar;
+import javafx.scene.control.Toggle;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import java.util.HashMap;
+import java.util.Map;
 
-/** Application shell with keyboard-accessible environment navigation. */
+/** Codex-style shell: icon rail, contextual header, and one cached content surface. */
 public class MainShell {
+
+    private static final String[] NAMES = {
+        "Chat", "Edit", "Agents", "Models", "Library", "Providers",
+        "Integrations", "Usage", "Diagnostics", "Settings"
+    };
+
+    private static final String[] ICONS = {
+        "chat", "edit", "agents", "models", "library", "providers",
+        "integrations", "usage", "diagnostics", "settings"
+    };
+
+    private static final String[] SUBTITLES = {
+        "Converse with any compatible model",
+        "Delegate real work to the native agent",
+        "Runs, checkpoints and recovery",
+        "Discover and compare model capabilities",
+        "Search everything you have discussed",
+        "Accounts, endpoints and model discovery",
+        "Optional harnesses, MCP and plugins",
+        "Tokens and prompt-cache accounting",
+        "Live application health",
+        "Local preferences and data location"
+    };
 
     private final AppState state;
     private final BorderPane root = new BorderPane();
-    private final StackPane center = new StackPane();
-    private final Label status = new Label("Ready");
+    private final StackPane content = new StackPane();
+    private final Map<String, Parent> cache = new HashMap<String, Parent>();
+    private final VBox rail = new VBox(4);
+    private final Label environment = new Label("Chat");
+    private final Label subtitle = new Label(SUBTITLES[0]);
+    private final ToggleGroup navigationGroup = new ToggleGroup();
+    private String currentView = "Chat";
 
     public MainShell(AppState stateValue) {
         this.state = stateValue;
@@ -43,45 +77,105 @@ public class MainShell {
     }
 
     private void build() {
-        ToolBar toolbar = new ToolBar();
-        Label title = new Label("TETHEROLIDE");
-        title.getStyleClass().add("app-title");
-        toolbar.getItems().add(title);
-        toolbar.getItems().add(new Separator());
-        toolbar.getItems().add(new Label("Local-first AI workspace"));
+        root.getStyleClass().add("app-root");
+        root.setTop(header());
+        root.setLeft(rail());
+        root.setCenter(content);
+        root.setBottom(footer());
+        content.getStyleClass().add("content-surface");
+        rail.getStyleClass().add("rail");
+        rail.prefWidthProperty().bind(root.widthProperty().multiply(0.0).add(64));
+        select("Chat");
+        root.widthProperty().addListener(new ResponsiveListener());
+    }
 
-        ListView<String> navigation = new ListView<String>(FXCollections.observableArrayList(
-            "Chat", "Edit", "Agents", "Models", "Library", "Providers",
-            "Integrations", "Usage", "Diagnostics", "Settings"));
-        navigation.setPrefWidth(190);
-        navigation.getSelectionModel().select(0);
-        navigation.getSelectionModel().selectedItemProperty()
-            .addListener(new NavigationListener());
+    private Parent header() {
+        HBox brand = new HBox(10);
+        brand.setAlignment(Pos.CENTER_LEFT);
+        Label mark = new Label("T");
+        mark.getStyleClass().add("brand-mark");
+        Label name = new Label("Tetherolide");
+        name.getStyleClass().add("brand-name");
+        brand.getChildren().addAll(mark, name);
 
-        VBox left = new VBox(navigation);
-        VBox.setVgrow(navigation, Priority.ALWAYS);
+        VBox titles = new VBox(2, environment, subtitle);
+        titles.getStyleClass().add("header-titles");
+        environment.getStyleClass().add("environment-title");
+        subtitle.getStyleClass().add("environment-subtitle");
 
-        HBox footer = new HBox(status);
+        Label local = Ui.chip("Local-first");
+        local.getStyleClass().add("status-chip");
+        javafx.scene.control.Button theme = Ui.iconButton("theme", "Toggle light and dark theme",
+            "ghost-button", new ThemeHandler());
+        HBox header = new HBox(16, brand, titles, Ui.spacer(), local, theme);
+        header.getStyleClass().add("top-bar");
+        header.setAlignment(Pos.CENTER_LEFT);
+        return header;
+    }
+
+    private Parent rail() {
+        rail.setPrefWidth(64);
+        rail.setMinWidth(56);
+        for (int index = 0; index < NAMES.length; index++) {
+            if (index == 3 || index == 10) {
+                rail.getChildren().add(separator());
+            }
+            ToggleButton button = new ToggleButton("", AppIcons.create(ICONS[index]));
+            button.getStyleClass().add("rail-button");
+            button.setTooltip(new Tooltip(NAMES[index]));
+            button.setUserData(NAMES[index]);
+            button.setToggleGroup(navigationGroup);
+            button.setPrefSize(48, 44);
+            rail.getChildren().add(button);
+        }
+        navigationGroup.selectedToggleProperty().addListener(new RailSelectionListener());
+        return rail;
+    }
+
+    private Region separator() {
+        Region divider = new Region();
+        divider.getStyleClass().add("rail-divider");
+        divider.setPrefHeight(1);
+        return divider;
+    }
+
+    private Parent footer() {
+        Label hint = new Label("Local data  -  no telemetry  -  Ctrl+Enter to send");
+        hint.getStyleClass().add("footer-hint");
+        HBox footer = new HBox(12, new Label("*"), Ui.spacer(), hint);
         footer.getStyleClass().add("status-bar");
         footer.setAlignment(Pos.CENTER_LEFT);
-
-        center.getStyleClass().add("content-area");
-        root.setTop(toolbar);
-        root.setLeft(left);
-        root.setCenter(center);
-        root.setBottom(footer);
-        select("Chat");
+        return footer;
     }
 
     private void select(String name) {
         if (name == null) {
             return;
         }
-        center.getChildren().setAll(view(name));
-        status.setText(name + " environment");
+        currentView = name;
+        environment.setText(name);
+        int index = indexOf(name);
+        if (index >= 0) {
+            subtitle.setText(SUBTITLES[index]);
+        }
+        Parent view = cache.get(name);
+        if (view == null) {
+            view = createView(name);
+            cache.put(name, view);
+        }
+        content.getChildren().setAll(view);
     }
 
-    private Parent view(String name) {
+    private int indexOf(String name) {
+        for (int index = 0; index < NAMES.length; index++) {
+            if (NAMES[index].equals(name)) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private Parent createView(String name) {
         if ("Chat".equals(name)) {
             return new ChatView(state).root();
         }
@@ -107,7 +201,7 @@ public class MainShell {
             return new UsageView(state).root();
         }
         if ("Diagnostics".equals(name)) {
-            return new com.tetherolide.ui.diagnostics.DiagnosticsView(state).root();
+            return new DiagnosticsView(state).root();
         }
         if ("Settings".equals(name)) {
             return new SettingsView(state).root();
@@ -115,10 +209,39 @@ public class MainShell {
         return new Label("Unknown environment: " + name);
     }
 
-    private class NavigationListener implements ChangeListener<String> {
-        public void changed(ObservableValue<? extends String> source, String oldValue,
-                            String newValue) {
-            select(newValue);
+    private class RailSelectionListener implements ChangeListener<Toggle> {
+        public void changed(ObservableValue<? extends Toggle> source, Toggle oldValue,
+                            Toggle newValue) {
+            if (newValue != null && newValue.getUserData() instanceof String) {
+                select((String) newValue.getUserData());
+            }
+        }
+    }
+
+    private class ThemeHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
+        public void handle(javafx.event.ActionEvent event) {
+            javafx.scene.Scene scene = root.getScene();
+            if (scene == null) {
+                return;
+            }
+            String light = getClass().getResource("/styles/light.css").toExternalForm();
+            boolean isLight = scene.getStylesheets().contains(light);
+            state.setTheme(isLight ? "dark" : "light");
+            if (isLight) {
+                scene.getStylesheets().remove(light);
+            } else {
+                scene.getStylesheets().add(light);
+            }
+        }
+    }
+
+    private class ResponsiveListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source, Number oldValue,
+                            Number newValue) {
+            double width = newValue.doubleValue();
+            rail.setPrefWidth(width < 720 ? 56 : 64);
+            subtitle.setVisible(width >= 860);
+            subtitle.setManaged(width >= 860);
         }
     }
 }

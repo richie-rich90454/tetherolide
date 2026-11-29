@@ -1,34 +1,46 @@
 .root {
-    -fx-base: #f4f5f7;
+    -fx-base: #ffffff;
     -fx-background: #ffffff;
-    -fx-text-fill: #20242b;
+    -fx-text-fill: #1f2328;
     -fx-control-inner-background: #ffffff;
+    -fx-accent: #0969da;
+    -fx-focus-color: #b6d7ff;
+    -fx-faint-focus-color: #b6d7ff33;
+    -t-bg: #ffffff;
+    -t-panel: #f6f8fa;
+    -t-elevated: #ffffff;
+    -t-border: #d0d7de;
+    -t-text: #1f2328;
+    -t-muted: #57606a;
+    -t-accent: #0969da;
+    -t-accent-soft: #ddf4ff;
+    -t-success: #1a7f37;
+    -t-warning: #9a6700;
+    -t-danger: #cf222e;
 }
 
-.app-title {
-    -fx-text-fill: #22508c;
+.primary-button {
+    -fx-text-fill: #ffffff;
 }
 
-.status-bar {
-    -fx-background-color: #eef0f3;
-    -fx-text-fill: #505762;
+.primary-button:hover {
+    -fx-background-color: #0550ae;
 }
 
-.content-area, .list-view, .list-cell {
-    -fx-background-color: #ffffff;
+.send-button .icon .icon-stroke, .send-button .icon .icon-fill {
+    -fx-stroke: #ffffff;
+    -fx-fill: #ffffff;
 }
 
 .message-user {
-    -fx-background-color: #e8eef7;
-    -fx-text-fill: #20242b;
+    -fx-background-color: #eef2f7;
 }
 
-.message-assistant {
-    -fx-background-color: #f1f2f4;
-    -fx-text-fill: #20242b;
+.approval-card {
+    -fx-background-color: #fff8e5;
+    -fx-border-color: #e3b341;
 }
 
-.button {
-    -fx-background-color: #e4e7ec;
-    -fx-text-fill: #20242b;
+.badge-experimental {
+    -fx-background-color: #fff8e5;
 }
