@@ -1,0 +1,29 @@
+package com.tetherolide.search;
+
+import java.nio.ByteBuffer;
+import java.util.UUID;
+
+/** Converts identifiers to and from the BINARY(16) columns used by the search tables. */
+final class SearchIds {
+
+    private SearchIds() {
+    }
+
+    static byte[] toBytes(UUID id) {
+        if (id == null) {
+            return null;
+        }
+        ByteBuffer buffer = ByteBuffer.allocate(16);
+        buffer.putLong(id.getMostSignificantBits());
+        buffer.putLong(id.getLeastSignificantBits());
+        return buffer.array();
+    }
+
+    static UUID fromBytes(byte[] bytes) {
+        if (bytes == null || bytes.length != 16) {
+            return null;
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(bytes);
+        return new UUID(buffer.getLong(), buffer.getLong());
+    }
+}
