@@ -248,6 +248,8 @@ public class SubagentManager {
         run.setHarnessId("native");
         run.setTask(request.getTask());
         run.setState(AgentState.CREATED);
+        // Depth travels in metadata so a child can bound its own descendants.
+        run.setMetadataJson("{\"depth\":\"" + request.getDepth() + "\"}");
         store.saveRun(run);
         return run;
     }

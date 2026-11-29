@@ -1,6 +1,6 @@
 FULL_PLAN.md
 target/
-data/
+/data/
 *.log
 .DS_Store
 .idea/

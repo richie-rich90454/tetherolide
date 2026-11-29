@@ -1,5 +1,9 @@
 package com.tetherolide.agent;
 
+import com.tetherolide.agent.subagent.SubagentListener;
+import com.tetherolide.agent.subagent.SubagentManager;
+import com.tetherolide.agent.subagent.SubagentRequest;
+import com.tetherolide.agent.subagent.SubagentResult;
 import com.tetherolide.cache.CacheMetrics;
 import com.tetherolide.context.ContextBuilder;
 import com.tetherolide.context.ContextSnapshot;
@@ -27,10 +31,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Bounded native agent loop: plan, infer, authorize, execute, checkpoint, repeat. */
 public class AgentExecutionTask implements Runnable {
+
+    private static final String DELEGATE_TOOL = "delegate_subagent";
+    private static final int MAX_GLOBAL_SUBAGENT_BATCHES = 4;
+    // One shared permit set bounds concurrent parent batches across every run.
+    private static final Semaphore SUBAGENT_CAPACITY =
+        new Semaphore(MAX_GLOBAL_SUBAGENT_BATCHES);
+    private static final SubagentListener IGNORED_LISTENER = new IgnoredSubagentListener();
 
     private final AgentRequest request;
     private final AgentStore store;
@@ -39,6 +51,7 @@ public class AgentExecutionTask implements Runnable {
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile InferenceHandle handle;
     private volatile AgentRun run;
+    private volatile SubagentManager subagentManager;
     private long eventSequence;
 
     public AgentExecutionTask(AgentRequest requestValue, AgentStore storeValue,
@@ -54,6 +67,10 @@ public class AgentExecutionTask implements Runnable {
         InferenceHandle current = handle;
         if (current != null) {
             current.cancel();
+        }
+        SubagentManager manager = subagentManager;
+        if (manager != null) {
+            manager.cancelAll();
         }
     }
 
@@ -184,6 +201,7 @@ public class AgentExecutionTask implements Runnable {
                 listener.onComplete(run);
                 return;
             }
+            ArrayList<ToolInvocation> delegations = new ArrayList<ToolInvocation>();
             for (int index = 0; index < calls.size(); index++) {
                 ToolInvocation call = calls.get(index);
                 toolCalls++;
@@ -198,13 +216,28 @@ public class AgentExecutionTask implements Runnable {
                     continue;
                 }
                 executedKeys.add(key);
+                if (DELEGATE_TOOL.equals(call.getName())) {
+                    delegations.add(call);
+                    continue;
+                }
                 String result = authorizeAndExecute(call, request.getWorkspace());
-                ChatMessage toolMessage = new ChatMessage();
-                toolMessage.setRole("tool");
-                toolMessage.setText(call.getName() + ": " + result);
-                messages.add(toolMessage);
-                emitEvent("tool_result", "{\"key\":\"" + key + "\",\"tool\":"
-                    + quote(call.getName()) + ",\"result\":" + quote(result) + "}");
+                addToolMessage(messages, call.getName(), result, key);
+            }
+            if (delegations.size() > 0) {
+                SubagentResult aggregate = delegateBatch(delegations, budget);
+                String result = formatAggregate(aggregate);
+                addToolMessage(messages, DELEGATE_TOOL, result, key(run.getId().toString()
+                    + ":" + iteration + ":" + DELEGATE_TOOL));
+                if (aggregate.getState() == AgentState.FAILED) {
+                    fail("Delegation failed: " + safe(aggregate.getError()));
+                    return;
+                }
+                if (aggregate.getState() == AgentState.CANCELLED) {
+                    if (moveTo(AgentState.CANCELLED)) {
+                        listener.onComplete(run);
+                    }
+                    return;
+                }
             }
             saveCheckpoint(iteration, "tool");
             emitEvent("checkpoint", "{\"iteration\":" + iteration + "}");
@@ -213,6 +246,27 @@ public class AgentExecutionTask implements Runnable {
     }
 
     private String authorizeAndExecute(ToolInvocation call, String workspace) {
+        String denial = authorize(call, workspace);
+        if (denial != null) {
+            return denial;
+        }
+        Tool tool = request.getTools() == null ? null : request.getTools().find(call.getName());
+        if (tool == null) {
+            return "unknown tool: " + call.getName();
+        }
+        ToolResult result = tool.execute(call.getArguments());
+        if (!result.isOk()) {
+            return "error: " + result.getError();
+        }
+        String output = result.getOutput();
+        if (output.length() > 32768) {
+            output = output.substring(0, 32768) + "\n[output truncated]";
+        }
+        return output;
+    }
+
+    // Returns null when allowed, otherwise the denial text to report to the model.
+    private String authorize(ToolInvocation call, String workspace) {
         PermissionRequest permission = new PermissionRequest();
         permission.setWorkspace(workspace == null ? "" : workspace);
         permission.setAgentId(Ids.text(run.getId()));
@@ -247,25 +301,165 @@ public class AgentExecutionTask implements Runnable {
         if (!allowed) {
             return "denied by permission policy (" + outcome.name() + ")";
         }
-        if (!moveTo(AgentState.EXECUTING)) {
+        if (!ensureExecuting()) {
             return "invalid state transition";
         }
-        Tool tool = request.getTools() == null ? null : request.getTools().find(call.getName());
-        if (tool == null) {
-            return "unknown tool: " + call.getName();
+        return null;
+    }
+
+    private boolean ensureExecuting() {
+        if (run.getState() == AgentState.EXECUTING) {
+            return true;
         }
-        ToolResult result = tool.execute(call.getArguments());
-        if (!result.isOk()) {
-            return "error: " + result.getError();
+        return moveTo(AgentState.EXECUTING);
+    }
+
+    private SubagentResult delegateBatch(ArrayList<ToolInvocation> delegations,
+                                         AgentBudget parentBudget) {
+        String denial = authorize(delegations.get(0), request.getWorkspace());
+        if (denial != null) {
+            emitEvent("delegation_denied", "{\"reason\":" + quote(denial) + "}");
+            return messageResult(denial);
         }
-        String output = result.getOutput();
-        if (output.length() > 32768) {
-            output = output.substring(0, 32768) + "\n[output truncated]";
+        if (!SUBAGENT_CAPACITY.tryAcquire()) {
+            emitEvent("delegation_denied", "{\"reason\":\"global subagent capacity exhausted\"}");
+            return messageResult("global subagent capacity exhausted");
         }
-        return output;
+        SubagentManager manager = null;
+        try {
+            manager = new SubagentManager(store, metrics, parentBudget);
+            subagentManager = manager;
+            int depth = currentDepth() + 1;
+            for (int index = 0; index < delegations.size(); index++) {
+                ToolInvocation call = delegations.get(index);
+                SubagentRequest child = buildSubagentRequest(call, depth, parentBudget);
+                String task = child.getTask() == null ? "" : child.getTask();
+                if (task.length() == 0) {
+                    emitEvent("delegation_rejected", "{\"reason\":\"a task is required\"}");
+                    continue;
+                }
+                UUID childId = manager.submit(child, IGNORED_LISTENER);
+                if (childId != null) {
+                    emitEvent("delegation_submitted", "{\"parent\":"
+                        + quote(Ids.text(run.getId())) + ",\"child\":"
+                        + quote(Ids.text(childId)) + ",\"depth\":" + depth
+                        + ",\"task\":" + quote(task) + "}");
+                }
+            }
+            if (!manager.waitForIdle(parentBudget.getTimeoutSeconds())) {
+                manager.cancelAll();
+                return messageResult("subagent batch timed out");
+            }
+            SubagentResult aggregate = manager.aggregate(run.getId(), request.getTask());
+            emitEvent("delegation_aggregated", "{\"parent\":"
+                + quote(Ids.text(run.getId())) + ",\"state\":"
+                + quote(aggregate.getState() == null ? "UNKNOWN" : aggregate.getState().name())
+                + ",\"children\":" + delegations.size() + "}");
+            return aggregate;
+        } finally {
+            subagentManager = null;
+            if (manager != null) {
+                manager.shutdown();
+            }
+            SUBAGENT_CAPACITY.release();
+        }
+    }
+
+    private SubagentRequest buildSubagentRequest(ToolInvocation call, int depth,
+                                                 AgentBudget parentBudget) {
+        SubagentRequest child = new SubagentRequest();
+        child.setParentRunId(run.getId());
+        child.setWorkspace(request.getWorkspace());
+        child.setAccount(request.getAccount());
+        String modelId = AgentJson.field(call.getArguments(), "model_id");
+        child.setModelId(modelId.length() > 0 ? modelId : request.getModelId());
+        child.setAdapter(request.getAdapter());
+        child.setTools(request.getTools());
+        child.setPermissions(request.getPermissions());
+        child.setApprovals(request.getApprovals());
+        child.setBudget(parseBudget(call.getArguments(), parentBudget));
+        child.setDepth(depth);
+        child.setTask(AgentJson.field(call.getArguments(), "task"));
+        return child;
+    }
+
+    private AgentBudget parseBudget(String arguments, AgentBudget parentBudget) {
+        AgentBudget result = new AgentBudget();
+        result.setMaxIterations(intField(arguments, "max_iterations",
+            parentBudget.getMaxIterations()));
+        result.setTimeoutSeconds(intField(arguments, "timeout_seconds",
+            parentBudget.getTimeoutSeconds()));
+        result.setMaxOutputTokens(intField(arguments, "max_output_tokens",
+            parentBudget.getMaxOutputTokens()));
+        result.setMaxToolCalls(intField(arguments, "max_tool_calls",
+            parentBudget.getMaxToolCalls()));
+        return result;
+    }
+
+    private int intField(String arguments, String key, int fallback) {
+        String value = AgentJson.field(arguments, key);
+        if (value.length() == 0) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException error) {
+            return fallback;
+        }
+    }
+
+    private int currentDepth() {
+        String value = AgentJson.field(run.getMetadataJson(), "depth");
+        if (value.length() == 0) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException error) {
+            return 0;
+        }
+    }
+
+    private SubagentResult messageResult(String message) {
+        SubagentResult result = new SubagentResult();
+        result.setChildRunId(run.getId());
+        result.setTask(request.getTask());
+        result.setOutput(message);
+        result.setState(AgentState.COMPLETED);
+        return result;
+    }
+
+    private String formatAggregate(SubagentResult aggregate) {
+        if (aggregate == null) {
+            return "delegation produced no result";
+        }
+        StringBuilder text = new StringBuilder("state=");
+        text.append(aggregate.getState() == null ? "UNKNOWN" : aggregate.getState().name());
+        String error = aggregate.getError();
+        if (error != null && error.length() > 0) {
+            text.append(" error=").append(error);
+        }
+        text.append('\n').append(safe(aggregate.getOutput()));
+        if (text.length() > 32768) {
+            return text.substring(0, 32768) + "\n[output truncated]";
+        }
+        return text.toString();
+    }
+
+    private void addToolMessage(ArrayList<ChatMessage> messages, String tool,
+                                String result, String key) {
+        ChatMessage toolMessage = new ChatMessage();
+        toolMessage.setRole("tool");
+        toolMessage.setText(tool + ": " + result);
+        messages.add(toolMessage);
+        emitEvent("tool_result", "{\"key\":\"" + key + "\",\"tool\":"
+            + quote(tool) + ",\"result\":" + quote(result) + "}");
     }
 
     private String operationName(String tool) {
+        if (DELEGATE_TOOL.equals(tool)) {
+            return "delegate";
+        }
         if (tool.startsWith("read") || tool.startsWith("list") || tool.startsWith("search")) {
             return "read";
         }
@@ -302,24 +496,38 @@ public class AgentExecutionTask implements Runnable {
 
     private String toolSchemas() {
         StringBuilder builder = new StringBuilder("[");
+        boolean first = true;
         if (request.getTools() != null) {
             List<Tool> tools = request.getTools().all();
             for (int index = 0; index < tools.size(); index++) {
-                if (index > 0) {
+                if (!first) {
                     builder.append(',');
                 }
+                first = false;
                 Tool tool = tools.get(index);
                 builder.append("{\"name\":").append(quote(tool.name()))
                     .append(",\"description\":").append(quote(tool.description()))
                     .append(",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"},\"arguments\":{\"type\":\"string\"}}}}");
             }
         }
+        if (!first) {
+            builder.append(',');
+        }
+        builder.append("{\"name\":\"").append(DELEGATE_TOOL)
+            .append("\",\"description\":\"Delegate one bounded subtask to an independent child "
+            + "agent and receive its aggregated result. Depth is limited to two and "
+            + "concurrency is bounded.\",\"parameters\":{\"type\":\"object\","
+            + "\"properties\":{\"task\":{\"type\":\"string\"},\"model_id\":{\"type\":\"string\"},"
+            + "\"max_iterations\":{\"type\":\"string\"},\"timeout_seconds\":{\"type\":\"string\"},"
+            + "\"max_output_tokens\":{\"type\":\"string\"},\"max_tool_calls\":{\"type\":\"string\"}},"
+            + "\"required\":[\"task\"]}}");
         return builder.append(']').toString();
     }
 
     private String agentInstructions() {
         return "You are Tetherolide's native agent. Work in the stated workspace. "
             + "State a short plan, then use the available tools to make real changes. "
+            + "Use delegate_subagent for bounded independent subtasks. "
             + "Never print credentials. Verify your work and finish with a concise summary.";
     }
 
@@ -392,6 +600,10 @@ public class AgentExecutionTask implements Runnable {
     }
 
     private void fail(String message) {
+        SubagentManager manager = subagentManager;
+        if (manager != null) {
+            manager.cancelAll();
+        }
         if (run != null && moveTo(AgentState.FAILED)) {
             emitEvent("failed", "{\"message\":" + quote(message) + "}");
         }
@@ -439,6 +651,15 @@ public class AgentExecutionTask implements Runnable {
             return text.toString();
         } catch (Exception error) {
             return Integer.toString(value.hashCode());
+        }
+    }
+
+    private static class IgnoredSubagentListener implements SubagentListener {
+
+        public void onProgress(UUID childRunId, AgentState state) {
+        }
+
+        public void onComplete(SubagentResult result) {
         }
     }
 }
