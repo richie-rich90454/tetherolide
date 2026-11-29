@@ -1,0 +1,194 @@
+package com.tetherolide.mcp;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** JSON-RPC 2.0 client for an out-of-process MCP server over stdio. */
+public class McpClient {
+
+    private final McpServerConfig config;
+    private final ConcurrentHashMap<String, CompletableFuture<String>> pending =
+        new ConcurrentHashMap<String, CompletableFuture<String>>();
+    private final AtomicInteger nextId = new AtomicInteger(1);
+    private final Object writeLock = new Object();
+    private Process process;
+    private BufferedWriter writer;
+    private Thread readerThread;
+    private volatile boolean connected;
+    private volatile String lastError;
+
+    public McpClient(McpServerConfig configValue) {
+        this.config = configValue;
+    }
+
+    public boolean isConnected() {
+        return connected;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public void connect() throws IOException {
+        ArrayList<String> command = new ArrayList<String>();
+        command.add(config.getCommand());
+        String arguments = config.getArguments().trim();
+        if (arguments.length() > 0) {
+            String[] parts = arguments.split(" ");
+            for (int index = 0; index < parts.length; index++) {
+                if (parts[index].length() > 0) {
+                    command.add(parts[index]);
+                }
+            }
+        }
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder.redirectErrorStream(false);
+        process = builder.start();
+        writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(),
+            StandardCharsets.UTF_8));
+        readerThread = new Thread(new ResponseReader(), "tetherolide-mcp-reader");
+        readerThread.setDaemon(true);
+        readerThread.start();
+        connected = true;
+        String params = "{\"protocolVersion\":" + McpJson.quote(config.getProtocolVersion())
+            + ",\"capabilities\":{},\"clientInfo\":{\"name\":\"Tetherolide\",\"version\":\"0.1.0\"}}";
+        request("initialize", params, 15);
+        notify("notifications/initialized", "{}");
+    }
+
+    public String request(String method, String paramsJson, int timeoutSeconds)
+            throws IOException {
+        if (!connected) {
+            throw new IOException("MCP server is not connected");
+        }
+        int id = nextId.getAndIncrement();
+        String idText = Integer.toString(id);
+        CompletableFuture<String> future = new CompletableFuture<String>();
+        pending.put(idText, future);
+        String message = "{\"jsonrpc\":\"2.0\",\"id\":" + idText + ",\"method\":"
+            + McpJson.quote(method) + ",\"params\":" + paramsJson + "}";
+        synchronized (writeLock) {
+            writer.write(message);
+            writer.newLine();
+            writer.flush();
+        }
+        try {
+            return future.get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (Exception error) {
+            pending.remove(idText);
+            lastError = error.getMessage();
+            throw new IOException("MCP request failed: " + error.getMessage());
+        }
+    }
+
+    public void notify(String method, String paramsJson) throws IOException {
+        if (!connected) {
+            return;
+        }
+        String message = "{\"jsonrpc\":\"2.0\",\"method\":" + McpJson.quote(method)
+            + ",\"params\":" + paramsJson + "}";
+        synchronized (writeLock) {
+            writer.write(message);
+            writer.newLine();
+            writer.flush();
+        }
+    }
+
+    public void close() {
+        connected = false;
+        if (process != null) {
+            process.destroy();
+        }
+        if (readerThread != null) {
+            readerThread.interrupt();
+        }
+    }
+
+    private class ResponseReader implements Runnable {
+        public void run() {
+            InputStreamReader stream = new InputStreamReader(process.getInputStream(),
+                StandardCharsets.UTF_8);
+            BufferedReader reader = new BufferedReader(stream);
+            try {
+                String line = reader.readLine();
+                while (line != null && connected) {
+                    if (line.length() > 0 && line.charAt(0) == '{') {
+                        String id = McpJson.field(line, "id");
+                        CompletableFuture<String> future = pending.remove(id);
+                        if (future != null) {
+                            if (line.indexOf("\"error\"") >= 0) {
+                                future.completeExceptionally(new IOException(
+                                    "MCP error: " + extractRaw(line, "error")));
+                            } else {
+                                future.complete(extractRaw(line, "result"));
+                            }
+                        }
+                    }
+                    line = reader.readLine();
+                }
+            } catch (IOException error) {
+                lastError = error.getMessage();
+            }
+        }
+    }
+
+    public static String extractRaw(String json, String key) {
+        String marker = "\"" + key + "\"";
+        int position = json.indexOf(marker);
+        if (position < 0) {
+            return "{}";
+        }
+        int colon = json.indexOf(':', position + marker.length());
+        if (colon < 0) {
+            return "{}";
+        }
+        int index = colon + 1;
+        while (index < json.length() && Character.isWhitespace(json.charAt(index))) {
+            index++;
+        }
+        if (index >= json.length()) {
+            return "{}";
+        }
+        char opening = json.charAt(index);
+        if (opening != '{' && opening != '[') {
+            int end = index;
+            while (end < json.length() && json.charAt(end) != ','
+                    && json.charAt(end) != '}') {
+                end++;
+            }
+            return json.substring(index, end);
+        }
+        char closing = opening == '{' ? '}' : ']';
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int cursor = index; cursor < json.length(); cursor++) {
+            char current = json.charAt(cursor);
+            if (escaped) {
+                escaped = false;
+            } else if (current == '\\' && inString) {
+                escaped = true;
+            } else if (current == '"') {
+                inString = !inString;
+            } else if (!inString && current == opening) {
+                depth++;
+            } else if (!inString && current == closing) {
+                depth--;
+                if (depth == 0) {
+                    return json.substring(index, cursor + 1);
+                }
+            }
+        }
+        return "{}";
+    }
+}

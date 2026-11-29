@@ -1,0 +1,47 @@
+package com.tetherolide.mcp;
+
+import com.tetherolide.tool.Tool;
+import com.tetherolide.tool.ToolResult;
+
+/** Exposes one MCP server tool through the native tool contract. */
+public class McpToolAdapter implements Tool {
+
+    private final McpClient client;
+    private final McpToolInfo info;
+    private final boolean trusted;
+
+    public McpToolAdapter(McpClient clientValue, McpToolInfo infoValue, boolean trustedValue) {
+        this.client = clientValue;
+        this.info = infoValue;
+        this.trusted = trustedValue;
+    }
+
+    public String name() {
+        return "mcp_" + info.getName();
+    }
+
+    public String description() {
+        return info.getDescription();
+    }
+
+    public String inputSchemaJson() {
+        return "{\"type\":\"object\"}";
+    }
+
+    public ToolResult execute(String argumentsJson) {
+        if (!trusted) {
+            return ToolResult.failure("Untrusted MCP tools are denied by policy");
+        }
+        if (!client.isConnected()) {
+            return ToolResult.failure("MCP server is not connected");
+        }
+        try {
+            String params = "{\"name\":" + McpJson.quote(info.getName())
+                + ",\"arguments\":" + argumentsJson + "}";
+            String result = client.request("tools/call", params, 30);
+            return ToolResult.success(result);
+        } catch (Exception error) {
+            return ToolResult.failure(error.getMessage());
+        }
+    }
+}
