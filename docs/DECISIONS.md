@@ -12,3 +12,9 @@
 | Provider profiles are data, not Java enums | New models must never require a software update. | 2026-11-29 |
 | Encrypted credential fallback | Native OS credential services require platform-specific dependencies and are kept as explicit hooks; plaintext is never persisted. | 2026-11-29 |
 | Native harness is the default | External harnesses are optional adapters, never prerequisites. | 2026-11-29 |
+| Icon rail with contextual header and centered thread | Gives every environment a predictable, responsive shape without a second UI implementation; verified at 640-1440 px. | 2026-11-29 |
+| Markdown rendered with JavaFX TextFlow | Avoids WebView and browser engines while still supporting code, lists, links, and headings. | 2026-11-29 |
+| OAuth endpoints are user-supplied | No provider flow is enabled without documented URLs; avoids inventing proprietary auth behavior. | 2026-11-29 |
+| Import and branch operations write search postings atomically | Keeps indexed search consistent with stored conversations without a second transaction. | 2026-11-29 |
+| Model comparison is bounded at two concurrent sides | Improves latency without unbounded thread or queue growth. | 2026-11-29 |
+| Restore requires a distinct target directory and verified manifest | Prevents overwriting a live database with unverified files. | 2026-11-29 |
