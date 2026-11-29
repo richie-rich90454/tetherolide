@@ -66,7 +66,7 @@ public final class AppIcons {
             group.getChildren().add(stroke(10, 4, 10, 16));
             group.getChildren().add(stroke(4, 10, 16, 10));
         } else if ("send".equals(name)) {
-            group.getChildren().add(polygon(3, 10, 17, 3, 13, 10, 17, 17));
+            group.getChildren().add(polygon(2, 3, 18, 10, 2, 17, 6, 10));
         } else if ("stop".equals(name)) {
             group.getChildren().add(outline(5, 5, 10, 10));
         } else if ("search".equals(name)) {

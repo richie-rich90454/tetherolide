@@ -12,6 +12,7 @@ import java.nio.file.Path;
 public class TetherolideApp extends Application {
 
     private AppState state;
+    private MainShell shell;
     private Throwable startupError;
 
     public void init() {
@@ -36,7 +37,9 @@ public class TetherolideApp extends Application {
             return;
         }
         MainShell shell = new MainShell(state);
+        this.shell = shell;
         Scene scene = new Scene(shell.root(), 1360, 820);
+        installAccelerators(scene);
         scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
         if ("light".equals(state.getTheme())) {
             scene.getStylesheets().add(getClass().getResource("/styles/light.css")
@@ -47,6 +50,42 @@ public class TetherolideApp extends Application {
         stage.setMinHeight(460);
         stage.setScene(scene);
         stage.show();
+    }
+
+    private void installAccelerators(Scene scene) {
+        String[] environments = {"Chat", "Edit", "Agents", "Models", "Library", "Providers",
+            "Integrations", "Usage", "Data", "Diagnostics", "Settings"};
+        for (int index = 0; index < 10; index++) {
+            String key = index == 9 ? "0" : Integer.toString(index + 1);
+            scene.getAccelerators().put(javafx.scene.input.KeyCombination.keyCombination("ctrl+" + key),
+                new EnvironmentShortcut(environments[index]));
+            scene.getAccelerators().put(javafx.scene.input.KeyCombination.keyCombination("meta+" + key),
+                new EnvironmentShortcut(environments[index]));
+        }
+        scene.getAccelerators().put(javafx.scene.input.KeyCombination.keyCombination("ctrl+n"),
+            new NewChatShortcut());
+        scene.getAccelerators().put(javafx.scene.input.KeyCombination.keyCombination("meta+n"),
+            new NewChatShortcut());
+    }
+
+    private class EnvironmentShortcut implements Runnable {
+        private final String environment;
+        EnvironmentShortcut(String value) {
+            this.environment = value;
+        }
+        public void run() {
+            if (shell != null) {
+                shell.show(environment);
+            }
+        }
+    }
+
+    private class NewChatShortcut implements Runnable {
+        public void run() {
+            if (shell != null) {
+                shell.newChat();
+            }
+        }
     }
 
     public void stop() {

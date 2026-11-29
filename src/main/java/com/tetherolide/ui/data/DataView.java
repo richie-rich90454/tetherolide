@@ -1,0 +1,378 @@
+package com.tetherolide.ui.data;
+
+import com.tetherolide.app.AppState;
+import com.tetherolide.storage.BackupService;
+import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.PageHeader;
+import com.tetherolide.ui.components.SectionCard;
+import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.components.UiThreadFactory;
+import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
+import javafx.geometry.Insets;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.stage.DirectoryChooser;
+import javafx.stage.FileChooser;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.stage.Window;
+import java.io.File;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Local backup, verification and restore controls with confirmation-gated changes. */
+public class DataView {
+
+    private static final String CONFIRM_WORD = "RESTORE";
+
+    private final AppState state;
+    private final BackupService backups;
+    private final ScrollPane root = new ScrollPane();
+    private final ExecutorService background = Executors.newSingleThreadExecutor(
+        new UiThreadFactory("data"));
+
+    private final TextField destinationField = new TextField();
+    private final TextField verifyPathField = new TextField();
+    private final TextField confirmField = new TextField();
+    private final Label backupStatus = Ui.muted("");
+    private final Label verifyStatus = Ui.muted("");
+    private final Label restoreStatus = Ui.muted("");
+    private final Label lastBackupValue = new Label("None yet");
+    private final VBox backupResult = new VBox(8);
+
+    private final Button chooseDestinationButton = Ui.button(
+        "Choose destination", "ghost-button", new ChooseDestinationHandler());
+    private final Button createBackupButton = Ui.button(
+        "Create backup", "primary-button", new CreateBackupHandler());
+    private final Button chooseBackupButton = Ui.button(
+        "Choose backup", "subtle-button", new ChooseBackupHandler());
+    private final Button verifyButton = Ui.button(
+        "Verify backup", "primary-button", new VerifyBackupHandler());
+    private final Button restoreButton = Ui.button(
+        "Restore", "danger-button", new RestoreHandler());
+
+    private volatile Path destinationDirectory;
+    private volatile Path verifyDirectory;
+
+    public DataView(AppState stateValue) {
+        this.state = stateValue;
+        this.backups = stateValue.getBackups();
+        this.destinationField.setEditable(false);
+        this.destinationField.setPromptText("Choose a backup destination");
+        this.destinationField.getStyleClass().add("text-field");
+        this.verifyPathField.setEditable(false);
+        this.verifyPathField.setPromptText("Choose a backup to verify");
+        this.verifyPathField.getStyleClass().add("text-field");
+        this.confirmField.setPromptText("Type RESTORE to confirm");
+        this.confirmField.getStyleClass().add("text-field");
+        this.confirmField.textProperty().addListener(new ConfirmationListener());
+        this.restoreButton.setDisable(true);
+        this.backupResult.getChildren().add(new EmptyState("folder", "No backup yet",
+            "Choose a destination, then create the first consistent backup."));
+    }
+
+    public Parent root() {
+        root.getStyleClass().add("page");
+        root.setFitToWidth(true);
+
+        VBox inner = new VBox(18);
+        inner.getStyleClass().add("page-inner");
+        inner.setMaxWidth(1100);
+        inner.setPadding(new Insets(24));
+        inner.getChildren().add(new PageHeader("Data",
+            "Backups, verification, restore and portable data",
+            new HBox(8, Ui.chip("Local only"))));
+        inner.getChildren().add(new SectionCard("Consistent backup",
+            "Backups are created with the database engine, not by copying files.",
+            backupContent()));
+        inner.getChildren().add(new SectionCard("Verify a backup",
+            "Check the recorded hashes before you rely on a backup.", verifyContent()));
+        inner.getChildren().add(new SectionCard("Backup rotation",
+            "Old backups are pruned automatically.", rotationContent()));
+        inner.getChildren().add(new SectionCard("Attachment manifest",
+            "One hash list covers the database export and every attachment.",
+            manifestContent()));
+        inner.getChildren().add(new SectionCard("Import and export",
+            "Move conversations and whole data directories deliberately.", importContent()));
+        inner.getChildren().add(new SectionCard("Restore",
+            "Destructive. Requires an exact typed confirmation.", restoreContent()));
+
+        Label note = new Label("Every backup, hash and path on this page stays on this device. "
+            + "Nothing is uploaded.");
+        note.getStyleClass().add("footer-hint");
+        note.setWrapText(true);
+        inner.getChildren().add(note);
+
+        root.setContent(inner);
+        return root;
+    }
+
+    private VBox backupContent() {
+        VBox box = new VBox(10);
+        box.getChildren().add(destinationField);
+        box.getChildren().add(new HBox(8, chooseDestinationButton, createBackupButton));
+        // A raw copy of the live database can capture a partial write and be unusable.
+        box.getChildren().add(Ui.muted(
+            "Never raw-copy the live database file while Tetherolide is running. "
+            + "This uses the engine's consistent online BACKUP command instead."));
+        box.getChildren().add(backupResult);
+        box.getChildren().add(backupStatus);
+        return box;
+    }
+
+    private VBox verifyContent() {
+        VBox box = new VBox(10);
+        box.getChildren().add(verifyPathField);
+        box.getChildren().add(new HBox(8, chooseBackupButton, verifyButton));
+        box.getChildren().add(Ui.muted(
+            "Select any file in a backup folder; the manifest is a good choice. "
+            + "Verification recalculates each hash and reports the first missing or changed file."));
+        box.getChildren().add(verifyStatus);
+        return box;
+    }
+
+    private VBox rotationContent() {
+        VBox box = new VBox(8);
+        box.getChildren().add(Ui.muted(
+            "Each backup is written to its own timestamped backup-* folder. "
+            + "When a new backup is created, the oldest folders beyond the retention "
+            + "limit are removed automatically."));
+        box.getChildren().add(Ui.muted(
+            "Keep the destination on a separate disk if you need protection "
+            + "against drive failure."));
+        return box;
+    }
+
+    private VBox manifestContent() {
+        VBox box = new VBox(8);
+        box.getChildren().add(Ui.muted(
+            "Every backup holds database.sql and manifest.txt. The manifest records a "
+            + "SHA-256 hash for the database export and for each attachment."));
+        box.getChildren().add(Ui.muted(
+            "Attachments are listed by relative path, so a verified backup can be "
+            + "moved to another machine and checked again there."));
+        return box;
+    }
+
+    private VBox importContent() {
+        VBox box = new VBox(8);
+        box.getChildren().add(Ui.muted(
+            "Single conversations are exported as JSON from the Chat environment and "
+            + "imported back there. Full data lives in the local data directory."));
+        box.getChildren().add(Ui.muted(
+            "In portable mode that directory can move with the application; in installed "
+            + "mode use the operating system's application-data location."));
+        return box;
+    }
+
+    private VBox restoreContent() {
+        VBox box = new VBox(10);
+        box.getChildren().add(Ui.muted(
+            "Restore replaces local data and cannot be undone. "
+            + "Type the word exactly as shown to enable the button."));
+        box.getChildren().add(confirmField);
+        box.getChildren().add(restoreButton);
+        box.getChildren().add(restoreStatus);
+        return box;
+    }
+
+    private VBox statTile(String captionText, Label value) {
+        value.getStyleClass().add("stat-value");
+        value.setWrapText(true);
+        Label caption = new Label(captionText);
+        caption.getStyleClass().add("stat-label");
+        VBox tile = new VBox(4, value, caption);
+        tile.getStyleClass().add("card");
+        return tile;
+    }
+
+    private void showBackupResult(Path path) {
+        backupResult.getChildren().clear();
+        lastBackupValue.setText(path.toString());
+        backupResult.getChildren().add(statTile("Last backup", lastBackupValue));
+    }
+
+    // Dialogs only run on the FX thread; the work itself is submitted to the pool.
+    private Window window() {
+        Scene scene = root.getScene();
+        if (scene == null) {
+            return null;
+        }
+        return scene.getWindow();
+    }
+
+    private class ChooseDestinationHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            DirectoryChooser chooser = new DirectoryChooser();
+            chooser.setTitle("Choose backup destination");
+            chooser.setInitialDirectory(state.getDataDirectory().toFile());
+            File chosen = chooser.showDialog(window());
+            if (chosen == null) {
+                return;
+            }
+            destinationDirectory = chosen.toPath().toAbsolutePath().normalize();
+            destinationField.setText(destinationDirectory.toString());
+            backupStatus.setText("Destination set. No backup created yet.");
+        }
+    }
+
+    private class CreateBackupHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            if (destinationDirectory == null) {
+                backupStatus.setText("Choose a destination first.");
+                return;
+            }
+            Path target = destinationDirectory;
+            createBackupButton.setDisable(true);
+            backupStatus.setText("Creating backup...");
+            background.execute(new BackupTask(target));
+        }
+    }
+
+    private class ChooseBackupHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Choose a backup manifest");
+            chooser.setInitialDirectory(state.getDataDirectory().toFile());
+            File chosen = chooser.showOpenDialog(window());
+            if (chosen == null) {
+                return;
+            }
+            // A manifest lives inside its backup folder; verify() expects that folder.
+            Path parent = chosen.toPath().toAbsolutePath().normalize().getParent();
+            if (parent == null) {
+                verifyStatus.setText("Choose a file inside a backup folder.");
+                return;
+            }
+            verifyDirectory = parent;
+            verifyPathField.setText(parent.toString());
+            verifyStatus.setText("Backup selected. Ready to verify.");
+        }
+    }
+
+    private class VerifyBackupHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            if (verifyDirectory == null) {
+                verifyStatus.setText("Choose a backup first.");
+                return;
+            }
+            Path target = verifyDirectory;
+            verifyButton.setDisable(true);
+            verifyStatus.setText("Verifying...");
+            background.execute(new VerifyTask(target));
+        }
+    }
+
+    private class RestoreHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            if (!CONFIRM_WORD.equals(confirmField.getText())) {
+                return;
+            }
+            // Restore is deliberately manual here so this screen cannot overwrite live data.
+            restoreStatus.setText("Restore is not performed from this screen. Stop the app, "
+                + "verify the backup, then restore database.sql into a new data directory "
+                + "with the database engine's RESTORE FROM command. Current data is untouched.");
+        }
+    }
+
+    private class ConfirmationListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source, String oldText,
+                            String newText) {
+            boolean confirmed = CONFIRM_WORD.equals(newText);
+            restoreButton.setDisable(!confirmed);
+            if (!confirmed) {
+                restoreStatus.setText("");
+            }
+        }
+    }
+
+    private class BackupTask implements Runnable {
+        private final Path target;
+
+        BackupTask(Path value) {
+            this.target = value;
+        }
+
+        public void run() {
+            try {
+                Path created = backups.backup(target);
+                Platform.runLater(new BackupSucceeded(created));
+            } catch (Exception error) {
+                Platform.runLater(new BackupFailed(error.getMessage()));
+            }
+        }
+    }
+
+    private class VerifyTask implements Runnable {
+        private final Path target;
+
+        VerifyTask(Path value) {
+            this.target = value;
+        }
+
+        public void run() {
+            try {
+                backups.verify(target);
+                Platform.runLater(new VerifySucceeded());
+            } catch (Exception error) {
+                Platform.runLater(new VerifyFailed(error.getMessage()));
+            }
+        }
+    }
+
+    private class BackupSucceeded implements Runnable {
+        private final Path created;
+
+        BackupSucceeded(Path value) {
+            this.created = value;
+        }
+
+        public void run() {
+            createBackupButton.setDisable(false);
+            showBackupResult(created);
+            backupStatus.setText("Backup created. Run Verify to check its hashes.");
+        }
+    }
+
+    private class BackupFailed implements Runnable {
+        private final String message;
+
+        BackupFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            createBackupButton.setDisable(false);
+            backupStatus.setText("Backup failed: " + message);
+        }
+    }
+
+    private class VerifySucceeded implements Runnable {
+        public void run() {
+            verifyButton.setDisable(false);
+            verifyStatus.setText("Verified: every recorded hash matches.");
+        }
+    }
+
+    private class VerifyFailed implements Runnable {
+        private final String message;
+
+        VerifyFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            verifyButton.setDisable(false);
+            verifyStatus.setText("Verification failed: " + message);
+        }
+    }
+}

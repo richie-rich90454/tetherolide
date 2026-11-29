@@ -73,6 +73,7 @@ public class SettingsView {
             "Paths and URLs are stored locally. Restart to register any change.", harnesses()));
         inner.getChildren().add(new SectionCard("Data and privacy",
             "No mandatory cloud backend and no telemetry.", privacy()));
+        inner.getChildren().add(com.tetherolide.ui.accessibility.KeyboardGuide.build());
 
         root.setContent(inner);
         return root;

@@ -36,12 +36,12 @@ public class MainShell {
 
     private static final String[] NAMES = {
         "Chat", "Edit", "Agents", "Models", "Library", "Providers",
-        "Integrations", "Usage", "Diagnostics", "Settings"
+        "Integrations", "Usage", "Data", "Diagnostics", "Settings"
     };
 
     private static final String[] ICONS = {
         "chat", "edit", "agents", "models", "library", "providers",
-        "integrations", "usage", "diagnostics", "settings"
+        "integrations", "usage", "folder", "diagnostics", "settings"
     };
 
     private static final String[] SUBTITLES = {
@@ -53,6 +53,7 @@ public class MainShell {
         "Accounts, endpoints and model discovery",
         "Optional harnesses, MCP and plugins",
         "Tokens and prompt-cache accounting",
+        "Backup, restore guidance and export",
         "Live application health",
         "Local preferences and data location"
     };
@@ -66,6 +67,7 @@ public class MainShell {
     private final Label subtitle = new Label(SUBTITLES[0]);
     private final ToggleGroup navigationGroup = new ToggleGroup();
     private String currentView = "Chat";
+    private ChatView chatView;
 
     public MainShell(AppState stateValue) {
         this.state = stateValue;
@@ -76,6 +78,25 @@ public class MainShell {
         return root;
     }
 
+    public void show(String name) {
+        select(name);
+        javafx.scene.control.Toggle toggle = navigationGroup.getSelectedToggle();
+        if (toggle instanceof ToggleButton && !name.equals(toggle.getUserData())) {
+            navigationGroup.selectToggle(null);
+        }
+    }
+
+    public String currentEnvironment() {
+        return currentView;
+    }
+
+    public void newChat() {
+        show("Chat");
+        if (chatView != null) {
+            chatView.newConversation();
+        }
+    }
+
     private void build() {
         root.getStyleClass().add("app-root");
         root.setTop(header());
@@ -84,7 +105,6 @@ public class MainShell {
         root.setBottom(footer());
         content.getStyleClass().add("content-surface");
         rail.getStyleClass().add("rail");
-        rail.prefWidthProperty().bind(root.widthProperty().multiply(0.0).add(64));
         select("Chat");
         root.widthProperty().addListener(new ResponsiveListener());
     }
@@ -142,7 +162,7 @@ public class MainShell {
     private Parent footer() {
         Label hint = new Label("Local data  -  no telemetry  -  Ctrl+Enter to send");
         hint.getStyleClass().add("footer-hint");
-        HBox footer = new HBox(12, new Label("*"), Ui.spacer(), hint);
+        HBox footer = new HBox(12, Ui.chip("Ready"), Ui.spacer(), hint);
         footer.getStyleClass().add("status-bar");
         footer.setAlignment(Pos.CENTER_LEFT);
         return footer;
@@ -177,7 +197,8 @@ public class MainShell {
 
     private Parent createView(String name) {
         if ("Chat".equals(name)) {
-            return new ChatView(state).root();
+            chatView = new ChatView(state);
+            return chatView.root();
         }
         if ("Edit".equals(name)) {
             return new EditView(state).root();
@@ -199,6 +220,9 @@ public class MainShell {
         }
         if ("Usage".equals(name)) {
             return new UsageView(state).root();
+        }
+        if ("Data".equals(name)) {
+            return new com.tetherolide.ui.data.DataView(state).root();
         }
         if ("Diagnostics".equals(name)) {
             return new DiagnosticsView(state).root();

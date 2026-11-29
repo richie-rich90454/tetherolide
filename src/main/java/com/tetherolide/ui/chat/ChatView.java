@@ -3,11 +3,15 @@ package com.tetherolide.ui.chat;
 import com.tetherolide.app.AppState;
 import com.tetherolide.context.ContextBuilder;
 import com.tetherolide.context.ContextSnapshot;
+import com.tetherolide.conversation.advanced.ConversationExporter;
+import com.tetherolide.conversation.advanced.ConversationFlags;
+import com.tetherolide.domain.Attachment;
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.TokenUsage;
+import com.tetherolide.lab.PromptPreset;
 import com.tetherolide.provider.InferenceChunk;
 import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.InferenceRequest;
@@ -17,6 +21,7 @@ import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
+import com.tetherolide.ui.markdown.MarkdownRenderer;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -26,16 +31,23 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
@@ -45,6 +57,7 @@ import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.util.Callback;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,6 +76,8 @@ public class ChatView {
     private static final double COMPOSER_WIDTH = 900;
 
     private final AppState state;
+    private final ConversationExporter exporter;
+    private final ConversationFlags flags;
     private final ObservableList<String> titles = FXCollections.observableArrayList();
     private final ArrayList<Conversation> cachedConversations = new ArrayList<Conversation>();
     private final ArrayList<UUID> conversationIds = new ArrayList<UUID>();
@@ -73,8 +88,12 @@ public class ChatView {
     private final TextArea composer = new TextArea();
     private final ComboBox<String> accountBox = new ComboBox<String>();
     private final ComboBox<String> modelBox = new ComboBox<String>();
+    private final ComboBox<String> presetBox = new ComboBox<String>();
     private final ArrayList<ProviderAccount> accountList = new ArrayList<ProviderAccount>();
     private final ArrayList<ModelDescriptor> modelList = new ArrayList<ModelDescriptor>();
+    private final ArrayList<PromptPreset> presetList = new ArrayList<PromptPreset>();
+    private final ArrayList<String> pendingAttachmentNames = new ArrayList<String>();
+    private final ArrayList<UUID> pendingAttachmentIds = new ArrayList<UUID>();
     private final Label chatTitle = new Label("New conversation");
     private final Label accountChip = Ui.chip("No account");
     private final Label modelChip = Ui.chip("No model");
@@ -92,12 +111,17 @@ public class ChatView {
     private volatile Conversation current;
     private volatile InferenceHandle activeHandle;
     private volatile Label activeBubble;
+    private volatile VBox activeCard;
     private volatile ChatStreamListener activeListener;
     private volatile boolean cancelRequested;
     private boolean streamFinalized = true;
+    private boolean updatingPresets;
+    private String activeUserPrompt = "";
 
     public ChatView(AppState stateValue) {
         this.state = stateValue;
+        this.exporter = state.getConversationExporter();
+        this.flags = state.getConversationFlags();
         chatTitle.getStyleClass().add("chat-title");
         usageLabel.getStyleClass().add("usage-label");
         searchField.getStyleClass().add("search-field");
@@ -114,6 +138,9 @@ public class ChatView {
         composer.setOnKeyPressed(new ComposerKeyHandler());
         accountBox.getSelectionModel().selectedIndexProperty()
             .addListener(new AccountSelectionListener());
+        presetBox.setPromptText("Preset");
+        presetBox.getSelectionModel().selectedIndexProperty()
+            .addListener(new PresetSelectionListener());
         conversationsButton.getStyleClass().add("ghost-button");
         conversationsButton.setOnAction(new ToggleSidebarHandler());
         conversationsButton.setVisible(false);
@@ -190,6 +217,11 @@ public class ChatView {
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getChildren().add(accountBox);
         bar.getChildren().add(modelBox);
+        bar.getChildren().add(presetBox);
+        Button savePreset = new Button("Save preset");
+        savePreset.getStyleClass().add("ghost-button");
+        savePreset.setOnAction(new SavePresetHandler());
+        bar.getChildren().add(savePreset);
         bar.getChildren().add(attach);
         bar.getChildren().add(Ui.spacer());
         bar.getChildren().add(streamingLabel);
@@ -251,8 +283,86 @@ public class ChatView {
         return body;
     }
 
+    private Node renderMarkdown(String text) {
+        String source = text == null ? "" : text;
+        try {
+            Parent rendered = MarkdownRenderer.render(source);
+            rendered.getStyleClass().add("message-text");
+            return rendered;
+        } catch (Exception error) {
+            // A renderer failure must not blank an otherwise complete answer.
+            Label fallback = new Label(source);
+            fallback.getStyleClass().add("message-text");
+            fallback.setWrapText(true);
+            fallback.setMaxWidth(Double.MAX_VALUE);
+            return fallback;
+        }
+    }
+
+    private void attachMessageActions(VBox card, String messageText,
+                                      String previousUserText, boolean assistant) {
+        MessageActions menu = new MessageActions(messageText, previousUserText, assistant);
+        card.setOnContextMenuRequested(new MessageMenuHandler(menu));
+    }
+
+    private ArrayList<String> extractAttachmentNames(String text) {
+        ArrayList<String> names = new ArrayList<String>();
+        if (text == null) {
+            return names;
+        }
+        String marker = "[attached: ";
+        int from = 0;
+        while (true) {
+            int start = text.indexOf(marker, from);
+            if (start < 0) {
+                break;
+            }
+            int end = text.indexOf("]", start + marker.length());
+            if (end < 0) {
+                break;
+            }
+            names.add(text.substring(start + marker.length(), end).trim());
+            from = end + 1;
+        }
+        return names;
+    }
+
+    private String stripAttachmentMarkers(String text) {
+        if (text == null) {
+            return "";
+        }
+        String marker = "[attached: ";
+        StringBuilder result = new StringBuilder();
+        int from = 0;
+        while (true) {
+            int start = text.indexOf(marker, from);
+            if (start < 0) {
+                break;
+            }
+            result.append(text.substring(from, start));
+            int end = text.indexOf("]", start + marker.length());
+            if (end < 0) {
+                break;
+            }
+            from = end + 1;
+        }
+        result.append(text.substring(from));
+        return result.toString().trim();
+    }
+
     private void addUserCard(String text) {
-        createMessageCard("You", text, "message-user", Pos.CENTER_RIGHT, 620);
+        Label body = createMessageCard("You", stripAttachmentMarkers(text),
+            "message-user", Pos.CENTER_RIGHT, 620);
+        VBox card = (VBox) body.getParent();
+        ArrayList<String> names = extractAttachmentNames(text);
+        if (names.size() > 0) {
+            HBox chips = new HBox(6);
+            for (int index = 0; index < names.size(); index++) {
+                chips.getChildren().add(Ui.chip(names.get(index)));
+            }
+            card.getChildren().add(chips);
+        }
+        attachMessageActions(card, text, null, false);
         messageScroll.setVvalue(1.0);
     }
 
@@ -261,6 +371,60 @@ public class ChatView {
             Pos.CENTER_LEFT, Double.MAX_VALUE);
         messageScroll.setVvalue(1.0);
         return body;
+    }
+
+    private void addAssistantMarkdownCard(String text, String previousUserText) {
+        Label placeholder = addAssistantCard("");
+        VBox card = (VBox) placeholder.getParent();
+        int index = card.getChildren().indexOf(placeholder);
+        if (index >= 0) {
+            card.getChildren().set(index, renderMarkdown(text));
+        }
+        attachMessageActions(card, text, previousUserText, true);
+    }
+
+    private void renderFinalAnswer(String answer) {
+        VBox card = activeCard;
+        Label bubble = activeBubble;
+        if (card != null && bubble != null) {
+            int index = card.getChildren().indexOf(bubble);
+            String text = answer == null ? "" : answer;
+            if (index >= 0 && text.length() > 0) {
+                // One replacement after the stream ends; tokens never rebuild the tree.
+                card.getChildren().set(index, renderMarkdown(text));
+            }
+            attachMessageActions(card, text, activeUserPrompt, true);
+        }
+        activeCard = null;
+        activeBubble = null;
+        activeUserPrompt = "";
+    }
+
+    private void addPendingAttachment(String name, UUID attachmentId) {
+        synchronized (pendingAttachmentIds) {
+            pendingAttachmentNames.add(name);
+            pendingAttachmentIds.add(attachmentId);
+        }
+    }
+
+    private void linkPendingAttachments(ChatMessage message) {
+        synchronized (pendingAttachmentIds) {
+            for (int index = 0; index < pendingAttachmentIds.size(); index++) {
+                // The reference text is already in the message; this keeps the file alive.
+                state.getAttachments().addReference(message.getId(), pendingAttachmentIds.get(index));
+            }
+            pendingAttachmentIds.clear();
+            pendingAttachmentNames.clear();
+        }
+    }
+
+    private void removeLastAssistant(List<ChatMessage> history) {
+        for (int index = history.size() - 1; index >= 0; index--) {
+            if ("assistant".equals(history.get(index).getRole())) {
+                history.remove(index);
+                return;
+            }
+        }
     }
 
     private void addToolRow(String text) {
@@ -347,6 +511,8 @@ public class ChatView {
         addUserCard(text);
         Label answerLabel = addAssistantCard("");
         activeBubble = answerLabel;
+        activeCard = (VBox) answerLabel.getParent();
+        activeUserPrompt = text;
 
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
         ToolAwareListener aware = new ToolAwareListener(listener);
@@ -357,7 +523,44 @@ public class ChatView {
         streamingLabel.setManaged(true);
         stopButton.setVisible(true);
         stopButton.setManaged(true);
-        background.execute(new SendTask(account, modelId, text, aware, isNew));
+        background.execute(new SendTask(account, modelId, text, aware, isNew, false, false));
+    }
+
+    private void regenerate(String previousUserText) {
+        if (previousUserText.length() == 0) {
+            addToolRow("Nothing to regenerate here.");
+            return;
+        }
+        if (activeListener != null && !activeListener.isComplete()) {
+            return;
+        }
+        Conversation conversation = current;
+        ProviderAccount account = selectedAccount();
+        String modelId = modelBox.getSelectionModel().getSelectedItem();
+        if (conversation == null || account == null || modelId == null) {
+            addToolRow("Select a conversation, account, and model first.");
+            return;
+        }
+        clearEmptyState();
+        composer.clear();
+        addUserCard(previousUserText);
+        Label answerLabel = addAssistantCard("");
+        activeBubble = answerLabel;
+        activeCard = (VBox) answerLabel.getParent();
+        activeUserPrompt = previousUserText;
+
+        ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
+        ToolAwareListener aware = new ToolAwareListener(listener);
+        activeListener = listener;
+        streamFinalized = false;
+        cancelRequested = false;
+        streamingLabel.setVisible(true);
+        streamingLabel.setManaged(true);
+        stopButton.setVisible(true);
+        stopButton.setManaged(true);
+        // Simplification: keep this conversation instead of calling ConversationBrancher.branch.
+        background.execute(new SendTask(account, modelId, previousUserText, aware,
+            false, false, true));
     }
 
     private void cancel() {
@@ -386,6 +589,7 @@ public class ChatView {
         Conversation conversation = current;
         activeListener = null;
         activeHandle = null;
+        renderFinalAnswer(answer);
         background.execute(new PersistAnswer(conversation, answer, usage, failed));
     }
 
@@ -422,6 +626,54 @@ public class ChatView {
             Platform.runLater(new PopulateConversations(conversations));
             List<ProviderAccount> accounts = state.getProviders().listAccounts();
             Platform.runLater(new PopulateAccounts(accounts));
+            try {
+                List<PromptPreset> presets = state.getPromptPresets().load();
+                Platform.runLater(new PopulatePresets(presets));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load presets: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class PopulatePresets implements Runnable {
+        private final List<PromptPreset> presets;
+
+        PopulatePresets(List<PromptPreset> value) {
+            this.presets = value;
+        }
+
+        public void run() {
+            updatingPresets = true;
+            presetList.clear();
+            presetList.addAll(presets);
+            ObservableList<String> names = FXCollections.observableArrayList();
+            for (int index = 0; index < presetList.size(); index++) {
+                names.add(presetList.get(index).getName());
+            }
+            presetBox.setItems(names);
+            presetBox.getSelectionModel().select(-1);
+            updatingPresets = false;
+        }
+    }
+
+    private class SavePresetTask implements Runnable {
+        private final PromptPreset preset;
+
+        SavePresetTask(PromptPreset value) {
+            this.preset = value;
+        }
+
+        public void run() {
+            try {
+                List<PromptPreset> presets = state.getPromptPresets().load();
+                presets.add(preset);
+                state.getPromptPresets().save(presets);
+                Platform.runLater(new PopulatePresets(presets));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not save preset: "
+                    + error.getMessage()));
+            }
         }
     }
 
@@ -535,15 +787,18 @@ public class ChatView {
                 showEmptyState();
                 return;
             }
+            String previousUserText = "";
             for (int index = 0; index < loaded.size(); index++) {
                 ChatMessage message = loaded.get(index);
                 String role = message.getRole();
                 if ("tool".equals(role)) {
                     addToolRow(message.getText());
                 } else if ("assistant".equals(role)) {
-                    addAssistantCard(message.getText());
+                    addAssistantMarkdownCard(message.getText(), previousUserText);
                 } else {
-                    addUserCard(message.getText());
+                    String text = message.getText();
+                    addUserCard(text);
+                    previousUserText = stripAttachmentMarkers(text);
                 }
             }
             messageScroll.setVvalue(1.0);
@@ -641,14 +896,19 @@ public class ChatView {
         private final String text;
         private final ToolAwareListener listener;
         private final boolean isNew;
+        private final boolean appendUser;
+        private final boolean regenerate;
 
         SendTask(ProviderAccount accountValue, String modelValue, String textValue,
-                 ToolAwareListener listenerValue, boolean newValue) {
+                 ToolAwareListener listenerValue, boolean newValue,
+                 boolean appendUserValue, boolean regenerateValue) {
             this.account = accountValue;
             this.modelId = modelValue;
             this.text = textValue;
             this.listener = listenerValue;
             this.isNew = newValue;
+            this.appendUser = appendUserValue;
+            this.regenerate = regenerateValue;
         }
 
         public void run() {
@@ -661,7 +921,14 @@ public class ChatView {
                     current = conversation;
                     Platform.runLater(new ConversationCreated(conversation));
                 }
-                state.getConversations().append(conversation.getId(), "user", text);
+                if (appendUser) {
+                    ChatMessage userMessage = state.getConversations()
+                        .append(conversation.getId(), "user", text);
+                    linkPendingAttachments(userMessage);
+                } else if (regenerate) {
+                    state.getConversations().append(conversation.getId(), "tool",
+                        "Branch: regenerating assistant response.");
+                }
 
                 InferenceRequest request = new InferenceRequest();
                 request.setAccount(account);
@@ -674,6 +941,12 @@ public class ChatView {
                     + "Use clear Markdown and concise answers.");
                 List<ChatMessage> history = state.getConversations()
                     .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
+                if (regenerate) {
+                    ArrayList<ChatMessage> trimmed = new ArrayList<ChatMessage>();
+                    trimmed.addAll(history);
+                    removeLastAssistant(trimmed);
+                    history = trimmed;
+                }
                 ContextBuilder builder = new ContextBuilder();
                 ContextSnapshot context = builder.build(request.getSystemInstruction(), "", "",
                     history, 32000);
@@ -738,8 +1011,10 @@ public class ChatView {
                 if (mediaType == null) {
                     mediaType = "application/octet-stream";
                 }
-                state.getAttachments().store(path, path.getFileName().toString(), mediaType);
-                Platform.runLater(new AppendAttachment(path.getFileName().toString()));
+                Attachment attachment = state.getAttachments()
+                    .store(path, path.getFileName().toString(), mediaType);
+                Platform.runLater(new AppendAttachment(path.getFileName().toString(),
+                    attachment.getId()));
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not attach file: " + error.getMessage()));
             }
@@ -748,15 +1023,23 @@ public class ChatView {
 
     private class AppendAttachment implements Runnable {
         private final String fileName;
+        private final UUID attachmentId;
 
-        AppendAttachment(String value) {
-            this.fileName = value;
+        AppendAttachment(String nameValue, UUID idValue) {
+            this.fileName = nameValue;
+            this.attachmentId = idValue;
         }
 
         public void run() {
+            addPendingAttachment(fileName, attachmentId);
+            // The marker travels with the message text, so the model sees it.
             composer.appendText(" [attached: " + fileName + "] ");
             composer.requestFocus();
         }
+    }
+
+    public void newConversation() {
+        new NewConversationHandler().handle(null);
     }
 
     private class NewConversationHandler implements EventHandler<ActionEvent> {
@@ -884,6 +1167,201 @@ public class ChatView {
                 hideSidebar();
             } else if (width >= NARROW_WIDTH && !sidebarVisible) {
                 showSidebar();
+            }
+        }
+    }
+
+    private void exportConversation() {
+        Conversation conversation = current;
+        if (conversation == null) {
+            addToolRow("No conversation to export.");
+            return;
+        }
+        if (rootPane == null || rootPane.getScene() == null) {
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export conversation");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+        File target = chooser.showSaveDialog(rootPane.getScene().getWindow());
+        if (target != null) {
+            background.execute(new ExportTask(conversation.getId(), target.toPath()));
+        }
+    }
+
+    private class PresetSelectionListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            if (updatingPresets || newValue == null) {
+                return;
+            }
+            int index = newValue.intValue();
+            if (index >= 0 && index < presetList.size()) {
+                composer.setText(presetList.get(index).getPrompt());
+                composer.requestFocus();
+            }
+        }
+    }
+
+    private class SavePresetHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String text = composer.getText().trim();
+            if (text.length() == 0) {
+                addToolRow("Type a prompt before saving a preset.");
+                return;
+            }
+            TextInputDialog dialog = new TextInputDialog();
+            dialog.setTitle("Save preset");
+            dialog.setHeaderText("Name this prompt preset");
+            String chosen = dialog.showAndWait().orElse("");
+            String name = chosen.trim();
+            if (name.length() == 0) {
+                return;
+            }
+            PromptPreset preset = new PromptPreset();
+            preset.setName(name);
+            preset.setPrompt(text);
+            background.execute(new SavePresetTask(preset));
+        }
+    }
+
+    private class MessageMenuHandler implements EventHandler<ContextMenuEvent> {
+        private final ContextMenu menu;
+
+        MessageMenuHandler(ContextMenu value) {
+            this.menu = value;
+        }
+
+        public void handle(ContextMenuEvent event) {
+            menu.show((Node) event.getSource(), event.getScreenX(), event.getScreenY());
+        }
+    }
+
+    private class MessageActions extends ContextMenu {
+        MessageActions(String messageText, String previousUserText, boolean assistant) {
+            MenuItem copy = new MenuItem("Copy");
+            copy.setOnAction(new CopyMessageHandler(messageText));
+            this.getItems().add(copy);
+            if (assistant) {
+                MenuItem regenerate = new MenuItem("Regenerate");
+                regenerate.setOnAction(new RegenerateHandler(previousUserText));
+                this.getItems().add(regenerate);
+            }
+            MenuItem pin = new MenuItem("Pin / unpin conversation");
+            pin.setOnAction(new PinHandler());
+            this.getItems().add(pin);
+            MenuItem archive = new MenuItem("Archive conversation");
+            archive.setOnAction(new ArchiveHandler());
+            this.getItems().add(archive);
+            MenuItem export = new MenuItem("Export conversation (JSON)");
+            export.setOnAction(new ExportHandler());
+            this.getItems().add(export);
+        }
+    }
+
+    private class CopyMessageHandler implements EventHandler<ActionEvent> {
+        private final String text;
+
+        CopyMessageHandler(String value) {
+            this.text = value == null ? "" : value;
+        }
+
+        public void handle(ActionEvent event) {
+            ClipboardContent content = new ClipboardContent();
+            content.putString(this.text);
+            Clipboard.getSystemClipboard().setContent(content);
+        }
+    }
+
+    private class RegenerateHandler implements EventHandler<ActionEvent> {
+        private final String previousUserText;
+
+        RegenerateHandler(String value) {
+            this.previousUserText = value == null ? "" : value;
+        }
+
+        public void handle(ActionEvent event) {
+            regenerate(this.previousUserText);
+        }
+    }
+
+    private class PinHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Conversation conversation = current;
+            if (conversation == null) {
+                addToolRow("No conversation to pin.");
+                return;
+            }
+            boolean next = !conversation.isPinned();
+            conversation.setPinned(next);
+            background.execute(new UpdateFlagTask(conversation.getId(), next, true));
+            addToolRow(next ? "Conversation pinned." : "Conversation unpinned.");
+        }
+    }
+
+    private class ArchiveHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Conversation conversation = current;
+            if (conversation == null) {
+                addToolRow("No conversation to archive.");
+                return;
+            }
+            conversation.setArchived(true);
+            background.execute(new UpdateFlagTask(conversation.getId(), true, false));
+            addToolRow("Conversation archived.");
+        }
+    }
+
+    private class ExportHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            exportConversation();
+        }
+    }
+
+    private class UpdateFlagTask implements Runnable {
+        private final UUID conversationId;
+        private final boolean value;
+        private final boolean pinned;
+
+        UpdateFlagTask(UUID idValue, boolean flagValue, boolean isPinned) {
+            this.conversationId = idValue;
+            this.value = flagValue;
+            this.pinned = isPinned;
+        }
+
+        public void run() {
+            try {
+                if (pinned && value) {
+                    flags.pin(conversationId);
+                } else if (pinned) {
+                    flags.unpin(conversationId);
+                } else {
+                    flags.archive(conversationId);
+                }
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not update conversation: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class ExportTask implements Runnable {
+        private final UUID conversationId;
+        private final Path target;
+
+        ExportTask(UUID idValue, Path targetValue) {
+            this.conversationId = idValue;
+            this.target = targetValue;
+        }
+
+        public void run() {
+            try {
+                String json = exporter.export(conversationId);
+                Files.write(target, json.getBytes(StandardCharsets.UTF_8));
+                Platform.runLater(new AddToolEvent("Conversation exported."));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not export conversation: "
+                    + error.getMessage()));
             }
         }
     }

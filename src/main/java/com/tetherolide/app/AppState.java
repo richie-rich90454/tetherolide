@@ -3,6 +3,9 @@ package com.tetherolide.app;
 import com.tetherolide.agent.AgentCoordinator;
 import com.tetherolide.cache.CacheMetrics;
 import com.tetherolide.conversation.ConversationService;
+import com.tetherolide.conversation.advanced.ConversationBrancher;
+import com.tetherolide.conversation.advanced.ConversationExporter;
+import com.tetherolide.conversation.advanced.ConversationFlags;
 import com.tetherolide.diagnostics.Diagnostics;
 import com.tetherolide.domain.Ids;
 import com.tetherolide.harness.HarnessRegistry;
@@ -23,6 +26,7 @@ import com.tetherolide.security.EncryptedCredentialStore;
 import com.tetherolide.storage.AccountRepository;
 import com.tetherolide.storage.AgentRepository;
 import com.tetherolide.storage.AttachmentStore;
+import com.tetherolide.storage.BackupService;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import com.tetherolide.storage.SettingRepository;
@@ -211,6 +215,22 @@ public class AppState {
 
     public TaskExecutor getExecutor() {
         return executor;
+    }
+
+    public ConversationExporter getConversationExporter() {
+        return new ConversationExporter(database);
+    }
+
+    public ConversationBrancher getConversationBrancher() {
+        return new ConversationBrancher(database);
+    }
+
+    public ConversationFlags getConversationFlags() {
+        return new ConversationFlags(database);
+    }
+
+    public BackupService getBackups() {
+        return new BackupService(database);
     }
 
     public CacheMetrics getCacheMetrics() {

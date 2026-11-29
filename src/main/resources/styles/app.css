@@ -567,3 +567,19 @@
 }
 .md-code-lang { -fx-fill: -t-muted; -fx-font-size: 11px; }
 .md-rule { -fx-background-color: -t-border; -fx-pref-height: 1; -fx-max-width: 400; }
+
+.focus-visible {
+    -fx-border-color: -t-accent;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+}
+
+.focus-border {
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+}
+
+.shortcut-row {
+    -fx-alignment: center-left;
+    -fx-padding: 4 0 4 0;
+}
