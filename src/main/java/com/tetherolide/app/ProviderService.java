@@ -5,9 +5,12 @@ import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.provider.InferenceHandle;
+import com.tetherolide.provider.Json;
 import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.provider.ProviderProfiles;
 import com.tetherolide.provider.StreamListener;
+import com.tetherolide.provider.auth.OAuthConfig;
+import com.tetherolide.provider.auth.OAuthSession;
 import com.tetherolide.security.CredentialStore;
 import com.tetherolide.storage.AccountRepository;
 import java.util.ArrayList;
@@ -26,6 +29,8 @@ public class ProviderService {
         new HashMap<String, ProviderDescriptor>();
     private final Map<String, ProviderAdapter> adapters =
         new HashMap<String, ProviderAdapter>();
+    private final Map<String, OAuthSession> oauthSessions =
+        new HashMap<String, OAuthSession>();
     private boolean fallbackEnabled;
     private String lastRoutingNote;
 
@@ -90,10 +95,117 @@ public class ProviderService {
         return account;
     }
 
+    public ProviderAccount addOAuthAccount(String providerId, String name, String endpoint,
+            String authType, OAuthConfig config) throws Exception {
+        if (!"oauth-authorization-code-pkce".equals(authType)
+                && !"device-code".equals(authType)) {
+            throw new java.io.IOException("Unsupported OAuth authentication type");
+        }
+        ProviderDescriptor descriptor = profiles.get(providerId);
+        if (descriptor == null) {
+            descriptor = new ProviderDescriptor();
+            descriptor.setId(providerId);
+            descriptor.setDisplayName(providerId);
+            descriptor.setProtocol("openai-compatible");
+            descriptor.setBuiltIn(false);
+            profiles.put(providerId, descriptor);
+        }
+        ProviderAccount account = new ProviderAccount();
+        account.setProviderId(providerId);
+        account.setDisplayName(name == null || name.length() == 0 ? providerId : name);
+        account.setEndpoint(endpoint == null || endpoint.length() == 0
+            ? descriptor.getBaseUrl() : endpoint);
+        account.setAuthType(authType);
+        String idText = Ids.text(account.getId());
+        String accessRef = "oauth-access-" + idText;
+        String refreshRef = "oauth-refresh-" + idText;
+        account.setCredentialRef(accessRef);
+        // Only the references are persisted; tokens never enter an ordinary record.
+        account.setMetadataJson(oauthMetadata(config, accessRef, refreshRef));
+        OAuthSession session = new OAuthSession(credentials, accessRef, refreshRef);
+        oauthSessions.put(idText, session);
+        accounts.save(account);
+        return account;
+    }
+
+    public OAuthConfig oauthConfig(UUID id) throws Exception {
+        ProviderAccount account = accounts.find(id);
+        if (account == null) {
+            throw new java.io.IOException("Account was not found");
+        }
+        String oauthJson = Json.field(account.getMetadataJson(), "oauth");
+        if (oauthJson.length() == 0) {
+            throw new java.io.IOException("Account has no OAuth configuration");
+        }
+        Map<String, String> fields = Json.object(oauthJson);
+        OAuthConfig config = new OAuthConfig();
+        config.setAuthorizeUrl(fields.get("authorizeUrl"));
+        config.setTokenUrl(fields.get("tokenUrl"));
+        config.setDeviceAuthorizationUrl(fields.get("deviceAuthorizationUrl"));
+        config.setClientId(fields.get("clientId"));
+        config.setRedirectUri(fields.get("redirectUri"));
+        config.setScopes(fields.get("scopes"));
+        config.setUsePkce(Json.bool(fields.get("usePkce")));
+        config.setProtocolName(fields.get("protocolName"));
+        config.setProtocolVersion(fields.get("protocolVersion"));
+        return config;
+    }
+
+    public OAuthSession oauthSession(UUID id) throws Exception {
+        String idText = Ids.text(id);
+        OAuthSession cached = oauthSessions.get(idText);
+        if (cached != null) {
+            return cached;
+        }
+        ProviderAccount account = accounts.find(id);
+        if (account == null) {
+            throw new java.io.IOException("Account was not found");
+        }
+        String accessRef = Json.field(account.getMetadataJson(), "accessRef");
+        String refreshRef = Json.field(account.getMetadataJson(), "refreshRef");
+        if (accessRef.length() == 0) {
+            throw new java.io.IOException("Account has no OAuth credential references");
+        }
+        // Rebuilding from metadata keeps sign-in available after a restart.
+        OAuthSession session = new OAuthSession(credentials, accessRef, refreshRef);
+        oauthSessions.put(idText, session);
+        return session;
+    }
+
+    private String oauthMetadata(OAuthConfig config, String accessRef, String refreshRef) {
+        Map<String, String> fields = new HashMap<String, String>();
+        fields.put("oauth", oauthJson(config));
+        fields.put("accessRef", accessRef);
+        fields.put("refreshRef", refreshRef);
+        return Json.stringify(fields);
+    }
+
+    private String oauthJson(OAuthConfig config) {
+        Map<String, String> fields = new HashMap<String, String>();
+        fields.put("authorizeUrl", config.getAuthorizeUrl());
+        fields.put("tokenUrl", config.getTokenUrl());
+        fields.put("deviceAuthorizationUrl", config.getDeviceAuthorizationUrl());
+        fields.put("clientId", config.getClientId());
+        fields.put("redirectUri", config.getRedirectUri());
+        fields.put("scopes", config.getScopes());
+        fields.put("usePkce", config.isUsePkce() ? "true" : "false");
+        fields.put("protocolName", config.getProtocolName());
+        fields.put("protocolVersion", config.getProtocolVersion());
+        return Json.stringify(fields);
+    }
+
     public void deleteAccount(UUID id) throws Exception {
         ProviderAccount account = accounts.find(id);
         if (account != null && account.getCredentialRef().length() > 0) {
             credentials.delete(account.getCredentialRef());
+        }
+        if (account != null && ("oauth-authorization-code-pkce".equals(account.getAuthType())
+                || "device-code".equals(account.getAuthType()))) {
+            String refreshRef = Json.field(account.getMetadataJson(), "refreshRef");
+            if (refreshRef.length() > 0) {
+                credentials.delete(refreshRef);
+            }
+            oauthSessions.remove(Ids.text(id));
         }
         accounts.delete(id);
     }

@@ -4,6 +4,13 @@ import com.tetherolide.app.AppState;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.ProviderDescriptor;
+import com.tetherolide.provider.auth.AuthorizationCodeFlow;
+import com.tetherolide.provider.auth.DeviceAuthorization;
+import com.tetherolide.provider.auth.DeviceAuthorizationFlow;
+import com.tetherolide.provider.auth.OAuthConfig;
+import com.tetherolide.provider.auth.OAuthSession;
+import com.tetherolide.provider.auth.Pkce;
+import com.tetherolide.provider.auth.TokenResponse;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -18,12 +25,16 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Parent;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -46,9 +57,17 @@ public class ProvidersView {
     private final ObservableList<String> modelNames = FXCollections.observableArrayList();
     private final ListView<String> modelList = new ListView<String>(modelNames);
     private final ComboBox<String> providerBox = new ComboBox<String>();
+    private final ComboBox<String> authTypeBox = new ComboBox<String>();
     private final TextField nameField = new TextField();
     private final TextField endpointField = new TextField();
     private final PasswordField keyField = new PasswordField();
+    private final TextField authorizeUrlField = new TextField();
+    private final TextField tokenUrlField = new TextField();
+    private final TextField clientIdField = new TextField();
+    private final TextField redirectUriField = new TextField();
+    private final TextField scopesField = new TextField();
+    private final TextField deviceUrlField = new TextField();
+    private final VBox formHost = new VBox();
     private final VBox accountContent = new VBox(8);
     private final VBox modelContent = new VBox(8);
     private final EmptyState accountEmpty = new EmptyState("providers", "No accounts yet",
@@ -62,13 +81,32 @@ public class ProvidersView {
     public ProvidersView(AppState stateValue) {
         this.state = stateValue;
         providerBox.getStyleClass().add("combo-box");
+        authTypeBox.getStyleClass().add("combo-box");
         nameField.getStyleClass().add("text-field");
         endpointField.getStyleClass().add("text-field");
         keyField.getStyleClass().add("password-field");
+        authorizeUrlField.getStyleClass().add("text-field");
+        tokenUrlField.getStyleClass().add("text-field");
+        clientIdField.getStyleClass().add("text-field");
+        redirectUriField.getStyleClass().add("text-field");
+        scopesField.getStyleClass().add("text-field");
+        deviceUrlField.getStyleClass().add("text-field");
         providerBox.setPromptText("Choose a provider");
+        authTypeBox.setItems(FXCollections.observableArrayList("api-key",
+            "oauth-authorization-code-pkce", "device-code"));
+        authTypeBox.getSelectionModel().select(0);
+        authTypeBox.getSelectionModel().selectedItemProperty().addListener(
+            new AuthTypeListener());
         nameField.setPromptText("Display name");
         endpointField.setPromptText("Base URL (optional)");
         keyField.setPromptText("API key");
+        authorizeUrlField.setPromptText("Authorization URL from provider documentation");
+        tokenUrlField.setPromptText("Token URL from provider documentation");
+        clientIdField.setPromptText("Client ID");
+        redirectUriField.setPromptText("Redirect URI");
+        scopesField.setPromptText("Scopes, separated by spaces");
+        deviceUrlField.setPromptText("Device authorization URL, if documented");
+        formHost.getChildren().setAll(form());
         status.getStyleClass().add("footer-hint");
         status.setWrapText(true);
         accountList.setPrefHeight(180);
@@ -101,7 +139,7 @@ public class ProvidersView {
             "Accounts, endpoints and dynamically discovered models", null));
         inner.getChildren().add(new SectionCard("Add an account",
             "Credentials are stored encrypted and are never shown again after entry.",
-            form()));
+            formHost));
         inner.getChildren().add(new SectionCard("Configured accounts",
             "Select an account to inspect its discovered models.", accountContent));
         inner.getChildren().add(new SectionCard("Discovered models",
@@ -123,20 +161,59 @@ public class ProvidersView {
         fields.setHgrow(Priority.ALWAYS);
         form.getColumnConstraints().add(labels);
         form.getColumnConstraints().add(fields);
-        form.add(new Label("Provider"), 0, 0);
-        form.add(providerBox, 1, 0);
-        form.add(new Label("Display name"), 0, 1);
-        form.add(nameField, 1, 1);
-        form.add(new Label("Endpoint"), 0, 2);
-        form.add(endpointField, 1, 2);
-        form.add(new Label("API key"), 0, 3);
-        form.add(keyField, 1, 3);
+        int row = 0;
+        form.add(new Label("Provider"), 0, row);
+        form.add(providerBox, 1, row);
+        row++;
+        form.add(new Label("Display name"), 0, row);
+        form.add(nameField, 1, row);
+        row++;
+        form.add(new Label("Endpoint"), 0, row);
+        form.add(endpointField, 1, row);
+        row++;
+        form.add(new Label("Authentication"), 0, row);
+        form.add(authTypeBox, 1, row);
+        row++;
+        if (oauthSelected()) {
+            form.add(new Label("Authorization URL"), 0, row);
+            form.add(authorizeUrlField, 1, row);
+            row++;
+            form.add(new Label("Token URL"), 0, row);
+            form.add(tokenUrlField, 1, row);
+            row++;
+            form.add(new Label("Client ID"), 0, row);
+            form.add(clientIdField, 1, row);
+            row++;
+            form.add(new Label("Redirect URI"), 0, row);
+            form.add(redirectUriField, 1, row);
+            row++;
+            form.add(new Label("Scopes"), 0, row);
+            form.add(scopesField, 1, row);
+            row++;
+            form.add(new Label("Device URL (optional)"), 0, row);
+            form.add(deviceUrlField, 1, row);
+            row++;
+        } else {
+            form.add(new Label("API key"), 0, row);
+            form.add(keyField, 1, row);
+            row++;
+        }
         HBox actions = new HBox(8,
             Ui.button("Add account", "primary-button", new AddHandler()),
+            Ui.button("Start sign-in", "ghost-button", new SignInHandler()),
             Ui.button("Discover models", "ghost-button", new DiscoverHandler()),
             Ui.button("Delete account", "danger-button", new DeleteHandler()));
-        form.add(actions, 1, 4);
+        form.add(actions, 1, row);
         return form;
+    }
+
+    private boolean oauthSelected() {
+        String mode = authTypeBox.getSelectionModel().getSelectedItem();
+        return mode != null && !"api-key".equals(mode);
+    }
+
+    private void updateForm() {
+        formHost.getChildren().setAll(form());
     }
 
     private void refresh() {
@@ -195,9 +272,30 @@ public class ProvidersView {
                 return;
             }
             try {
-                ProviderAccount account = state.getProviders().addAccount(provider,
-                    nameField.getText(), endpointField.getText(), keyField.getText());
-                keyField.clear();
+                ProviderAccount account;
+                if (oauthSelected()) {
+                    String mode = authTypeBox.getSelectionModel().getSelectedItem();
+                    OAuthConfig config = new OAuthConfig();
+                    config.setAuthorizeUrl(authorizeUrlField.getText());
+                    config.setTokenUrl(tokenUrlField.getText());
+                    config.setClientId(clientIdField.getText());
+                    config.setRedirectUri(redirectUriField.getText());
+                    config.setScopes(scopesField.getText());
+                    config.setDeviceAuthorizationUrl(deviceUrlField.getText());
+                    config.setUsePkce("oauth-authorization-code-pkce".equals(mode));
+                    account = state.getProviders().addOAuthAccount(provider,
+                        nameField.getText(), endpointField.getText(), mode, config);
+                    authorizeUrlField.clear();
+                    tokenUrlField.clear();
+                    clientIdField.clear();
+                    redirectUriField.clear();
+                    scopesField.clear();
+                    deviceUrlField.clear();
+                } else {
+                    account = state.getProviders().addAccount(provider,
+                        nameField.getText(), endpointField.getText(), keyField.getText());
+                    keyField.clear();
+                }
                 refresh();
                 selectAccount(account.getId());
                 status.setText("Added " + account.getDisplayName() + ".");
@@ -205,6 +303,76 @@ public class ProvidersView {
                 status.setText("Could not add the account: " + error.getMessage());
             }
         }
+    }
+
+    private class AuthTypeListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source, String oldValue,
+                            String newValue) {
+            updateForm();
+        }
+    }
+
+    private class SignInHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            int index = accountList.getSelectionModel().getSelectedIndex();
+            if (index < 0 || index >= accounts.size()) {
+                status.setText("Select an account first.");
+                return;
+            }
+            ProviderAccount account = accounts.get(index);
+            String mode = account.getAuthType();
+            if ("api-key".equals(mode) || "none".equals(mode)) {
+                status.setText("This account does not use an OAuth sign-in flow.");
+                return;
+            }
+            try {
+                UUID id = account.getId();
+                OAuthConfig config = state.getProviders().oauthConfig(id);
+                OAuthSession session = state.getProviders().oauthSession(id);
+                if ("device-code".equals(mode)) {
+                    status.setText("Starting device sign-in...");
+                    background.execute(new DeviceFlowTask(config, session));
+                } else {
+                    startCodeSignIn(config, session);
+                }
+            } catch (Exception error) {
+                status.setText("Could not start sign-in: " + error.getMessage());
+            }
+        }
+    }
+
+    private void startCodeSignIn(OAuthConfig config, OAuthSession session) {
+        try {
+            String verifier = Pkce.createVerifier();
+            String stateValue = UUID.randomUUID().toString();
+            String url = new AuthorizationCodeFlow(config).authorizationUrl(stateValue, verifier);
+            showReadOnly("Authorize in your browser", "Open this URL, sign in, then paste the "
+                + "code from your redirect URL.\n\n" + url);
+            TextInputDialog input = new TextInputDialog();
+            input.setTitle("Authorization code");
+            input.setHeaderText("Paste the authorization code from the redirect URL");
+            String code = input.showAndWait().orElse("");
+            if (code.trim().length() == 0) {
+                status.setText("Sign-in canceled; no authorization code was entered.");
+                return;
+            }
+            status.setText("Exchanging the authorization code in the background...");
+            background.execute(new ExchangeTask(config, session, code.trim(), verifier));
+        } catch (Exception error) {
+            status.setText("Could not start sign-in: " + error.getMessage());
+        }
+    }
+
+    private void showReadOnly(String title, String message) {
+        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.setTitle(title);
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.OK);
+        TextArea text = new TextArea(message);
+        text.setEditable(false);
+        text.setWrapText(true);
+        text.setPrefRowCount(6);
+        dialog.getDialogPane().setContent(text);
+        dialog.showAndWait();
     }
 
     private class DiscoverHandler implements EventHandler<ActionEvent> {
@@ -237,7 +405,7 @@ public class ProvidersView {
         }
     }
 
-    // Discovery is the only network operation here, so it stays off the JavaFX thread.
+    // Discovery stays off the JavaFX thread.
     private class DiscoverTask implements Runnable {
         private final UUID id;
 
@@ -265,6 +433,87 @@ public class ProvidersView {
                 status.setText("Discovered " + count + " model(s).");
             } else {
                 status.setText("Discovery failed: " + error);
+            }
+        }
+    }
+
+    // Token network calls and credential writes stay off the JavaFX thread.
+    private class ExchangeTask implements Runnable {
+        private final OAuthConfig config;
+        private final OAuthSession session;
+        private final String code;
+        private final String verifier;
+
+        ExchangeTask(OAuthConfig configValue, OAuthSession sessionValue,
+                     String codeValue, String verifierValue) {
+            this.config = configValue;
+            this.session = sessionValue;
+            this.code = codeValue;
+            this.verifier = verifierValue;
+        }
+
+        public void run() {
+            try {
+                // The verifier must match the one sent in the authorization request.
+                TokenResponse response = new AuthorizationCodeFlow(config).exchange(code, verifier);
+                session.save(response);
+                Platform.runLater(new SignInPosted(null));
+            } catch (Exception error) {
+                Platform.runLater(new SignInPosted(error.getMessage()));
+            }
+        }
+    }
+
+    private class DeviceFlowTask implements Runnable {
+        private final OAuthConfig config;
+        private final OAuthSession session;
+
+        DeviceFlowTask(OAuthConfig configValue, OAuthSession sessionValue) {
+            this.config = configValue;
+            this.session = sessionValue;
+        }
+
+        public void run() {
+            try {
+                DeviceAuthorizationFlow flow = new DeviceAuthorizationFlow(config);
+                DeviceAuthorization authorization = flow.request();
+                Platform.runLater(new DeviceCodePosted(authorization.getVerificationUri(),
+                    authorization.getUserCode()));
+                TokenResponse response = flow.poll(authorization);
+                session.save(response);
+                Platform.runLater(new SignInPosted(null));
+            } catch (Exception error) {
+                Platform.runLater(new SignInPosted(error.getMessage()));
+            }
+        }
+    }
+
+    private class DeviceCodePosted implements Runnable {
+        private final String uri;
+        private final String userCode;
+
+        DeviceCodePosted(String uriValue, String codeValue) {
+            this.uri = uriValue;
+            this.userCode = codeValue;
+        }
+
+        public void run() {
+            showReadOnly("Device sign-in", "Visit " + uri + "\nand enter code " + userCode);
+        }
+    }
+
+    private class SignInPosted implements Runnable {
+        private final String error;
+
+        SignInPosted(String errorValue) {
+            this.error = errorValue;
+        }
+
+        public void run() {
+            if (error == null) {
+                status.setText("Sign-in complete. Tokens are stored by reference.");
+            } else {
+                status.setText("Sign-in failed: " + error);
             }
         }
     }
