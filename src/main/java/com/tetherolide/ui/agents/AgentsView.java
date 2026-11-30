@@ -31,6 +31,7 @@ public class AgentsView {
     private final ObservableList<AgentRun> runs = FXCollections.observableArrayList();
     private final ListView<AgentRun> list = new ListView<AgentRun>(runs);
     private final VBox listArea = new VBox(8);
+    private final VBox recoveryArea = new VBox(6);
     private final Label activeChip = Ui.chip("Active runs: 0");
     private final Label persistedChip = Ui.chip("Persisted runs: 0");
 
@@ -47,6 +48,9 @@ public class AgentsView {
             Ui.row(8, activeChip, persistedChip));
         SectionCard runCard = new SectionCard("Agent runs",
             "Recent runs with their current execution state", listArea);
+        SectionCard recoveryCard = new SectionCard("Startup recovery",
+            "Interrupted runs are paused or cancelled; nothing is replayed automatically.",
+            recoveryArea);
 
         VBox page = new VBox(18);
         page.getStyleClass().addAll("page", "page-inner");
@@ -56,6 +60,7 @@ public class AgentsView {
             "Monitor agent execution and resume persisted work.", refreshButton));
         page.getChildren().add(overview);
         page.getChildren().add(runCard);
+        page.getChildren().add(recoveryCard);
 
         ScrollPane scroll = new ScrollPane();
         scroll.getStyleClass().add("page-scroll");
@@ -77,6 +82,15 @@ public class AgentsView {
                 + "appear here."));
         } else {
             listArea.getChildren().add(list);
+        }
+        recoveryArea.getChildren().clear();
+        List<String> notices = state.getRecoveryNotices();
+        if (notices.size() == 0) {
+            recoveryArea.getChildren().add(Ui.muted("No interrupted runs were found at startup."));
+        } else {
+            for (int index = 0; index < notices.size(); index++) {
+                recoveryArea.getChildren().add(Ui.muted(notices.get(index)));
+            }
         }
     }
 
