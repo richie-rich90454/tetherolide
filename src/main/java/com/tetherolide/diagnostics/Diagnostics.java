@@ -32,6 +32,7 @@ public class Diagnostics {
     private final long startedAt;
     private final Object errorLock = new Object();
     private final ArrayDeque<String> recent = new ArrayDeque<String>();
+    private final CachedRssProbe rssProbe = new CachedRssProbe(new PlatformRssSource());
     private volatile DiagnosticsSources sources;
     private int errorCount;
     private String lastError = "";
@@ -66,7 +67,7 @@ public class Diagnostics {
         snapshot.setCacheHitRate(cacheMetrics == null ? 0.0 : cacheMetrics.hitRate());
         snapshot.setUptimeMillis(System.currentTimeMillis() - startedAt);
         snapshot.setDatabaseHealthy(databaseHealthy());
-        snapshot.setProcessRssEstimateBytes(estimateRss());
+        fillRss(snapshot);
         fillSourceValues(snapshot);
         fillErrorValues(snapshot);
         return snapshot;
@@ -143,20 +144,15 @@ public class Diagnostics {
         }
     }
 
-    private long estimateRss() {
-        java.nio.file.Path status = java.nio.file.Paths.get("/proc/self/statm");
-        if (java.nio.file.Files.isReadable(status)) {
-            try {
-                String line = new String(java.nio.file.Files.readAllBytes(status),
-                    java.nio.charset.StandardCharsets.UTF_8).trim();
-                String[] parts = line.split(" ");
-                if (parts.length > 1) {
-                    return Long.parseLong(parts[1]) * 4096L;
-                }
-            } catch (Exception error) {
-                return 0L;
-            }
+    private void fillRss(DiagnosticsSnapshot snapshot) {
+        long bytes = rssProbe.readBytes(System.currentTimeMillis());
+        if (bytes > 0L) {
+            snapshot.setProcessRssEstimateBytes(bytes);
+            snapshot.setProcessRssStatus("");
+        } else {
+            snapshot.setProcessRssEstimateBytes(0L);
+            snapshot.setProcessRssStatus(PlatformRssSource.isWindows()
+                ? "Windows probe failed" : "no supported source");
         }
-        return 0L;
     }
 }

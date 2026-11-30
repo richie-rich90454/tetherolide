@@ -6,6 +6,7 @@ public class DiagnosticsSnapshot {
     private long heapUsedBytes;
     private long heapMaxBytes;
     private long processRssEstimateBytes;
+    private String processRssStatus = "";
     private int threadCount;
     private int activeAgents;
     private long cachedTokens;
@@ -44,6 +45,14 @@ public class DiagnosticsSnapshot {
 
     public void setProcessRssEstimateBytes(long value) {
         this.processRssEstimateBytes = value;
+    }
+
+    public String getProcessRssStatus() {
+        return processRssStatus;
+    }
+
+    public void setProcessRssStatus(String value) {
+        this.processRssStatus = value == null ? "" : value;
     }
 
     public int getThreadCount() {
