@@ -2,39 +2,63 @@
 
 ## Current state
 
-Last full-suite run: 2026-11-30, Windows 11 (10.0.26200), Oracle JDK 25.0.1, Maven 3.9.14, JavaFX classifier `win`. The principal's `mvn test` returned **333 tests, 0 failures, 0 errors, 6 skips, BUILD SUCCESS**. No Maven run was performed while writing this update. The six skips are four environment-gated live-provider tests (`LiveModelDiscoveryTest` 1, `LiveProviderSmokeTest` 3), one Windows read-only-directory assumption (`DiskFailureTest`), and one gated budget probe (`BudgetProbeTest`, `-Dtetherolide.budget.enabled=true`); details and the `MemoryBudgetProbe` discovery caveat are in `TEST_RESULTS.md`. The 333 includes every ordinary deterministic test — none failed or errored. JDK 25 and JRE 17 classpath launches were previously observed healthy for 10 seconds; the UI was visually checked at 640, 900, 1280 and 1440 pixels. A Windows jlink runtime and jpackage app-image were rebuilt from the current tree under `target/dist/Tetherolide`, with notices staged and the local parity script passing (`docs/DISTRIBUTION.md`).
+Last full-suite run: 2026-11-30, Windows 11 (10.0.26200), Oracle JDK 25.0.1, Maven 3.9.14, JavaFX 21.0.13.1, classifier `win`. The principal's `mvn test` returned **339 tests, 0 failures, 0 errors, 6 skips, BUILD SUCCESS**. No Maven run was performed while writing this update. The six skips are four environment-gated live-provider tests (`LiveModelDiscoveryTest` 1, `LiveProviderSmokeTest` 3), one Windows read-only-directory assumption (`DiskFailureTest`), and one gated budget probe (`BudgetProbeTest`, `-Dtetherolide.budget.enabled=true`); details and the `MemoryBudgetProbe` discovery caveat are in `TEST_RESULTS.md`. The 339 includes every ordinary deterministic test — none failed or errored. Relative to the previous 333-test record, the six added tests are five `RssProbeTest` cases and one `ProviderCompatibilityMatrixTest` case.
+
+JavaFX is pinned to the latest stable 21.x (21.0.13.1): both the default and `javafx25` profiles compile, and JDK 25.0.1 and Temurin JRE 17.0.21.1 classpath launches of the default profile stayed alive 10 seconds with no exceptions (`RUNTIME_COMPATIBILITY.md`). The UI was visually checked at 640, 900, 1280 and 1440 pixels. A Windows jlink runtime and jpackage app-image were rebuilt under `target/dist/Tetherolide` with notices staged and the parity script passing (`docs/DISTRIBUTION.md`).
 
 ## Verified since the previous audit
 
-Chat prompt persistence and regeneration through real branches; persisted projects with Edit workspace selection and V3 migration; bounded native planning with resume; bounded Git conflict analysis; provider routing policy tests; OpenCode HTTP and Claude Code CLI adapter tests; JavaFX-thread I/O offloading with bounded stream buffers and queues. Now also verified in the 333-test run: HTTP MCP and stdio (16 tests), plugins with tools and stdio/HTTP/WebSocket transports (40 tests), diagnostics sources and credential-safe bounded error history (4 tests, sampling moved off the FX thread), startup recovery notices in state and `AgentsView` (5 tests), and context summarization/retrieval wired into `ContextBuilder`, `ChatView` and `AgentExecutionTask` (9 tests). Also verified since the last pass: UI accessibility helpers wired into the `MainShell` rail and theme controls with helper tests; plugin `tokenReference` values resolved through `AppState`'s `CredentialTokenSource` into remote transports; unreferenced-attachment cleanup wired into `DataView` and run off-thread; and the live `ConversationRepository` indexer folding accents/case with NFKD and storing token positions, so `SearchServiceTest` (9 tests) covers phrase adjacency, TF-IDF ranking and diacritics without the deleted `IndexUpdater`. The SVG catalog now covers all 12 FULL_PLAN §18.1 categories (119 files), and distribution notices plus the parity script are recorded as verified by the distribution agent. Statuses are in `IMPLEMENTATION_STATUS.md`.
+Chat prompt persistence and regeneration through real branches; persisted projects with Edit workspace selection and V3 migration; bounded native planning with resume; bounded Git conflict analysis; provider routing policy tests; OpenCode HTTP and Claude Code CLI adapter tests; JavaFX-thread I/O offloading with bounded stream buffers and queues. Verified in the 339-test run: HTTP MCP and stdio (16 tests), plugins with tools and stdio/HTTP/WebSocket transports (40 tests), diagnostics sources and credential-safe bounded error history (4 tests, sampling moved off the FX thread), startup recovery notices in state and `AgentsView` (5 tests), context summarization/retrieval wired into `ContextBuilder`, `ChatView` and `AgentExecutionTask` (9 tests), UI accessibility helpers wired into `MainShell`, plugin `tokenReference` resolution into remote transports, off-thread unreferenced-attachment cleanup, and the live `ConversationRepository` indexer with NFKD folding and token positions (`SearchServiceTest`, 9 tests). The SVG catalog covers all 12 FULL_PLAN §18.1 categories (119 files), and distribution notices plus the parity script are recorded as verified.
+
+Newly verified since the last docs pass:
+
+- Per-profile compatibility matrix — `ProviderCompatibilityMatrixTest` runs for every profile in `profiles.json` against a local fixture (discovery, streaming completion, error path); results in `PROVIDER_COMPATIBILITY.md`. Adapter-family fixture PASS only, not live-provider verification.
+- Cached process RSS — `CachedRssProbe` and `PlatformRssSource` report process RSS on Windows via a bounded cached PowerShell probe and on Linux via `/proc`, with `RssProbeTest` (5 tests) covering cache reuse, 10-second expiry, invalid-reading rejection/retry and `WorkingSet64` parsing.
+- JFR and heap measurements — executed and recorded in `PERFORMANCE_RESULTS.md` (20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed, packaged `-Xmx96m` run). A revised 384 MiB RSS target is proposed in `DECISIONS.md`; FULL_PLAN is unchanged.
+- Distribution — portable bundles for `linux-x64`, `linux-aarch64`, `mac-x64` and `mac-aarch64`, a genuine Temurin JDK 17 jlink image, and a scripted Windows installer whose install/uninstall and `-VerifyOnly` paths were checked (`docs/DISTRIBUTION.md`). `linux-x64` was launched under WSL2 with 15-second liveness and database creation as evidence.
+- JDK vendor — Temurin selected and the bundled runtime audited in `licenses/third-party/BUNDLED_JDK.md` (selection and audit only, not legal approval).
+
+Statuses are in `IMPLEMENTATION_STATUS.md`.
 
 ## In progress / not yet verified
 
-1. Memory budget thresholds and JFR profiles — the opt-in `BudgetProbeTest` is skipped in the ordinary run, and neither it nor `MemoryBudgetProbe` has produced a recorded threshold result. Verify by: `scripts/development/check-budget.ps1` on a controlled machine and JFR capture, recorded in `PERFORMANCE_RESULTS.md`. RSS on Windows remains unmeasured.
+1. FULL_PLAN 16.6 memory targets — JFR and the gated budget probe are recorded, but warm idle heap at or below 96 MiB, warm idle RSS at or below 180 MiB and at most 20 MiB extra for 100,000 messages are not verified under controlled warm steady-state conditions. The proposed 384 MiB RSS revision in `DECISIONS.md` awaits release review. Verify by: controlled warm-idle measurement plus `scripts/development/check-budget.ps1`, recorded in `PERFORMANCE_RESULTS.md`.
 2. Sticky-session support for HTTP MCP (`Mcp-Session-Id`) — not implemented. Verify by: a fixture that returns a session id and requires it on follow-up requests.
-3. Plugin gaps — runtime `tools/list`, visible notices for failed starts and re-registration after startup. (Token references for remote endpoints are now closed: `AppState` injects a `CredentialTokenSource` and the HTTP/WebSocket transports apply manifest `tokenReference` values.) Verify by: integration tests against a fixture plugin that exercises each remaining case.
-4. Installers and signing — blocked on legal sign-off and JDK vendor selection. Verify by: signed installer build and installed-vs-portable parity check.
+3. Plugin gaps — runtime `tools/list`, visible notices for failed starts and re-registration after startup. (Token references for remote endpoints are closed.) Verify by: integration tests against a fixture plugin exercising each remaining case.
+4. macOS and Linux GUI execution — portable bundles exist and `linux-x64` had a liveness run under WSL2, but no GUI rendering, visual check or user interaction was performed on any non-Windows host, and the three other targets were not executed. Verify by: native target-host launches and a visual check.
+5. Signing and notarization, and installer types beyond the scripted Windows installer — no signed installer, MSI/EXE, DMG/PKG, DEB or RPM, and installer-versus-portable parity unverified. Blocked on legal sign-off; see `docs/DISTRIBUTION.md`.
 
 ## Blocked or not started
 
 1. Live provider compatibility — no credentials. Verify by: a credentialed run setting `TETHEROLIDE_LIVE_BASE_URL`, `TETHEROLIDE_LIVE_MODEL_ID`, `TETHEROLIDE_LIVE_CREDENTIAL_REF` and `TETHEROLIDE_LIVE_API_KEY`.
-2. macOS and Linux distributions and runtime checks — Windows environment only. Verify by: packaging and launch on macOS/Linux runners.
-3. Legal sign-off for the bundled JDK, H2, OpenJFX, fonts, assets and trademarks; bundled JDK vendor/build not selected. Verify by: recorded legal review; required before release.
-4. JavaFX 25 runtime profile — compile-only here. Verify by: runtime smoke check and benchmark on that profile.
+2. Temurin rebuild and re-audit — the vendor is selected, but the exact build/hash is not pinned and the images currently under `target/dist` are Oracle JDK 25.0.1 under NFTC, not Temurin. Verify by: rebuilding from an official Temurin artifact and repeating the audit in `licenses/third-party/BUNDLED_JDK.md`.
+3. Professional legal review (Temurin GPLv2+CE with the GPL-3.0-only application, H2 MPL-2.0 election, OpenJFX terms, fonts and assets) and trademark clearance for Tetherolide branding and any Temurin/Adoptium/Java/OpenJDK reference. Verify by: recorded legal review; required before release.
+4. `javafx25` runtime profile — compile-only here. Verify by: a runtime smoke check and benchmark on that profile (JDK 23+ required).
 5. Live Codex App Server compatibility — experimental, version-pinned interface; fixture verification only.
+
+## Human-only gates
+
+These cannot be closed in this environment and require people or external systems:
+
+- Professional legal review of JDK, H2, OpenJFX, fonts and assets redistribution terms (`licenses/third-party/BUNDLED_JDK.md`, `docs/LICENSING.md`).
+- Trademark clearance for Tetherolide branding and for Temurin/Adoptium/Java/OpenJDK mark references.
+- Code signing and macOS notarization with keys held outside this repository.
+- Credentialed live-provider runs, including OAuth flows, with real accounts.
+- Native macOS and Linux ARM64 execution plus GUI visual inspection on target hosts.
+- Release review of the proposed RSS target change in `DECISIONS.md`; FULL_PLAN.md is not to be weakened or edited as part of that decision.
 
 ## Exact next actions
 
-1. Obtain and record legal sign-off and select the bundled JDK vendor; only then produce signed installers and run portable/installed parity checks.
-2. Set up macOS/Linux runners for packaging and runtime smoke checks; no cross-platform claim until they pass.
-3. Run the opt-in budget probe and JFR profiling on a controlled machine; record measured results in `PERFORMANCE_RESULTS.md`, leaving provisional targets unchanged until evidence supports a change.
-4. Run the four live-provider tests with real credentials and record provider-specific results in `PROVIDER_COMPATIBILITY.md`.
-5. Refresh `KNOWN_LIMITATIONS.md` item 11, which still claims remote plugin endpoints have no token reference, then close the remaining plugin and HTTP MCP gaps there only if they are implemented; otherwise keep them disclosed.
+1. Obtain and record legal sign-off, complete trademark clearance, pin the exact Temurin build/hash, then rebuild the bundled runtime from Temurin and re-audit it. Only then produce signed installers and run portable/installed parity checks.
+2. Run the credentialed live-provider tests and record provider-specific results in `PROVIDER_COMPATIBILITY.md`.
+3. Set up native macOS/Linux (including ARM64) hosts for GUI launch and visual checks; no cross-platform GUI claim until they pass.
+4. Confirm FULL_PLAN 16.6 targets under controlled warm steady-state conditions, or accept the `DECISIONS.md` proposal through release review without changing FULL_PLAN.md.
+5. Close the HTTP MCP sticky-session and remaining plugin gaps only if they are implemented; otherwise keep them disclosed in `KNOWN_LIMITATIONS.md`.
 
 ## Active branches
 
-All work is on the default branch; no unmerged branches. The diagnostics-view and distribution-record changes from parallel agents were committed while this update was being written (`perf(ui): sample diagnostics off the JavaFX thread...`, `docs(release): record final Windows package hashes...`). This documentation agent did not commit or modify code.
+All work is on the default branch; no unmerged branches. Earlier parallel-agent commits covered diagnostics, distribution, JavaFX pinning, performance measurement, compatibility, legal audit and RSS reporting. This documentation pass did not commit or modify code, `pom.xml`, scripts or licenses; `docs/DISTRIBUTION.md` was left untouched as instructed.
 
 ## Last successful build
 
-`mvn test` on JDK 25.0.1, Windows, 2026-11-30 — 333 tests, 0 failures, 0 errors, 6 skips, BUILD SUCCESS (principal's run; no duration recorded). Separately, the Windows app-image and notice staging were rebuilt and verified on 2026-11-30 as recorded in `docs/DISTRIBUTION.md`.
+`mvn test` on JDK 25.0.1, Windows, 2026-11-30 — 339 tests, 0 failures, 0 errors, 6 skips, BUILD SUCCESS (principal's run; no duration recorded). Separately, the Windows app-image and notice staging, the four portable bundles, the Temurin JDK 17 image and the scripted installer were verified on 2026-11-30 as recorded in `docs/DISTRIBUTION.md`.

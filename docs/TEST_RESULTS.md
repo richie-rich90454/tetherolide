@@ -1,14 +1,14 @@
 # Test Results
 
-Last recorded full-suite run: 2026-11-30, Windows 11 (build 10.0.26200), Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX classifier `win`. Measured by the principal with the command below; this documentation update did not re-run Maven.
+Last recorded full-suite run: 2026-11-30, Windows 11 (build 10.0.26200), Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. Measured by the principal with the command below; this documentation update did not re-run Maven.
 
 ```text
 mvn test
-Tests run: 333, Failures: 0, Errors: 0, Skipped: 6
+Tests run: 339, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-No total-time figure was recorded for this run. Surefire counts skipped tests in `Tests run`: **333 is the full ordinary-suite count and includes every ordinary deterministic test**, with zero failures and zero errors. Summarization/retrieval, diagnostics, recovery notices, plugins, HTTP MCP and the expanded SVG catalog are present in this tree and are covered wherever a JUnit test exists; SVG provenance and distribution notices are checked structurally, not by JUnit assertions.
+No total-time figure was recorded for this run. Surefire counts skipped tests in `Tests run`: **339 is the full ordinary-suite count and includes every ordinary deterministic test**, with zero failures and zero errors. The increase from 333 to 339 is six new deterministic tests: five `RssProbeTest` cases and one `ProviderCompatibilityMatrixTest` case. Summarization/retrieval, diagnostics, recovery notices, plugins, HTTP MCP and the expanded SVG catalog are present in this tree and are covered wherever a JUnit test exists; SVG provenance and distribution notices are checked structurally, not by JUnit assertions.
 
 ## The six skips
 
@@ -21,16 +21,16 @@ All six are JUnit assumption skips, not disabled tests and not failures.
 | `com.tetherolide.failure.DiskFailureTest` | 1 | Requires a directory the process cannot write to. POSIX read-only permissions are unavailable on Windows (ACLs still permit writes), so the test aborts on an explicit assumption. Needs a POSIX host/user to execute. |
 | `com.tetherolide.performance.BudgetProbeTest` | 1 | Gated by `-Dtetherolide.budget.enabled=true`; the 2,000-row / 64 MiB retained-heap probe is not measured in the ordinary run. |
 
-No credential value is printed or written to reports by the live-provider gate.
+No credential value is printed or written to reports by the live-provider gate. The skip categories are unchanged from the 333-test run.
 
 ### Which budget probe is actually in the run
 
 Two gated probes exist, but only one belongs to `mvn test`:
 
-- `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does.
-- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 333 nor in the six skips.
+- `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It was run separately with that flag and passed; see `PERFORMANCE_RESULTS.md`.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 339 nor in the six skips.
 
-Neither probe's heap threshold was measured in this run.
+Neither probe's heap threshold was measured in this run; the separate gated run is recorded in `PERFORMANCE_RESULTS.md`.
 
 ## Coverage by area
 
@@ -39,6 +39,8 @@ Neither probe's heap threshold was measured in this run.
 | H2 migrations V1–V3, repositories (including projects), attachments, backup/restore manifest | pass — 19 tests |
 | Provider protocols (OpenAI, Anthropic, Ollama), SSE/NDJSON, cancellation, credentials, profiles | pass — 18 fixture-based tests |
 | Provider routing policy (`ProviderRoutingTest`) | pass — 5 tests |
+| Provider compatibility matrix (`ProviderCompatibilityMatrixTest`) | pass — 1 test; discovery, one streaming completion and the error path recorded for every profile in `profiles.json` against a local fixture; results in `PROVIDER_COMPATIBILITY.md`. Adapter-family fixture PASS only, not live-provider verification. |
+| Compatibility and profile support tests (`ProviderProfilesTest`, `RuntimeProfileTest`) | pass — profile loading/lookup (2 tests) and runtime-profile/bounded-executor selection (5 tests); their counts are already included in the provider-protocol (18) and platform-profile (11) rows below |
 | OAuth2 PKCE, device authorization, refresh, token reference storage, OAuth UI | pass — 22 tests |
 | Permission engine, audit hash chain, filesystem/terminal/Git tools, Git conflict analysis | pass — 19 tests |
 | Native agent loop, checkpoints, native subagent delegation, failure propagation | pass |
@@ -52,6 +54,7 @@ Neither probe's heap threshold was measured in this run.
 | OpenCode HTTP and Claude Code CLI adapters against local fixtures | pass — 9 tests |
 | Plugin manifests, integrity, tools and stdio/HTTP/WebSocket transports, trust enforcement | pass — 40 tests |
 | Diagnostics sources, credential-safe bounded error history | pass — `DiagnosticsTest` (4 tests) |
+| Cached process RSS probe (`RssProbeTest`) | pass — 5 tests: fresh-reading cache reuse, 10-second expiry, invalid-reading rejection and retry, and `WorkingSet64` text parsing |
 | Recovery notices on startup and interruption (`AppStateRecoveryTest`, `AgentCoordinatorRecoveryTest`) | pass — 5 tests; `AgentsView` renders the notices |
 | Conversation export/import, branching, flags, Markdown rendering | pass |
 | Platform runtime profiles and bounded executors | pass — 11 tests |
@@ -70,10 +73,12 @@ The live `ConversationRepository` indexer, not a deleted `IndexUpdater`, now bac
 
 | Check | Result |
 |---|---|
-| JDK 25.0.1, classpath Launcher | healthy for 10 s, no exceptions (recorded earlier, not re-run in this session) |
-| Temurin JRE 17.0.21.1, classpath Launcher | healthy for 10 s, no exceptions (recorded earlier, not re-run in this session) |
+| JDK 25.0.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
+| Temurin JRE 17.0.21.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
 | jlink runtime and jpackage app-image under `target/dist/Tetherolide` | rebuilt from the current source tree on Windows 2026-11-30; notices staged and `verify-parity.ps1` exited 0 (see `docs/DISTRIBUTION.md`) |
+| JFR, heap and budget probes | executed and recorded in `PERFORMANCE_RESULTS.md`: 20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed (delta 0.0407 MiB against 64 MiB), packaged `-Xmx96m` run. FULL_PLAN targets remain unclaimed; proposed RSS revision in `DECISIONS.md`. |
+| Cross-target bundles, Temurin JDK 17 image, scripted Windows installer | four portable bundles (linux-x64, linux-aarch64, mac-x64, mac-aarch64), a genuine Temurin JDK 17 jlink image and a scripted install/uninstall were produced and checked 2026-11-30; see `docs/DISTRIBUTION.md`. Not JUnit assertions. |
 
 ## Outstanding verification
 
-No live provider call is made in the ordinary suite, and no signed installer is produced. macOS and Linux runtimes are unverified; portable/installed parity cannot be checked until an installer exists. JFR profiles and memory-budget thresholds (including RSS on Windows) are unmeasured. Bundled JDK vendor selection, OpenJFX security version and legal sign-off remain open release gates.
+No live provider call is made in the ordinary suite, and no signed installer is produced. macOS GUI execution is unverified; Linux verification is limited to one `linux-x64` liveness run under WSL2, with no other target executed and no GUI inspection. JFR profiling is executed and recorded in `PERFORMANCE_RESULTS.md`; process RSS is now reported on Windows through a bounded cached PowerShell probe and on Linux through `/proc`, with `RssProbeTest` covering cache and parsing behavior. The FULL_PLAN warm-idle heap/RSS targets are still not verified under controlled warm steady-state conditions, and a revised RSS target is proposed in `DECISIONS.md` for release review. Temurin is selected as the JDK vendor and the bundled runtime has been audited (`licenses/third-party/BUNDLED_JDK.md`), but the exact Temurin build is not pinned and professional legal review and trademark clearance remain release gates.
