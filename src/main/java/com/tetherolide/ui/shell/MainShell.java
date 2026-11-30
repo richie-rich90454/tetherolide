@@ -125,6 +125,11 @@ public class MainShell {
 
         Label local = Ui.chip("Local-first");
         local.getStyleClass().add("status-chip");
+        com.tetherolide.platform.RuntimeInfo runtime =
+            com.tetherolide.platform.RuntimeInfo.capture();
+        local.setTooltip(new Tooltip("Runtime " + runtime.getJvmVersion() + " ("
+            + runtime.getJvmVendor() + "), " + runtime.getProcessorCount()
+            + " processors, JavaFX " + runtime.getJavafxPlatform()));
         javafx.scene.control.Button theme = Ui.iconButton("theme", "Toggle light and dark theme",
             "ghost-button", new ThemeHandler());
         HBox header = new HBox(16, brand, titles, Ui.spacer(), local, theme);
