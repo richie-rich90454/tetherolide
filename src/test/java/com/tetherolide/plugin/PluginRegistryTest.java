@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /** Trust gating, integrity rejection, handshake, registration and lifecycle. */
@@ -103,6 +104,36 @@ public class PluginRegistryTest {
                 registry.getDescriptor("escape").getReason());
         } finally {
             PluginTestSupport.deleteTree(directory);
+        }
+    }
+
+    @Test
+    public void entrypointSymlinkEscapingPluginDirectoryIsRejected() throws Exception {
+        Path directory = Files.createTempDirectory("tetherolide-registry-symlink-");
+        Path outside = Files.createTempDirectory("tetherolide-outside-");
+        try {
+            Path outsideFile = PluginTestSupport.write(outside, "outside.bin", "outside payload");
+            Path link = directory.resolve("escape.bin");
+            try {
+                Files.createSymbolicLink(link, outsideFile.toAbsolutePath());
+            } catch (IOException error) {
+                Assumptions.assumeTrue(false, "symlinks are unavailable on this platform");
+            } catch (UnsupportedOperationException error) {
+                Assumptions.assumeTrue(false, "symlinks are unavailable on this platform");
+            }
+            PluginTestSupport.write(directory, "escape.json",
+                PluginTestSupport.manifestJson("escape", true, PluginTestSupport.executable(),
+                    "escape.bin", PluginIntegrity.sha256(outsideFile), "[]", "[]"));
+            PluginRegistry registry = new PluginRegistry(directory);
+            registry.loadDirectory();
+            Assertions.assertEquals(PluginDescriptor.Status.INTEGRITY_FAILED,
+                registry.getDescriptor("escape").getStatus());
+            Assertions.assertTrue(registry.getDescriptor("escape").getReason().contains("escapes"),
+                registry.getDescriptor("escape").getReason());
+            Assertions.assertNull(registry.getProcess("escape"));
+        } finally {
+            PluginTestSupport.deleteTree(directory);
+            PluginTestSupport.deleteTree(outside);
         }
     }
 

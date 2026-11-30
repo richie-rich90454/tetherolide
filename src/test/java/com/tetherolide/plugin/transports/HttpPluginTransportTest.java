@@ -152,6 +152,31 @@ public class HttpPluginTransportTest {
     }
 
     @Test
+    public void errorResponseWithCredentialIsRedacted() throws Exception {
+        RpcHandler handler = new RpcHandler();
+        handler.responseBody = "{\"jsonrpc\":\"2.0\",\"id\":1,"
+            + "\"error\":{\"code\":-32000,\"message\":\"Bearer secret-token-value\"}}";
+        FixtureServer server = new FixtureServer(handler);
+        try {
+            HttpPluginTransport transport = new HttpPluginTransport(server.baseUrl());
+            try {
+                transport.connect();
+                try {
+                    transport.request("bad", "{}", 2000L);
+                    Assertions.fail("Expected a JSON-RPC error");
+                } catch (IOException expected) {
+                    Assertions.assertFalse(expected.getMessage().contains("secret-token-value"),
+                        expected.getMessage());
+                }
+            } finally {
+                transport.close();
+            }
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
     public void notificationPostsMessageWithoutId() throws Exception {
         RpcHandler handler = new RpcHandler();
         handler.responseBody = "{}";
