@@ -29,6 +29,18 @@ if (-not $env:JAVA_HOME) {
 # mvnw is checked in without the executable bit, so invoke it through bash on Unix.
 $wrapper = if ($IsWindows -or $env:OS -eq "Windows_NT") { @(".\mvnw.cmd") } else { @("bash", "./mvnw") }
 
+# Maven clean cannot delete a packaged .exe that an OS handle still holds.
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$distribution = Join-Path $repoRoot 'target\dist'
+for ($attempt = 0; $attempt -lt 4 -and (Test-Path -LiteralPath $distribution); $attempt++) {
+    try {
+        Remove-Item -LiteralPath $distribution -Recurse -Force -ErrorAction Stop
+    }
+    catch {
+        Start-Sleep -Milliseconds 400
+    }
+}
+
 & $wrapper -B clean
 if ($LASTEXITCODE -ne 0) {
     throw "Clean failed."

@@ -108,7 +108,24 @@ function Invoke-Step([string]$Key, [string]$Description, [scriptblock]$Body) {
     }
 }
 
+function Clear-GeneratedDistribution() {
+    # Maven clean cannot delete a packaged .exe that an OS handle still holds.
+    $distribution = Join-Path $script:RepoRoot 'target/dist'
+    for ($attempt = 0; $attempt -lt 4; $attempt++) {
+        if (-not (Test-Path -LiteralPath $distribution)) { return }
+        try {
+            Remove-Item -LiteralPath $distribution -Recurse -Force -ErrorAction Stop
+            return
+        }
+        catch {
+            Start-Sleep -Milliseconds 400
+        }
+    }
+    Write-Prove "WARN could not remove stale $distribution before clean"
+}
+
 function Invoke-MavenTests() {
+    Clear-GeneratedDistribution
     return Invoke-Maven 'mvn clean test' @('-B', 'clean', 'test')
 }
 
