@@ -72,6 +72,10 @@
 
   <profiles>
     <profile>
+      <id>javafx25</id>
+      <properties><javafx.version>25.0.5.1</javafx.version></properties>
+    </profile>
+    <profile>
       <id>javafx-linux</id>
       <activation>
         <os><family>unix</family><name>Linux</name></os>
