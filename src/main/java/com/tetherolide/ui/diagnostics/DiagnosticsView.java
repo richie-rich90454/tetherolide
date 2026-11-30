@@ -62,6 +62,8 @@ public class DiagnosticsView {
     private final Label lastErrorValue = new Label();
     private final VBox errorList = new VBox(4);
     private final Timeline timer;
+    private final java.util.concurrent.atomic.AtomicBoolean sampling =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
 
     public DiagnosticsView(AppState stateValue) {
         this.state = stateValue;
@@ -158,7 +160,18 @@ public class DiagnosticsView {
     }
 
     private void refresh() {
-        DiagnosticsSnapshot snapshot = state.getDiagnostics().sample();
+        if (!sampling.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            state.getExecutor().submit(new SampleTask());
+        } catch (RuntimeException error) {
+            sampling.set(false);
+            state.getDiagnostics().recordError("Diagnostics sampler is busy");
+        }
+    }
+
+    private void apply(DiagnosticsSnapshot snapshot, List<String> errors) {
         heapValue.setText((snapshot.getHeapUsedBytes() / (1024 * 1024)) + " / "
             + (snapshot.getHeapMaxBytes() / (1024 * 1024)) + " MiB");
         if (snapshot.getProcessRssEstimateBytes() > 0) {
@@ -183,12 +196,11 @@ public class DiagnosticsView {
         errorCountValue.setText(Integer.toString(snapshot.getErrorCount()));
         String lastError = snapshot.getLastError();
         lastErrorValue.setText(lastError.length() == 0 ? "None" : lastError);
-        refreshErrorList();
+        applyErrors(errors);
     }
 
-    private void refreshErrorList() {
+    private void applyErrors(List<String> errors) {
         errorList.getChildren().clear();
-        List<String> errors = state.getDiagnostics().recentErrors();
         if (errors.isEmpty()) {
             errorList.getChildren().add(Ui.muted("No errors recorded."));
             return;
@@ -201,6 +213,38 @@ public class DiagnosticsView {
     private class RefreshHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             refresh();
+        }
+    }
+
+    private class SampleTask implements Runnable {
+        public void run() {
+            DiagnosticsSnapshot snapshot = null;
+            List<String> errors;
+            try {
+                snapshot = state.getDiagnostics().sample();
+                errors = state.getDiagnostics().recentErrors();
+            } finally {
+                sampling.set(false);
+            }
+            final DiagnosticsSnapshot result = snapshot;
+            final List<String> errorCopy = errors;
+            javafx.application.Platform.runLater(new ApplySnapshot(result, errorCopy));
+        }
+    }
+
+    private class ApplySnapshot implements Runnable {
+        private final DiagnosticsSnapshot snapshot;
+        private final List<String> errors;
+
+        ApplySnapshot(DiagnosticsSnapshot snapshotValue, List<String> errorValues) {
+            this.snapshot = snapshotValue;
+            this.errors = errorValues;
+        }
+
+        public void run() {
+            if (snapshot != null) {
+                apply(snapshot, errors);
+            }
         }
     }
 
