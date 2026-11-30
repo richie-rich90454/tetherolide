@@ -1,49 +1,66 @@
 # Test Results
 
-Last recorded full-suite run: 2026-11-30, Windows 11 (build 10.0.26200), Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX classifier `win`. The principal's `mvn clean test` run and this documentation agent's confirmation run both produced the result below.
+Last recorded full-suite run: 2026-11-30, Windows 11 (build 10.0.26200), Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX classifier `win`. Measured by the principal with the command below; this documentation update did not re-run Maven.
 
 ```text
 mvn test
-Tests run: 296, Failures: 0, Errors: 0, Skipped: 5
+Tests run: 327, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
-Total time: 01:51 min
 ```
 
-## The five skips
+No total-time figure was recorded for this run. Surefire counts skipped tests in `Tests run`: **327 is the full ordinary-suite count and includes every ordinary deterministic test**, with zero failures and zero errors. Summarization/retrieval, diagnostics, recovery notices, plugins, HTTP MCP and the expanded SVG catalog are present in this tree and are covered wherever a JUnit test exists; SVG provenance and distribution notices are checked structurally, not by JUnit assertions.
 
-All five are JUnit assumption skips, not disabled tests. None indicates a failure.
+## The six skips
+
+All six are JUnit assumption skips, not disabled tests and not failures.
 
 | Test class | Skipped | Why |
 |---|---:|---|
-| `com.tetherolide.failure.DiskFailureTest` | 1 | Requires a directory the process cannot write to. POSIX read-only permissions are unavailable on Windows (ACLs still permit writes), so the test aborts on an explicit assumption. Needs a POSIX host/user to execute. |
-| `com.tetherolide.live.LiveModelDiscoveryTest` | 1 | Environment-gated live-provider test. Requires `TETHEROLIDE_LIVE_BASE_URL`, `TETHEROLIDE_LIVE_MODEL_ID`, `TETHEROLIDE_LIVE_CREDENTIAL_REF` and `TETHEROLIDE_LIVE_API_KEY`. |
+| `com.tetherolide.live.LiveModelDiscoveryTest` | 1 | Environment-gated live-provider test. Needs `TETHEROLIDE_LIVE_BASE_URL`, `TETHEROLIDE_LIVE_MODEL_ID`, `TETHEROLIDE_LIVE_CREDENTIAL_REF` and `TETHEROLIDE_LIVE_API_KEY`. |
 | `com.tetherolide.live.LiveProviderSmokeTest` | 3 | Same four-variable live-provider gate; all three smoke cases skip when credentials are absent. |
+| `com.tetherolide.failure.DiskFailureTest` | 1 | Requires a directory the process cannot write to. POSIX read-only permissions are unavailable on Windows (ACLs still permit writes), so the test aborts on an explicit assumption. Needs a POSIX host/user to execute. |
+| `com.tetherolide.performance.BudgetProbeTest` | 1 | Gated by `-Dtetherolide.budget.enabled=true`; the 2,000-row / 64 MiB retained-heap probe is not measured in the ordinary run. |
 
 No credential value is printed or written to reports by the live-provider gate.
+
+### Which budget probe is actually in the run
+
+Two gated probes exist, but only one belongs to `mvn test`:
+
+- `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 327 nor in the six skips.
+
+Neither probe's heap threshold was measured in this run.
 
 ## Coverage by area
 
 | Area | Result |
 |---|---|
 | H2 migrations V1–V3, repositories (including projects), attachments, backup/restore manifest | pass — 19 tests |
-| Provider protocols (OpenAI, Anthropic, Ollama), SSE/NDJSON, cancellation, credentials | pass — fixture-based, 21 tests |
+| Provider protocols (OpenAI, Anthropic, Ollama), SSE/NDJSON, cancellation, credentials, profiles | pass — 18 fixture-based tests |
 | Provider routing policy (`ProviderRoutingTest`) | pass — 5 tests |
-| OAuth2 PKCE, device authorization, refresh, token reference storage | pass — 22 tests |
+| OAuth2 PKCE, device authorization, refresh, token reference storage, OAuth UI | pass — 22 tests |
 | Permission engine, audit hash chain, filesystem/terminal/Git tools, Git conflict analysis | pass — 19 tests |
 | Native agent loop, checkpoints, native subagent delegation, failure propagation | pass |
 | Bounded native planning with dependency ordering and resume (`AgentPlannerTest`) | pass — 4 tests |
 | Chat prompt persistence and regeneration through real conversation branches | pass — `ConversationPersistenceTest`, `ConversationBrancherTest` |
 | JavaFX-thread I/O offloading and bounded stream buffers/queues (`ChatStreamCapTest`, `ProviderHttpBoundTest`) | pass — 3 tests |
-| Context budgeting, token estimators and adapters, cache accounting | pass — 33 tests |
+| Context budgeting, token estimators and adapters, cache accounting, summarization, retrieval | pass — 46 tests (21 context incl. 9 summarization/retrieval, 23 token, 2 cache) |
 | Indexed search, knowledge library, model comparison, prompt presets | pass — 24 tests |
-| MCP stdio and HTTP/SSE protocol fixtures, untrusted tool denial | pass — 11 tests |
-| ACP and Codex adapters against local JSON-RPC fixtures | pass |
+| MCP stdio and HTTP/SSE protocol fixtures, untrusted tool denial | pass — 16 tests |
+| ACP and Codex adapters against local JSON-RPC fixtures | pass — Codex experimental and version-pinned |
 | OpenCode HTTP and Claude Code CLI adapters against local fixtures | pass — 9 tests |
-| Plugin manifests, integrity, stdio/HTTP/WebSocket transports, trust enforcement | pass — 31 tests |
-| Conversation export/import, branching, flags, Markdown rendering | pass — 11 tests |
+| Plugin manifests, integrity, tools and stdio/HTTP/WebSocket transports, trust enforcement | pass — 40 tests |
+| Diagnostics sources, credential-safe bounded error history | pass — `DiagnosticsTest` (4 tests) |
+| Recovery notices on startup and interruption (`AppStateRecoveryTest`, `AgentCoordinatorRecoveryTest`) | pass — 5 tests; `AgentsView` renders the notices |
+| Conversation export/import, branching, flags, Markdown rendering | pass |
+| Platform runtime profiles and bounded executors | pass — 11 tests |
+| UI accessibility and shortcuts | pass — 12 tests |
 | AP CSA syntax enforcement across main, test, and example sources | pass — 1 test |
 | Stress, restart recovery, failure injection and bounded concurrency | pass |
-| Complexity, database and memory benchmarks | pass — 4 tests (benchmarks, not threshold claims) |
+| Complexity, database and memory benchmarks | pass — 4 benchmarks; the gated budget probe skipped here |
+| SVG assets and provenance | present and catalogued — 12 categories / 119 files in `licenses/assets/SVG_CATALOG.md`; structural/provenance check, not a JUnit assertion |
+| Distribution notices and parity script | staged and script-verified 2026-11-30; see `docs/DISTRIBUTION.md`; not a JUnit assertion |
 
 ## Runtime and packaging checks on Windows
 
@@ -51,8 +68,8 @@ No credential value is printed or written to reports by the live-provider gate.
 |---|---|
 | JDK 25.0.1, classpath Launcher | healthy for 10 s, no exceptions (recorded earlier, not re-run in this session) |
 | Temurin JRE 17.0.21.1, classpath Launcher | healthy for 10 s, no exceptions (recorded earlier, not re-run in this session) |
-| jlink runtime and jpackage app-image under `target/dist/Tetherolide` | produced on Windows 2026-11-30 |
+| jlink runtime and jpackage app-image under `target/dist/Tetherolide` | rebuilt from the current source tree on Windows 2026-11-30; notices staged and `verify-parity.ps1` exited 0 (see `docs/DISTRIBUTION.md`) |
 
 ## Outstanding verification
 
-No live provider call is made in the ordinary suite, and no signed installer is produced. macOS and Linux runtimes, installer/portable parity, signing, JFR profiles and memory-budget thresholds are unverified. Work added in parallel — context summarization/retrieval, additional SVG asset categories, the opt-in budget probe and distribution notices — is IN PROGRESS and is not covered by the 296-test result above.
+No live provider call is made in the ordinary suite, and no signed installer is produced. macOS and Linux runtimes are unverified; portable/installed parity cannot be checked until an installer exists. JFR profiles and memory-budget thresholds (including RSS on Windows) are unmeasured. Bundled JDK vendor selection, OpenJFX security version and legal sign-off remain open release gates.

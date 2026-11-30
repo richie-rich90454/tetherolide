@@ -2,40 +2,39 @@
 
 ## Current state
 
-Last full-suite run: 2026-11-30, Windows 11 (10.0.26200), Oracle JDK 25.0.1, Maven 3.9.14, JavaFX classifier `win`. The principal's `mvn clean test` run and this agent's `mvn test` confirmation both returned **296 tests, 0 failures, 0 errors, 5 skips, BUILD SUCCESS** (`Total time: 01:51 min`). The five skips are four environment-gated live-provider tests and one Windows read-only-directory assumption; details in `TEST_RESULTS.md`. JDK 25 and JRE 17 classpath launches were previously observed healthy for 10 seconds; the UI was captured and visually checked at 640, 900, 1280 and 1440 pixels. A Windows jlink runtime and jpackage app-image exist under `target/dist/Tetherolide`.
+Last full-suite run: 2026-11-30, Windows 11 (10.0.26200), Oracle JDK 25.0.1, Maven 3.9.14, JavaFX classifier `win`. The principal's `mvn test` returned **327 tests, 0 failures, 0 errors, 6 skips, BUILD SUCCESS**. No Maven run was performed while writing this update. The six skips are four environment-gated live-provider tests (`LiveModelDiscoveryTest` 1, `LiveProviderSmokeTest` 3), one Windows read-only-directory assumption (`DiskFailureTest`), and one gated budget probe (`BudgetProbeTest`, `-Dtetherolide.budget.enabled=true`); details and the `MemoryBudgetProbe` discovery caveat are in `TEST_RESULTS.md`. The 327 includes every ordinary deterministic test — none failed or errored. JDK 25 and JRE 17 classpath launches were previously observed healthy for 10 seconds; the UI was visually checked at 640, 900, 1280 and 1440 pixels. A Windows jlink runtime and jpackage app-image were rebuilt from the current tree under `target/dist/Tetherolide`, with notices staged and the local parity script passing (`docs/DISTRIBUTION.md`).
 
 ## Verified since the previous audit
 
-Chat prompt persistence and regeneration through real branches; persisted projects with Edit workspace selection and V3 migration; bounded native planning with resume; bounded Git conflict analysis; provider routing policy tests; OpenCode HTTP and Claude Code CLI adapter tests; JavaFX-thread I/O offloading with bounded stream buffers and queues; Windows app-image build. Statuses are in `IMPLEMENTATION_STATUS.md`.
+Chat prompt persistence and regeneration through real branches; persisted projects with Edit workspace selection and V3 migration; bounded native planning with resume; bounded Git conflict analysis; provider routing policy tests; OpenCode HTTP and Claude Code CLI adapter tests; JavaFX-thread I/O offloading with bounded stream buffers and queues. Now also verified in the 327-test run: HTTP MCP and stdio (16 tests), plugins with tools and stdio/HTTP/WebSocket transports (40 tests), diagnostics sources and credential-safe bounded error history (4 tests), startup recovery notices in state and `AgentsView` (5 tests), and context summarization/retrieval wired into `ContextBuilder`, `ChatView` and `AgentExecutionTask` (9 tests). The SVG catalog now covers all 12 FULL_PLAN §18.1 categories (119 files), and distribution notices plus the parity script are recorded as verified by the distribution agent. Statuses are in `IMPLEMENTATION_STATUS.md`.
 
-## In progress (parallel agents; not yet in the test result)
+## In progress / not yet verified
 
-1. Conversation summarization and retrieval (`context/IncrementalSummarizer`, `ContextRetriever`, `ContextSnapshot`, `RetrievedItem`). Verify by: integration into `ContextBuilder` plus new tests and a full-suite run.
-2. Additional SVG asset categories (`agent-tools`, `file-formats`, `mcp-integrations`) and provenance records. Verify by: structural validation and license review.
-3. Opt-in memory budget probe (`BudgetProbeTest`, `scripts/development/check-budget.ps1`, `ci-benchmarks.ps1`). Verify by: a run with `-Dtetherolide.budget.enabled=true` on a controlled machine, recorded in `PERFORMANCE_RESULTS.md`.
-4. Distribution notices and parity tooling (`NOTICE`, `scripts/package/copy-notices.ps1`, `verify-parity.ps1`). `docs/DISTRIBUTION.md` is owned by the distribution agent; do not edit it here.
+1. Memory budget thresholds and JFR profiles — the opt-in `BudgetProbeTest` is skipped in the ordinary run, and neither it nor `MemoryBudgetProbe` has produced a recorded threshold result. Verify by: `scripts/development/check-budget.ps1` on a controlled machine and JFR capture, recorded in `PERFORMANCE_RESULTS.md`. RSS on Windows remains unmeasured.
+2. Sticky-session support for HTTP MCP (`Mcp-Session-Id`) — not implemented. Verify by: a fixture that returns a session id and requires it on follow-up requests.
+3. Plugin gaps — runtime `tools/list`, token references for remote endpoints, visible notices for failed starts and re-registration after startup. Verify by: integration tests against a fixture plugin that exercises each case.
+4. Installers and signing — blocked on legal sign-off and JDK vendor selection. Verify by: signed installer build and installed-vs-portable parity check.
 
 ## Blocked or not started
 
 1. Live provider compatibility — no credentials. Verify by: a credentialed run setting `TETHEROLIDE_LIVE_BASE_URL`, `TETHEROLIDE_LIVE_MODEL_ID`, `TETHEROLIDE_LIVE_CREDENTIAL_REF` and `TETHEROLIDE_LIVE_API_KEY`.
 2. macOS and Linux distributions and runtime checks — Windows environment only. Verify by: packaging and launch on macOS/Linux runners.
-3. Installer/portable parity and signing — blocked on legal sign-off. Verify by: signed installer build and parity test.
-4. Legal sign-off for the bundled JDK, H2, OpenJFX, fonts, assets and trademarks. Verify by: recorded legal review; required before release.
-5. Memory budget thresholds and JFR profiles — provisional targets unmeasured. Verify by: controlled-machine measurements and JFR profiles in `PERFORMANCE_RESULTS.md`.
-6. JavaFX 25 runtime profile — compile-only here. Verify by: runtime smoke check and benchmark on that profile.
+3. Legal sign-off for the bundled JDK, H2, OpenJFX, fonts, assets and trademarks; bundled JDK vendor/build not selected. Verify by: recorded legal review; required before release.
+4. JavaFX 25 runtime profile — compile-only here. Verify by: runtime smoke check and benchmark on that profile.
+5. Live Codex App Server compatibility — experimental, version-pinned interface; fixture verification only.
 
 ## Exact next actions
 
-1. Integrate the parallel agents' summarization/retrieval, SVG categories, budget probe and notices; rerun the full suite and update statuses only after tests pass.
-2. Obtain and record legal sign-off; only then produce signed installers and run portable/installed parity checks.
-3. Set up macOS/Linux runners for packaging and runtime smoke checks; no cross-platform claim until they pass.
-4. Run the opt-in budget probe and JFR profiling on a controlled machine; record measured results in `PERFORMANCE_RESULTS.md`, leaving provisional targets unchanged until evidence supports a change.
-5. Run the four live-provider tests with real credentials and record provider-specific results in `PROVIDER_COMPATIBILITY.md`.
+1. Obtain and record legal sign-off and select the bundled JDK vendor; only then produce signed installers and run portable/installed parity checks.
+2. Set up macOS/Linux runners for packaging and runtime smoke checks; no cross-platform claim until they pass.
+3. Run the opt-in budget probe and JFR profiling on a controlled machine; record measured results in `PERFORMANCE_RESULTS.md`, leaving provisional targets unchanged until evidence supports a change.
+4. Run the four live-provider tests with real credentials and record provider-specific results in `PROVIDER_COMPATIBILITY.md`.
+5. Close the disclosed plugin and HTTP MCP gaps in `KNOWN_LIMITATIONS.md` if they are ever implemented; otherwise keep them disclosed.
 
 ## Active branches
 
-All committed work is on the default branch. Parallel agents are adding untracked files in the working tree (see `git status`); no unmerged branches.
+All work is on the default branch; no unmerged branches. The diagnostics-view and distribution-record changes from parallel agents were committed while this update was being written (`perf(ui): sample diagnostics off the JavaFX thread...`, `docs(release): record final Windows package hashes...`). This documentation agent did not commit or modify code.
 
 ## Last successful build
 
-`mvn test` on JDK 25.0.1, Windows, 2026-11-30 — 296 tests passed, 0 failures, 0 errors, 5 skips, BUILD SUCCESS in 01:51 min. This is also the principal's recorded `mvn clean test` result.
+`mvn test` on JDK 25.0.1, Windows, 2026-11-30 — 327 tests, 0 failures, 0 errors, 6 skips, BUILD SUCCESS (principal's run; no duration recorded). Separately, the Windows app-image and notice staging were rebuilt and verified on 2026-11-30 as recorded in `docs/DISTRIBUTION.md`.
