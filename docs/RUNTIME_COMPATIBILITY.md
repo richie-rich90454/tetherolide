@@ -18,9 +18,11 @@ For the 25.x line, the stable entries are 25, 25.0.1, 25.0.2, 25.0.3, 25.0.4, 25
 
 | Command | Result |
 | --- | --- |
-| `mvn -q clean test` | exit 0; 339 tests, 0 failures, 0 errors, 6 skipped (96 surefire XML reports) |
+| `mvn -q clean test` | exit 0; 368 tests, 0 failures, 0 errors, 6 skipped (96 surefire XML reports) |
+| `mvn -B clean test-compile` | exit 0; zero compiler warnings under `-Xlint:all -Werror -showWarnings` |
 | `mvn -q -DskipTests clean compile` | exit 0 |
 | `mvn -q -Pjavafx25 -DskipTests clean compile` | exit 0 |
+| `scripts/verification/prove.ps1` | exit 0; 9/9 steps PASS on the final tree, including the zero-warning compile; see `ACCEPTANCE_PROOF.md` |
 
 The first `clean` attempts were blocked by a read-only `target\dist\Tetherolide\Tetherolide.exe` left by a jpackage build; clearing that attribute on the build output, not on source, let `clean` proceed. One earlier test run failed with 274 `NoClassDefFoundError` because other agents were running Maven builds against the same `target/` at the same time, and one later re-run failed a single timing-sensitive test (`ModelLabServiceTest.compareCapturesOutputUsageLatencyAndErrors`, "Comparison cancelled") under the same concurrent load. The results above are from re-runs after those transient conditions cleared. No source change was needed, and neither failure is related to the JavaFX version.
 

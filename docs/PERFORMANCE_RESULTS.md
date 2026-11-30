@@ -143,16 +143,75 @@ but does not by itself certify the FULL_PLAN "warm idle heap at or below 96 MiB"
 Windows working-set and private-byte figures are above the 180 MiB RSS target, but they are not
 the same metric as JFR's `ResidentSetSize`, so the RSS target is not verified here either.
 
+### Controlled warm-idle measurement (2026-11-30)
+
+`scripts/benchmark/warm-idle.ps1` launches the packaged app image with a fresh temporary data
+directory, waits for the database file, waits a configurable warm-up, then samples the JVM child
+with `jcmd <pid> GC.heap_info` and the child's working set with `Get-Process -Id <pid>` every
+2 s. The parent launcher and JVM child are both shut down in a `finally` block and the temporary
+directory is deleted. No credentials are supplied. The script parses cleanly with
+`[System.Management.Automation.Language.Parser]::ParseFile`.
+
+Environment: Windows 11 x86_64, 31.4 GiB RAM, packaged runtime `target/dist/Tetherolide/runtime`
+(JDK 25.0.1), JavaFX 21.0.13.1, `jcmd`/`jstat` from `C:\Program Files\Java\jdk-25\bin`.
+Default heap flags; no `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS` were set. No workload beyond an
+idle GUI window.
+
+Exact command:
+
+```text
+powershell -NoProfile -File scripts/benchmark/warm-idle.ps1 -WarmupSeconds 15 -WindowSeconds 60 -IntervalSeconds 2
+```
+
+The script printed `[warm] data file ready after 0.65s`, JVM pid 18064, and 30 samples over the
+60 s window. Stable summary line:
+
+```text
+[warm] summary samples=30 heap_used_kib min=35179 max=35179 avg=35179 heap_committed_kib min=278528 max=278528 avg=278528 rss_bytes min=320544768 max=320598016 avg=320583407 collector=G1 full_gc_count=0
+```
+
+| Metric | Measured | Conversion |
+|---|---|---|
+| Samples | 30 at 2 s intervals | 60 s window after 15 s warm-up |
+| Heap used (min / max / avg) | 35,179 / 35,179 / 35,179 KiB | 34.354 MiB, constant |
+| Heap committed (min / max / avg) | 278,528 / 278,528 / 278,528 KiB | 272.000 MiB, constant |
+| Working set (min / max / avg) | 320,544,768 / 320,598,016 / 320,583,407 bytes | 305.695 / 305.746 / 305.732 MiB |
+| Collector | G1 | `garbage-first heap` in `GC.heap_info` |
+| Full GCs | 0 | `jstat -gcutil`, FGC column |
+
+Heap used is at or below the 96 MiB target (34.354 MiB). The committed heap is 272 MiB, so the
+96 MiB figure is met only under the "heap used" reading, not under a "committed heap" reading;
+both are reported rather than choosing the favourable one. Working set is above the provisional
+180 MiB RSS target and below the proposed 384 MiB target from the decision below.
+
+### Packaged startup timing (2026-11-30)
+
+Method: `Start-Process target\dist\Tetherolide\Tetherolide.exe --data-dir=<fresh temp dir>` and a
+10 ms poll until `tetherolide.mv.db` exists; stopwatch from launch to first existence. Each run
+used a fresh temporary data directory and was shut down before the next launch. Cold group = three
+launches after a 30 s idle; warm group = three launches immediately after the cold group. This is
+a readiness proxy during `TetherolideApp.init`, before `stage.show()`, and the OS page cache was
+not flushed; it is not a UI-visible or cold-filesystem-cache measurement.
+
+```text
+cold 1: 0.671s, cold 2: 1.165s, cold 3: 0.795s
+warm 1: 0.696s, warm 2: 0.689s, warm 3: 0.977s
+cold median 0.795s (range 0.671-1.165s); warm median 0.696s (range 0.689-0.977s)
+```
+
+The ranges overlap; this is informational only and is not a CI assertion.
+
 ### Unverified FULL_PLAN targets
 
-Of the provisional targets in `FULL_PLAN.md` section 16.6, warm idle heap at or below 96 MiB
-and warm idle RSS at or below 180 MiB remain unclaimed: they were not measured under controlled
-warm steady-state conditions. The at-most-20-MiB-extra-for-100,000-messages target is VERIFIED
-by the memory-budget probe above (delta 0.5397 MiB against a 20.0 MiB budget). The 20 s JFR run
-measured RSS around 336 MB and the packaged run measured about 277.5 MiB working set with a
-default-heap GUI; both are above the RSS target but neither is a like-for-like idle test.
-Per-stream buffering (256 KiB), zero unbounded queues/caches, and no full-history loading were
-not measured at runtime. Streaming throughput and cold/warm startup also remain unmeasured.
+Of the provisional targets in `FULL_PLAN.md` section 16.6, warm idle heap **used** is now measured
+at 34.354 MiB, at or below 96 MiB; committed heap is 272 MiB, which exceeds 96 MiB. Warm idle
+working set is now measured at 305.7 MiB, above the 180 MiB provisional target and below the
+proposed 384 MiB target. The at-most-20-MiB-extra-for-100,000-messages target is VERIFIED by the
+memory-budget probe above (delta 0.5397 MiB against a 20.0 MiB budget). Per-stream buffering
+(256 KiB), zero unbounded queues/caches, and no full-history loading were not measured at
+runtime. Streaming throughput and UI-visible startup time remain unmeasured; the startup figures
+above cover data-file creation only. No cold-filesystem-cache flush was performed, so the cold
+group is a fresh-database launch, not a cold-cache launch.
 
 ### Proposed revision of the provisional RSS target
 
@@ -167,6 +226,13 @@ revised engineering target of **at most 384 MiB warm GUI RSS on Windows with JDK
 and G1**, supported by the measured 382 MiB peak. This is a target proposal with evidence, not a
 retrospective claim of success; it is recorded in `docs/DECISIONS.md` for release review. No
 arbitrary JVM flags were added to force the old figure. The 96 MiB heap target is supported by
-the packaged `-Xmx96m` run (14.5 MiB used of 25 MiB committed after 15 s), but warm steady-state
-confirmation is still outstanding. The 20 MiB-per-100,000-message target is VERIFIED by the
+the packaged `-Xmx96m` run (14.5 MiB used of 25 MiB committed after 15 s), and warm steady-state
+heap used is now measured in the controlled warm-idle section above (34.354 MiB used, 272 MiB
+committed). The 20 MiB-per-100,000-message target is VERIFIED by the
 memory-budget probe above and is not revised.
+
+The controlled warm-idle measurement above adds a 30-sample baseline without changing this
+decision: heap used 34.354 MiB, committed heap 272 MiB, working set 305.695-305.746 MiB, G1,
+zero full GCs. The new working-set figures still conflict with the 180 MiB provisional target and
+remain inside the proposed 384 MiB target, so the revision proposal stands as recorded in
+`docs/DECISIONS.md`. No JVM flags were added to force either figure.

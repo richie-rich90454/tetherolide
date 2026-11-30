@@ -1,14 +1,15 @@
 # Test Results
 
-Last recorded full-suite run: 2026-11-30, Windows 11 (build 10.0.26200), Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. Measured by the principal with the command below; this documentation update did not re-run Maven.
+Last verified full-suite run: 2026-11-30, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. Measured by `scripts/verification/prove.ps1` from the repository root with `JAVA_HOME=C:\Program Files\Java\jdk-25`; all nine steps exited 0 and the script printed `[prove] RESULT: PASS - 9 steps`. Earlier attempts in the same window failed on concurrent source edits (a `this-escape` warning promoted by `-Werror`, missing symbols in `ChatView.java`, and a symlink-path backup test that was later removed); no check was weakened.
 
 ```text
-mvn test
-Tests run: 339, Failures: 0, Errors: 0, Skipped: 6
+$env:JAVA_HOME='C:\Program Files\Java\jdk-25'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verification/prove.ps1
+Tests run: 368, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-No total-time figure was recorded for this run. Surefire counts skipped tests in `Tests run`: **339 is the full ordinary-suite count and includes every ordinary deterministic test**, with zero failures and zero errors. The increase from 333 to 339 is six new deterministic tests: five `RssProbeTest` cases and one `ProviderCompatibilityMatrixTest` case. Summarization/retrieval, diagnostics, recovery notices, plugins, HTTP MCP and the expanded SVG catalog are present in this tree and are covered wherever a JUnit test exists; SVG provenance and distribution notices are checked structurally, not by JUnit assertions.
+The `mvn -B clean test` step took 114 s. Surefire counts skipped tests in `Tests run`: **368 is the full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged from earlier records. Test growth reflects deterministic tests added by concurrent work, including the end-to-end `ApplicationEndToEndTest`, hardening tests such as `JsonRpcTransportHardeningTest` and `PathContainmentTest`, UI tests such as `UiStatusTest` and `ChatFlowWiringTest`, and other defect/error-path tests (`AgentRecoveryDefectTest`, `ErrorTextTest`, `ProviderErrorLeakTest`, `OutputDrainerTest`). SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 ## The six skips
 
@@ -21,21 +22,32 @@ All six are JUnit assumption skips, not disabled tests and not failures.
 | `com.tetherolide.failure.DiskFailureTest` | 1 | Requires a directory the process cannot write to. POSIX read-only permissions are unavailable on Windows (ACLs still permit writes), so the test aborts on an explicit assumption. Needs a POSIX host/user to execute. |
 | `com.tetherolide.performance.BudgetProbeTest` | 1 | Gated by `-Dtetherolide.budget.enabled=true`; the 2,000-row / 64 MiB retained-heap probe is not measured in the ordinary run. |
 
-No credential value is printed or written to reports by the live-provider gate. The skip categories are unchanged from the 333-test run.
+No credential value is printed or written to reports by the live-provider gate. The skip categories are unchanged from earlier records.
 
 ### Which budget probe is actually in the run
 
-Two gated probes exist, but only one belongs to `mvn test`:
+Two gated probes exist, but only one belongs to `mvn -B clean test`:
 
-- `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It was run separately with that flag and passed; see `PERFORMANCE_RESULTS.md`.
-- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 339 nor in the six skips.
+- `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It is run separately with that flag by `ci-benchmarks.ps1` and passed in the proof run; see `ACCEPTANCE_PROOF.md`.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 368 nor in the six skips.
 
-Neither probe's heap threshold was measured in the ordinary 339-test run; the separate gated runs
-are recorded below and in `PERFORMANCE_RESULTS.md`.
+Neither probe's heap threshold was measured in the ordinary 368-test run; the separate gated runs
+are recorded below and in `ACCEPTANCE_PROOF.md`, with earlier probe history in `PERFORMANCE_RESULTS.md`.
+
+## Proof script and compiler check
+
+`scripts/verification/prove.ps1` is the reproducible entry point: it checks `JAVA_HOME`, runs
+`mvn -B clean test`, resolves the test-scope Maven classpath, compiles all main and test sources
+directly with `javac -Xlint:all -Werror`, then runs the benchmark, screenshot and Windows packaging
+scripts. It stops on the first nonzero exit and prints a `[prove]` summary with one line per step.
+The final-tree run passed all nine steps. A separate `mvn -B clean test-compile` also succeeded with
+zero compiler warnings; `pom.xml` compiles with `-Xlint:all -Werror -showWarnings`, and both compilers
+reported zero warnings. Runtime native-access warnings from JavaFX and Maven/Jansi are not compiler
+warnings and were not suppressed.
 
 ## Gated memory-budget probe (CI benchmark)
 
-The 339-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
+The 368-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
 default include patterns, so plain `mvn test` neither discovers nor skips it. It is gated by
 `-Dtetherolide.stress.memory=true` and enabled by `scripts/development/ci-benchmarks.ps1`, which
 `.github/workflows/ci.yml` calls as a named step. Exact command and result:
@@ -46,10 +58,12 @@ BUILD SUCCESS
 ```
 
 The probe inserts 100,000 indexed messages through `ConversationRepository.appendMessages`, loads
-one 100-row page, runs GC after the load and discards the page before reading heap. It asserts the
-20 MiB budget: heap 5.7459 MiB before history, 6.2856 MiB after, delta 0.5397 MiB against a
-20.0 MiB ceiling. This is a gated CI-benchmark assertion, not part of the ordinary suite; details
-in `PERFORMANCE_RESULTS.md`.
+one 100-row page, runs GC after the load and discards the page before reading heap. In the proof run
+it asserted the 20 MiB budget with heap 6.0704193115234375 MiB before history,
+6.124969482421875 MiB after and a delta of 0.0545501708984375 MiB against a 20.0 MiB ceiling.
+This is a gated CI-benchmark assertion, not part of the ordinary suite; all six benchmark and
+budget tests passed with `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0`. Details and the other
+five measurements are in `ACCEPTANCE_PROOF.md`.
 
 ## Coverage by area
 
@@ -82,7 +96,7 @@ in `PERFORMANCE_RESULTS.md`.
 | Stress, restart recovery, failure injection and bounded concurrency | pass |
 | Complexity, database and memory benchmarks | pass — 4 benchmarks; `BudgetProbeTest` skipped here (gated); `MemoryBudgetProbe` not discovered (gated, CI benchmark above) |
 | SVG assets and provenance | present and catalogued — 12 categories / 119 files in `licenses/assets/SVG_CATALOG.md`; structural/provenance check, not a JUnit assertion |
-| Distribution notices and parity script | staged and script-verified 2026-11-30; see `docs/DISTRIBUTION.md`; not a JUnit assertion |
+| Distribution notices and parity script | proof run staged 16 notice files into each parity root; `verify-parity.ps1` compared 25 vs 25 tracked files and 9 jars, exit 0; not a JUnit assertion |
 
 ### Search indexer tests
 
@@ -94,8 +108,8 @@ The live `ConversationRepository` indexer, not a deleted `IndexUpdater`, now bac
 |---|---|
 | JDK 25.0.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
 | Temurin JRE 17.0.21.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
-| jlink runtime and jpackage app-image under `target/dist/Tetherolide` | rebuilt from the current source tree on Windows 2026-11-30; notices staged and `verify-parity.ps1` exited 0 (see `docs/DISTRIBUTION.md`) |
-| JFR, heap and budget probes | executed and recorded in `PERFORMANCE_RESULTS.md`: 20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed (delta 0.0407 MiB against 64 MiB), gated `MemoryBudgetProbe` passed (delta 0.5397 MiB against 20 MiB for 100,000 messages), packaged `-Xmx96m` run. The 100k/20 MiB target is VERIFIED; warm-idle heap/RSS targets remain unclaimed; proposed RSS revision in `DECISIONS.md`. |
+| jlink runtime and jpackage app-image under `target/dist/Tetherolide` | rebuilt by the proof script on Windows 2026-11-30; notices staged and `verify-parity.ps1` exited 0 with `PARITY OK` (see `ACCEPTANCE_PROOF.md`) |
+| JFR, heap and budget probes | executed and recorded in `PERFORMANCE_RESULTS.md`: 20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed (delta 0.0407 MiB against 64 MiB), gated `MemoryBudgetProbe` passed again in the proof run (delta 0.0545501708984375 MiB against 20 MiB for 100,000 messages), packaged `-Xmx96m` run. The 100k/20 MiB target is VERIFIED; warm-idle heap/RSS targets remain unclaimed; proposed RSS revision in `DECISIONS.md`. |
 | Cross-target bundles, Temurin JDK 17 image, scripted Windows installer | four portable bundles (linux-x64, linux-aarch64, mac-x64, mac-aarch64), a genuine Temurin JDK 17 jlink image and a scripted install/uninstall were produced and checked 2026-11-30; see `docs/DISTRIBUTION.md`. Not JUnit assertions. |
 
 ## Outstanding verification

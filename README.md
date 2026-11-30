@@ -82,10 +82,11 @@ Recorded on 2026-11-30 on Windows with Oracle JDK 25.0.1 and JavaFX 21.0.13.1. T
 
 | Check | Recorded result |
 |---|---|
-| Full suite (`mvn test`) | 339 tests, 0 failures, 0 errors, 6 skips |
+| Full suite (`mvn test`) | 368 tests, 0 failures, 0 errors, 6 skips |
+| One-command proof (`scripts/verification/prove.ps1`) | 9/9 steps PASS: zero-warning `-Xlint:all -Werror` compile, 6/6 gated benchmarks, 14 PNGs, jar SHA-256 `B22D82AE…`, parity 25 vs 25 tracked files / 9 jars |
 | Windows jpackage app-image | Built and launched under `target/dist/Tetherolide`; notices staged; parity script passed |
 | Linux x64 portable bundle | Launched under WSL2 with Xvfb: 15 seconds alive, empty stdout and stderr, database and backup created |
-| 100,000-message memory budget | 0.54 MiB heap delta against a 20 MiB budget |
+| 100,000-message memory budget | 0.05455 MiB heap delta against a 20 MiB budget |
 | Java 17 and Java 25 | Bytecode major version 61; bounded classpath launches of the Launcher on both JDKs |
 | JavaFX | 21.0.13.1, latest stable 21.x line |
 
