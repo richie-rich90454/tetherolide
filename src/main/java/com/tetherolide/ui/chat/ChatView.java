@@ -117,6 +117,13 @@ public class ChatView {
     private boolean streamFinalized = true;
     private boolean updatingPresets;
     private String activeUserPrompt = "";
+    private volatile UUID activeUserId;
+    private UUID lastUserId;
+    private volatile boolean pendingRegenerate;
+    private volatile UUID pendingBranchId;
+    private volatile ProviderAccount pendingAccount;
+    private volatile String pendingModelId;
+    private volatile String pendingText;
 
     public ChatView(AppState stateValue) {
         this.state = stateValue;
@@ -300,8 +307,10 @@ public class ChatView {
     }
 
     private void attachMessageActions(VBox card, String messageText,
-                                      String previousUserText, boolean assistant) {
-        MessageActions menu = new MessageActions(messageText, previousUserText, assistant);
+                                      String previousUserText, UUID previousUserId,
+                                      boolean assistant) {
+        MessageActions menu = new MessageActions(messageText, previousUserText,
+            previousUserId, assistant);
         card.setOnContextMenuRequested(new MessageMenuHandler(menu));
     }
 
@@ -362,7 +371,7 @@ public class ChatView {
             }
             card.getChildren().add(chips);
         }
-        attachMessageActions(card, text, null, false);
+        attachMessageActions(card, text, null, null, false);
         messageScroll.setVvalue(1.0);
     }
 
@@ -373,14 +382,15 @@ public class ChatView {
         return body;
     }
 
-    private void addAssistantMarkdownCard(String text, String previousUserText) {
+    private void addAssistantMarkdownCard(String text, String previousUserText,
+                                          UUID previousUserId) {
         Label placeholder = addAssistantCard("");
         VBox card = (VBox) placeholder.getParent();
         int index = card.getChildren().indexOf(placeholder);
         if (index >= 0) {
             card.getChildren().set(index, renderMarkdown(text));
         }
-        attachMessageActions(card, text, previousUserText, true);
+        attachMessageActions(card, text, previousUserText, previousUserId, true);
     }
 
     private void renderFinalAnswer(String answer) {
@@ -393,11 +403,12 @@ public class ChatView {
                 // One replacement after the stream ends; tokens never rebuild the tree.
                 card.getChildren().set(index, renderMarkdown(text));
             }
-            attachMessageActions(card, text, activeUserPrompt, true);
+            attachMessageActions(card, text, activeUserPrompt, activeUserId, true);
         }
         activeCard = null;
         activeBubble = null;
         activeUserPrompt = "";
+        activeUserId = null;
     }
 
     private void addPendingAttachment(String name, UUID attachmentId) {
@@ -415,15 +426,6 @@ public class ChatView {
             }
             pendingAttachmentIds.clear();
             pendingAttachmentNames.clear();
-        }
-    }
-
-    private void removeLastAssistant(List<ChatMessage> history) {
-        for (int index = history.size() - 1; index >= 0; index--) {
-            if ("assistant".equals(history.get(index).getRole())) {
-                history.remove(index);
-                return;
-            }
         }
     }
 
@@ -523,11 +525,11 @@ public class ChatView {
         streamingLabel.setManaged(true);
         stopButton.setVisible(true);
         stopButton.setManaged(true);
-        background.execute(new SendTask(account, modelId, text, aware, isNew, false, false));
+        background.execute(new SendTask(account, modelId, text, aware, isNew, true));
     }
 
-    private void regenerate(String previousUserText) {
-        if (previousUserText.length() == 0) {
+    private void regenerate(UUID userMessageId, String previousUserText) {
+        if (previousUserText.length() == 0 || userMessageId == null) {
             addToolRow("Nothing to regenerate here.");
             return;
         }
@@ -543,12 +545,28 @@ public class ChatView {
         }
         clearEmptyState();
         composer.clear();
-        addUserCard(previousUserText);
+        // Branching keeps the superseded answer intact in the source conversation.
+        String title = conversation.getTitle() + " (branch)";
+        background.execute(new BranchTask(conversation.getId(), userMessageId,
+            previousUserText, title, account, modelId));
+    }
+
+    private void beginRegeneration() {
+        ProviderAccount account = pendingAccount;
+        String modelId = pendingModelId;
+        String text = pendingText;
+        pendingAccount = null;
+        pendingModelId = null;
+        pendingText = null;
+        pendingBranchId = null;
+        if (account == null || modelId == null || text == null) {
+            return;
+        }
         Label answerLabel = addAssistantCard("");
         activeBubble = answerLabel;
         activeCard = (VBox) answerLabel.getParent();
-        activeUserPrompt = previousUserText;
-
+        activeUserPrompt = text;
+        activeUserId = lastUserId;
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
         ToolAwareListener aware = new ToolAwareListener(listener);
         activeListener = listener;
@@ -558,9 +576,8 @@ public class ChatView {
         streamingLabel.setManaged(true);
         stopButton.setVisible(true);
         stopButton.setManaged(true);
-        // Simplification: keep this conversation instead of calling ConversationBrancher.branch.
-        background.execute(new SendTask(account, modelId, previousUserText, aware,
-            false, false, true));
+        // The branch already holds the prompt, so no user message is appended here.
+        background.execute(new SendTask(account, modelId, text, aware, false, false));
     }
 
     private void cancel() {
@@ -766,8 +783,15 @@ public class ChatView {
             try {
                 List<ChatMessage> loaded = state.getConversations()
                     .messages(id, PAGE_SIZE, Long.MAX_VALUE);
-                Platform.runLater(new PopulateMessages(loaded));
+                Platform.runLater(new PopulateMessages(loaded, id));
             } catch (Exception error) {
+                if (id.equals(pendingBranchId)) {
+                    pendingRegenerate = false;
+                    pendingBranchId = null;
+                    pendingAccount = null;
+                    pendingModelId = null;
+                    pendingText = null;
+                }
                 Platform.runLater(new AddToolEvent("Could not load messages: "
                     + error.getMessage()));
             }
@@ -776,9 +800,11 @@ public class ChatView {
 
     private class PopulateMessages implements Runnable {
         private final List<ChatMessage> loaded;
+        private final UUID conversationId;
 
-        PopulateMessages(List<ChatMessage> value) {
+        PopulateMessages(List<ChatMessage> value, UUID idValue) {
             this.loaded = value;
+            this.conversationId = idValue;
         }
 
         public void run() {
@@ -788,20 +814,29 @@ public class ChatView {
                 return;
             }
             String previousUserText = "";
+            UUID previousUserId = null;
+            lastUserId = null;
             for (int index = 0; index < loaded.size(); index++) {
                 ChatMessage message = loaded.get(index);
                 String role = message.getRole();
                 if ("tool".equals(role)) {
                     addToolRow(message.getText());
                 } else if ("assistant".equals(role)) {
-                    addAssistantMarkdownCard(message.getText(), previousUserText);
+                    addAssistantMarkdownCard(message.getText(), previousUserText, previousUserId);
                 } else {
                     String text = message.getText();
                     addUserCard(text);
                     previousUserText = stripAttachmentMarkers(text);
+                    previousUserId = message.getId();
+                    lastUserId = message.getId();
                 }
             }
             messageScroll.setVvalue(1.0);
+            if (pendingRegenerate && conversationId.equals(pendingBranchId)) {
+                // The branch prefix is on screen; start its replacement answer now.
+                pendingRegenerate = false;
+                beginRegeneration();
+            }
         }
     }
 
@@ -897,18 +932,15 @@ public class ChatView {
         private final ToolAwareListener listener;
         private final boolean isNew;
         private final boolean appendUser;
-        private final boolean regenerate;
 
         SendTask(ProviderAccount accountValue, String modelValue, String textValue,
-                 ToolAwareListener listenerValue, boolean newValue,
-                 boolean appendUserValue, boolean regenerateValue) {
+                 ToolAwareListener listenerValue, boolean newValue, boolean appendUserValue) {
             this.account = accountValue;
             this.modelId = modelValue;
             this.text = textValue;
             this.listener = listenerValue;
             this.isNew = newValue;
             this.appendUser = appendUserValue;
-            this.regenerate = regenerateValue;
         }
 
         public void run() {
@@ -922,12 +954,11 @@ public class ChatView {
                     Platform.runLater(new ConversationCreated(conversation));
                 }
                 if (appendUser) {
+                    // Persist the prompt before inference so a restart keeps it.
                     ChatMessage userMessage = state.getConversations()
                         .append(conversation.getId(), "user", text);
+                    activeUserId = userMessage.getId();
                     linkPendingAttachments(userMessage);
-                } else if (regenerate) {
-                    state.getConversations().append(conversation.getId(), "tool",
-                        "Branch: regenerating assistant response.");
                 }
 
                 InferenceRequest request = new InferenceRequest();
@@ -941,12 +972,6 @@ public class ChatView {
                     + "Use clear Markdown and concise answers.");
                 List<ChatMessage> history = state.getConversations()
                     .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
-                if (regenerate) {
-                    ArrayList<ChatMessage> trimmed = new ArrayList<ChatMessage>();
-                    trimmed.addAll(history);
-                    removeLastAssistant(trimmed);
-                    history = trimmed;
-                }
                 ContextBuilder builder = new ContextBuilder(state.getTokenizers(), modelId);
                 ContextSnapshot context = builder.build(request.getSystemInstruction(), "", "",
                     history, 32000);
@@ -966,6 +991,75 @@ public class ChatView {
             } catch (Exception error) {
                 listener.onError(error);
             }
+        }
+    }
+
+    private class BranchTask implements Runnable {
+        private final UUID conversationId;
+        private final UUID userMessageId;
+        private final String previousUserText;
+        private final String title;
+        private final ProviderAccount account;
+        private final String modelId;
+
+        BranchTask(UUID conversationValue, UUID userMessageValue, String textValue,
+                   String titleValue, ProviderAccount accountValue, String modelValue) {
+            this.conversationId = conversationValue;
+            this.userMessageId = userMessageValue;
+            this.previousUserText = textValue;
+            this.title = titleValue;
+            this.account = accountValue;
+            this.modelId = modelValue;
+        }
+
+        public void run() {
+            try {
+                UUID branchId = state.getConversationBrancher()
+                    .branch(conversationId, userMessageId, title);
+                List<Conversation> conversations = state.getConversations().list(PAGE_SIZE, 0);
+                Platform.runLater(new BranchSucceeded(branchId, conversations,
+                    previousUserText, account, modelId));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not branch conversation: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class BranchSucceeded implements Runnable {
+        private final UUID branchId;
+        private final List<Conversation> conversations;
+        private final String text;
+        private final ProviderAccount account;
+        private final String modelId;
+
+        BranchSucceeded(UUID idValue, List<Conversation> value, String textValue,
+                        ProviderAccount accountValue, String modelValue) {
+            this.branchId = idValue;
+            this.conversations = value;
+            this.text = textValue;
+            this.account = accountValue;
+            this.modelId = modelValue;
+        }
+
+        public void run() {
+            cachedConversations.clear();
+            cachedConversations.addAll(conversations);
+            searchField.clear();
+            applyFilter("");
+            int index = conversationIds.indexOf(branchId);
+            if (index < 0) {
+                addToolRow("Could not find the new branch in the sidebar.");
+                return;
+            }
+            pendingAccount = account;
+            pendingModelId = modelId;
+            pendingText = text;
+            pendingBranchId = branchId;
+            pendingRegenerate = true;
+            // Clearing first makes the selection listener fire for the new branch row.
+            conversationList.getSelectionModel().clearSelection();
+            conversationList.getSelectionModel().select(index);
         }
     }
 
@@ -1251,13 +1345,14 @@ public class ChatView {
     }
 
     private class MessageActions extends ContextMenu {
-        MessageActions(String messageText, String previousUserText, boolean assistant) {
+        MessageActions(String messageText, String previousUserText, UUID previousUserId,
+                       boolean assistant) {
             MenuItem copy = new MenuItem("Copy");
             copy.setOnAction(new CopyMessageHandler(messageText));
             this.getItems().add(copy);
             if (assistant) {
                 MenuItem regenerate = new MenuItem("Regenerate");
-                regenerate.setOnAction(new RegenerateHandler(previousUserText));
+                regenerate.setOnAction(new RegenerateHandler(previousUserText, previousUserId));
                 this.getItems().add(regenerate);
             }
             MenuItem pin = new MenuItem("Pin / unpin conversation");
@@ -1291,13 +1386,15 @@ public class ChatView {
 
     private class RegenerateHandler implements EventHandler<ActionEvent> {
         private final String previousUserText;
+        private final UUID previousUserId;
 
-        RegenerateHandler(String value) {
+        RegenerateHandler(String value, UUID userIdValue) {
             this.previousUserText = value == null ? "" : value;
+            this.previousUserId = userIdValue;
         }
 
         public void handle(ActionEvent event) {
-            regenerate(this.previousUserText);
+            regenerate(this.previousUserId, this.previousUserText);
         }
     }
 
