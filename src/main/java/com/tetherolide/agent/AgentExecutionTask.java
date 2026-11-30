@@ -53,6 +53,10 @@ public class AgentExecutionTask implements Runnable {
     private volatile AgentRun run;
     private volatile SubagentManager subagentManager;
     private long eventSequence;
+    private AgentPlan plan;
+    private AgentBudget budget;
+    private String activeStepId;
+    private final HashSet<String> completedStepIds = new HashSet<String>();
 
     public AgentExecutionTask(AgentRequest requestValue, AgentStore storeValue,
                               AgentListener listenerValue, CacheMetrics metricsValue) {
@@ -87,6 +91,7 @@ public class AgentExecutionTask implements Runnable {
         if (budget == null) {
             budget = new AgentBudget();
         }
+        this.budget = budget;
         run = request.getResumeRun();
         if (run == null) {
             run = new AgentRun();
@@ -100,6 +105,13 @@ public class AgentExecutionTask implements Runnable {
         run.setUpdatedAt(System.currentTimeMillis());
         store.saveRun(run);
         listener.onState(run);
+
+        plan = AgentPlan.loadFromMetadata(run.getMetadataJson());
+        loadCompletedSteps();
+        if (plan == null && request.getResumeRun() != null) {
+            // A resume cannot ask the model to restate a plan that may already exist.
+            ensurePlan("");
+        }
 
         ArrayList<ChatMessage> messages = new ArrayList<ChatMessage>();
         ChatMessage first = new ChatMessage();
@@ -138,8 +150,13 @@ public class AgentExecutionTask implements Runnable {
             ContextBuilder builder = request.getTokenizers() == null
                 ? new ContextBuilder()
                 : new ContextBuilder(request.getTokenizers(), request.getModelId());
+            String workspaceInstruction = "Workspace: " + safe(request.getWorkspace());
+            if (plan != null) {
+                // The plan skeleton is stable for the run; live status stays in messages.
+                workspaceInstruction += "\nPLAN\n" + plan.summary();
+            }
             ContextSnapshot context = builder.build(agentInstructions(),
-                "Workspace: " + safe(request.getWorkspace()), toolsJson, messages,
+                workspaceInstruction, toolsJson, messages,
                 budget.getMaxOutputTokens() * 4);
             InferenceRequest inference = new InferenceRequest();
             inference.setAccount(request.getAccount());
@@ -193,8 +210,17 @@ public class AgentExecutionTask implements Runnable {
                 listener.onOutput(answer);
             }
 
+            if (plan == null) {
+                ensurePlan(answer);
+            }
+            beginNextStep();
+
             List<ToolInvocation> calls = AgentJson.extractCalls(collector.getToolText());
             if (calls.isEmpty()) {
+                // No tool call means the model is done; close the active step first.
+                if (activeStepId != null) {
+                    completeActiveStep();
+                }
                 if (!moveTo(AgentState.COMPLETED)) {
                     return;
                 }
@@ -243,6 +269,7 @@ public class AgentExecutionTask implements Runnable {
             }
             saveCheckpoint(iteration, "tool");
             emitEvent("checkpoint", "{\"iteration\":" + iteration + "}");
+            completeActiveStep();
         }
         fail("Iteration budget exhausted");
     }
@@ -528,7 +555,10 @@ public class AgentExecutionTask implements Runnable {
 
     private String agentInstructions() {
         return "You are Tetherolide's native agent. Work in the stated workspace. "
-            + "State a short plan, then use the available tools to make real changes. "
+            + "On your first response, " + AgentPlanner.PLAN_CONTRACT
+            + " If no valid plan is returned, a bounded fallback plan is used. "
+            + "Follow the plan in dependency order: do not begin a step before its "
+            + "dependencies are complete, and report progress through the tools. "
             + "Use delegate_subagent for bounded independent subtasks. "
             + "Never print credentials. Verify your work and finish with a concise summary.";
     }
@@ -589,6 +619,117 @@ public class AgentExecutionTask implements Runnable {
             }
         }
         return keys;
+    }
+
+    private void loadCompletedSteps() {
+        List<AgentEvent> events = store.loadEvents(run.getId());
+        for (int index = 0; index < events.size(); index++) {
+            AgentEvent event = events.get(index);
+            if (!"plan_step_completed".equals(event.getEventType())) {
+                continue;
+            }
+            String id = AgentJson.field(event.getPayloadJson(), "id");
+            if (id.length() > 0) {
+                completedStepIds.add(id);
+            }
+        }
+        if (plan == null) {
+            return;
+        }
+        List<PlanStep> steps = plan.getSteps();
+        for (int index = 0; index < steps.size(); index++) {
+            PlanStep step = steps.get(index);
+            if (PlanStep.STATUS_COMPLETED.equals(step.getStatus())) {
+                completedStepIds.add(step.getId());
+            }
+        }
+    }
+
+    private void ensurePlan(String modelText) {
+        if (plan != null) {
+            return;
+        }
+        AgentPlanner planner = new AgentPlanner();
+        plan = planner.plan(request.getTask(), request.getWorkspace(), toolNames(), budget,
+            modelText);
+        StringBuilder payload = new StringBuilder("{\"version\":");
+        payload.append(AgentPlan.VERSION).append(",\"source\":");
+        payload.append(quote(plan.getSource())).append(",\"steps\":");
+        payload.append(plan.getSteps().size()).append(",\"plan\":");
+        payload.append(quote(plan.toJson())).append('}');
+        emitEvent("plan_created", payload.toString());
+        persistPlan();
+    }
+
+    private void persistPlan() {
+        run.setMetadataJson(AgentPlan.storeInMetadata(run.getMetadataJson(), plan));
+        run.setUpdatedAt(System.currentTimeMillis());
+        store.saveRun(run);
+    }
+
+    private ArrayList<String> toolNames() {
+        ArrayList<String> names = new ArrayList<String>();
+        if (request.getTools() != null) {
+            List<Tool> tools = request.getTools().all();
+            for (int index = 0; index < tools.size(); index++) {
+                names.add(tools.get(index).name());
+            }
+        }
+        names.add(DELEGATE_TOOL);
+        return names;
+    }
+
+    private void beginNextStep() {
+        activeStepId = null;
+        if (plan == null) {
+            return;
+        }
+        List<PlanStep> steps = plan.getSteps();
+        for (int index = 0; index < steps.size(); index++) {
+            PlanStep step = steps.get(index);
+            if (!PlanStep.STATUS_PENDING.equals(step.getStatus())
+                || !dependenciesMet(step)) {
+                continue;
+            }
+            step.setStatus(PlanStep.STATUS_ACTIVE);
+            activeStepId = step.getId();
+            emitEvent("plan_step_started", stepPayload(step, index));
+            persistPlan();
+            return;
+        }
+    }
+
+    private boolean dependenciesMet(PlanStep step) {
+        List<String> dependencies = step.getDependsOn();
+        for (int index = 0; index < dependencies.size(); index++) {
+            if (!completedStepIds.contains(dependencies.get(index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void completeActiveStep() {
+        if (activeStepId == null || plan == null) {
+            return;
+        }
+        List<PlanStep> steps = plan.getSteps();
+        for (int index = 0; index < steps.size(); index++) {
+            PlanStep step = steps.get(index);
+            if (!activeStepId.equals(step.getId())) {
+                continue;
+            }
+            step.setStatus(PlanStep.STATUS_COMPLETED);
+            completedStepIds.add(activeStepId);
+            emitEvent("plan_step_completed", stepPayload(step, index));
+            persistPlan();
+            break;
+        }
+        activeStepId = null;
+    }
+
+    private String stepPayload(PlanStep step, int index) {
+        return "{\"id\":" + quote(step.getId()) + ",\"index\":" + index + "}";
     }
 
     private void emitEvent(String type, String payload) {
