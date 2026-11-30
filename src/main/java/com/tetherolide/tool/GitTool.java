@@ -8,6 +8,9 @@ import java.util.List;
 /** Runs read-only and mutating Git operations through explicit argv. */
 public final class GitTool extends ToolBase {
 
+    private static final int MAX_CONFLICT_FILES = 50;
+    private static final int MAX_STAGE_ENTRIES = 200;
+
     public GitTool(Path workspace) {
         super(workspace);
     }
@@ -17,7 +20,7 @@ public final class GitTool extends ToolBase {
     }
 
     public String description() {
-        return "Run status, diff, log, branch, add or commit in the workspace repository.";
+        return "Run status, diff, log, branch, conflicts, add or commit in the workspace repository.";
     }
 
     public String inputSchemaJson() {
@@ -64,6 +67,10 @@ public final class GitTool extends ToolBase {
         } else if (action.equals("branch")) {
             argv.add("branch");
             argv.add("--list");
+        } else if (action.equals("conflicts")) {
+            argv.add("diff");
+            argv.add("--name-only");
+            argv.add("--diff-filter=U");
         } else if (action.equals("add")) {
             argv.add("add");
             argv.add("--");
@@ -89,7 +96,117 @@ public final class GitTool extends ToolBase {
 
         int timeout = arguments.integer("timeout", 30, 120);
         CommandOutput output = CommandRunner.run(this.workspace, argv, timeout);
+        if (action.equals("conflicts")) {
+            return conflictsResult(output, timeout);
+        }
         return result(output, action, timeout);
+    }
+
+    private ToolResult conflictsResult(CommandOutput output, int timeout) {
+        if (output.getError().length() > 0 || output.isTimedOut()) {
+            return result(output, "conflicts", timeout);
+        }
+        if (output.getExitCode() != 0) {
+            ToolResult failure = ToolResult.failure(output.getOutput().trim());
+            failure.setDataJson(conflictsData(output, 0, 0, output.isTruncated()));
+            return failure;
+        }
+
+        StringBuilder files = new StringBuilder();
+        int fileCount = 0;
+        int stageCount = 0;
+        boolean truncated = output.isTruncated();
+        String[] lines = output.getOutput().split("\n");
+        for (int index = 0; index < lines.length; index++) {
+            String name = lines[index].trim();
+            if (name.length() == 0) {
+                continue;
+            }
+            if (fileCount >= MAX_CONFLICT_FILES || stageCount >= MAX_STAGE_ENTRIES) {
+                truncated = true;
+                break;
+            }
+            Path resolved = resolve(name);
+            if (resolved == null) {
+                // why: a path outside the workspace is not reported as a conflict
+                truncated = true;
+                continue;
+            }
+            String file = relative(resolved);
+            CommandOutput stageOutput = CommandRunner.run(this.workspace, stageArgv(file), timeout);
+            if (stageOutput.getError().length() > 0 || stageOutput.isTimedOut()
+                    || stageOutput.getExitCode() != 0) {
+                ToolResult failure = result(stageOutput, "conflicts", timeout);
+                failure.setDataJson(conflictsData(output, fileCount, stageCount, true));
+                return failure;
+            }
+            StringBuilder entries = new StringBuilder();
+            String[] stageLines = stageOutput.getOutput().split("\n");
+            int entriesAdded = 0;
+            for (int stageIndex = 0; stageIndex < stageLines.length; stageIndex++) {
+                String line = stageLines[stageIndex].trim();
+                if (line.length() == 0) {
+                    continue;
+                }
+                int tab = line.indexOf('\t');
+                if (tab < 0) {
+                    continue;
+                }
+                String[] fields = line.substring(0, tab).trim().split(" +");
+                if (fields.length < 3) {
+                    continue;
+                }
+                int stage;
+                try {
+                    stage = Integer.parseInt(fields[2]);
+                } catch (NumberFormatException error) {
+                    continue;
+                }
+                if (stageCount >= MAX_STAGE_ENTRIES) {
+                    truncated = true;
+                    break;
+                }
+                if (entriesAdded > 0) {
+                    entries.append(',');
+                }
+                entries.append("{\"stage\":").append(stage)
+                        .append(",\"mode\":\"").append(Json.escape(fields[0])).append('"')
+                        .append(",\"object\":\"").append(Json.escape(fields[1])).append("\"}");
+                entriesAdded++;
+                stageCount++;
+            }
+            if (stageOutput.isTruncated()) {
+                truncated = true;
+            }
+            if (files.length() > 0) {
+                files.append(',');
+            }
+            files.append("{\"path\":\"").append(Json.escape(file))
+                    .append("\",\"stages\":[").append(entries).append("]}");
+            fileCount++;
+        }
+
+        String data = "{\"action\":\"conflicts\",\"truncated\":" + truncated
+                + ",\"files\":[" + files + "]}";
+        ToolResult success = ToolResult.success(data);
+        success.setDataJson(conflictsData(output, fileCount, stageCount, truncated));
+        return success;
+    }
+
+    private List<String> stageArgv(String file) {
+        List<String> argv = new ArrayList<String>();
+        argv.add("git");
+        argv.add("ls-files");
+        argv.add("-u");
+        argv.add("--");
+        argv.add(file);
+        return argv;
+    }
+
+    private String conflictsData(CommandOutput output, int fileCount, int stageCount, boolean truncated) {
+        return "{\"action\":\"conflicts\",\"exitCode\":" + output.getExitCode()
+                + ",\"timedOut\":" + output.isTimedOut() + ",\"truncated\":" + truncated
+                + ",\"fileCount\":" + fileCount + ",\"stageCount\":" + stageCount + "}";
     }
 
     private String pathArgument(Arguments arguments) {
