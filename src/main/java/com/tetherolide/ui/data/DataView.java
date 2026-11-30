@@ -26,8 +26,10 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import java.io.File;
 import java.nio.file.Path;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Local backup, verification and restore controls with confirmation-gated changes. */
 public class DataView {
@@ -37,8 +39,10 @@ public class DataView {
     private final AppState state;
     private final BackupService backups;
     private final ScrollPane root = new ScrollPane();
-    private final ExecutorService background = Executors.newSingleThreadExecutor(
-        new UiThreadFactory("data"));
+    // A bounded queue keeps repeated clicks from accumulating backup work.
+    private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
+        TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
+        new UiThreadFactory("data"), new ThreadPoolExecutor.AbortPolicy());
 
     private final TextField destinationField = new TextField();
     private final TextField verifyPathField = new TextField();
@@ -212,6 +216,16 @@ public class DataView {
         backupResult.getChildren().add(statTile("Last backup", lastBackupValue));
     }
 
+    private boolean submit(Runnable task, Label statusLabel) {
+        try {
+            background.execute(task);
+            return true;
+        } catch (RejectedExecutionException error) {
+            statusLabel.setText("Too many pending tasks; try again shortly.");
+            return false;
+        }
+    }
+
     // Dialogs only run on the FX thread; the work itself is submitted to the pool.
     private Window window() {
         Scene scene = root.getScene();
@@ -245,7 +259,9 @@ public class DataView {
             Path target = destinationDirectory;
             createBackupButton.setDisable(true);
             backupStatus.setText("Creating backup...");
-            background.execute(new BackupTask(target));
+            if (!submit(new BackupTask(target), backupStatus)) {
+                createBackupButton.setDisable(false);
+            }
         }
     }
 
@@ -294,7 +310,9 @@ public class DataView {
             Path target = verifyDirectory;
             verifyButton.setDisable(true);
             verifyStatus.setText("Verifying...");
-            background.execute(new VerifyTask(target));
+            if (!submit(new VerifyTask(target), verifyStatus)) {
+                verifyButton.setDisable(false);
+            }
         }
     }
 
@@ -318,7 +336,11 @@ public class DataView {
             restoreButton.setDisable(true);
             chooseRestoreTargetButton.setDisable(true);
             restoreStatus.setText("Restoring into " + target + "...");
-            background.execute(new RestoreTask(source, target));
+            if (!submit(new RestoreTask(source, target), restoreStatus)) {
+                restoreRunning = false;
+                restoreButton.setDisable(!CONFIRM_WORD.equals(confirmField.getText()));
+                chooseRestoreTargetButton.setDisable(false);
+            }
         }
     }
 

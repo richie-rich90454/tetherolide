@@ -40,8 +40,10 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Library environment: editable knowledge items and indexed conversation search. */
 public class LibraryView {
@@ -49,8 +51,10 @@ public class LibraryView {
     private static final int PAGE_SIZE = 25;
 
     private final AppState state;
-    private final ExecutorService background = Executors.newSingleThreadExecutor(
-        new UiThreadFactory("library"));
+    // A bounded queue keeps repeated clicks from accumulating database work.
+    private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
+        TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
+        new UiThreadFactory("library"), new ThreadPoolExecutor.AbortPolicy());
 
     private final ToggleGroup sourceGroup = new ToggleGroup();
     private final ToggleButton knowledgeToggle = new ToggleButton("All knowledge");
@@ -222,6 +226,16 @@ public class LibraryView {
         return new Date(millis).toString();
     }
 
+    private boolean submit(Runnable task) {
+        try {
+            background.execute(task);
+            return true;
+        } catch (RejectedExecutionException error) {
+            status.setText("Too many pending tasks; try again shortly.");
+            return false;
+        }
+    }
+
     private void runSearch() {
         String term = readQuery();
         if (conversationMode) {
@@ -230,7 +244,7 @@ public class LibraryView {
             return;
         }
         status.setText("Loading knowledge in the background...");
-        background.execute(new LoadKnowledgeTask(term));
+        submit(new LoadKnowledgeTask(term));
     }
 
     private void runConversationPage(int offset, String term) {
@@ -244,7 +258,7 @@ public class LibraryView {
             return;
         }
         status.setText("Searching conversations in the background...");
-        background.execute(new SearchConversationsTask(term, offset));
+        submit(new SearchConversationsTask(term, offset));
     }
 
     // Database work stays here so it never runs on the JavaFX application thread.
@@ -445,7 +459,7 @@ public class LibraryView {
             List<String> tags = parseTags(tagsField.getText());
             String term = readQuery();
             status.setText("Adding knowledge in the background...");
-            background.execute(new AddKnowledgeTask(title.trim(), sourceType, text, tags, term));
+            submit(new AddKnowledgeTask(title.trim(), sourceType, text, tags, term));
             titleField.clear();
             textField.clear();
             tagsField.clear();
@@ -469,7 +483,7 @@ public class LibraryView {
             UUID id = selectedKnowledge.getId();
             String term = readQuery();
             status.setText("Deleting knowledge in the background...");
-            background.execute(new DeleteKnowledgeTask(id, term));
+            submit(new DeleteKnowledgeTask(id, term));
         }
     }
 

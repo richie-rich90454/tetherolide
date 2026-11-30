@@ -25,6 +25,7 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Parent;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
@@ -44,8 +45,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Provider center: accounts, credentials by reference, and model discovery. */
 public class ProvidersView {
@@ -75,8 +78,18 @@ public class ProvidersView {
     private final EmptyState modelEmpty = new EmptyState("models", "No discovered models",
         "Select an account, then choose Discover models.");
     private final Label status = new Label("Ready");
-    private final ExecutorService background = Executors.newSingleThreadExecutor(
-        new UiThreadFactory("providers"));
+    private final Button addButton = Ui.button("Add account", "primary-button", new AddHandler());
+    private final Button signInButton = Ui.button("Start sign-in", "ghost-button",
+        new SignInHandler());
+    private final Button discoverButton = Ui.button("Discover models", "ghost-button",
+        new DiscoverHandler());
+    private final Button deleteButton = Ui.button("Delete account", "danger-button",
+        new DeleteHandler());
+    // A bounded queue keeps rapid clicks from stacking credential and database work.
+    private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
+        TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
+        new UiThreadFactory("providers"), new ThreadPoolExecutor.AbortPolicy());
+    private boolean applyingSnapshot;
 
     public ProvidersView(AppState stateValue) {
         this.state = stateValue;
@@ -123,7 +136,7 @@ public class ProvidersView {
         if (ids.size() > 0) {
             providerBox.getSelectionModel().select(0);
         }
-        refresh();
+        submit(new RefreshTask(null));
     }
 
     public Parent root() {
@@ -198,11 +211,7 @@ public class ProvidersView {
             form.add(keyField, 1, row);
             row++;
         }
-        HBox actions = new HBox(8,
-            Ui.button("Add account", "primary-button", new AddHandler()),
-            Ui.button("Start sign-in", "ghost-button", new SignInHandler()),
-            Ui.button("Discover models", "ghost-button", new DiscoverHandler()),
-            Ui.button("Delete account", "danger-button", new DeleteHandler()));
+        HBox actions = new HBox(8, addButton, signInButton, discoverButton, deleteButton);
         form.add(actions, 1, row);
         return form;
     }
@@ -216,51 +225,84 @@ public class ProvidersView {
         formHost.getChildren().setAll(form());
     }
 
-    private void refresh() {
+    private boolean submit(Runnable task) {
+        try {
+            background.execute(task);
+            return true;
+        } catch (RejectedExecutionException error) {
+            status.setText("Too many pending tasks; try again shortly.");
+            return false;
+        }
+    }
+
+    // Database reads stay off the JavaFX application thread.
+    private AccountSnapshot loadSnapshot(UUID focusValue) {
+        ArrayList<ProviderAccount> found = new ArrayList<ProviderAccount>(
+            state.getProviders().listAccounts());
+        UUID focus = focusValue;
+        if (focus == null && found.size() > 0) {
+            focus = found.get(0).getId();
+        }
+        ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>();
+        if (focus != null) {
+            models.addAll(state.getProviders().models(focus));
+        }
+        return new AccountSnapshot(found, models, focus);
+    }
+
+    private UUID selectedAccountId() {
+        int index = accountList.getSelectionModel().getSelectedIndex();
+        if (index < 0 || index >= accounts.size()) {
+            return null;
+        }
+        return accounts.get(index).getId();
+    }
+
+    private void applySnapshot(AccountSnapshot snapshot) {
         accounts.clear();
-        accounts.addAll(state.getProviders().listAccounts());
+        accounts.addAll(snapshot.getAccounts());
         accountNames.clear();
         for (int index = 0; index < accounts.size(); index++) {
             accountNames.add(accounts.get(index).getDisplayName());
         }
         accountContent.getChildren().setAll(accounts.isEmpty() ? accountEmpty : accountList);
-        int selected = accountList.getSelectionModel().getSelectedIndex();
-        if (selected < 0 || selected >= accounts.size()) {
-            selected = accounts.size() > 0 ? 0 : -1;
-            accountList.getSelectionModel().select(selected);
-        }
-        showModels();
-    }
-
-    private void showModels() {
-        modelNames.clear();
-        int index = accountList.getSelectionModel().getSelectedIndex();
-        if (index < 0 || index >= accounts.size()) {
-            modelContent.getChildren().setAll(modelEmpty);
-            return;
-        }
-        List<ModelDescriptor> models = state.getProviders().models(accounts.get(index).getId());
-        for (int position = 0; position < models.size(); position++) {
-            modelNames.add(models.get(position).getId());
-        }
-        modelContent.getChildren().setAll(models.isEmpty() ? modelEmpty : modelList);
-    }
-
-    private void selectAccount(UUID id) {
-        for (int index = 0; index < accounts.size(); index++) {
-            if (id.equals(accounts.get(index).getId())) {
-                accountList.getSelectionModel().select(index);
-                return;
+        UUID focus = snapshot.getFocusId();
+        int selected = -1;
+        if (focus != null) {
+            for (int index = 0; index < accounts.size(); index++) {
+                if (focus.equals(accounts.get(index).getId())) {
+                    selected = index;
+                }
             }
         }
+        applyingSnapshot = true;
+        accountList.getSelectionModel().select(selected);
+        applyingSnapshot = false;
+        if (selected < 0) {
+            modelNames.clear();
+            modelContent.getChildren().setAll(modelEmpty);
+        } else {
+            applyModels(focus, snapshot.getModels());
+        }
+    }
+
+    private void applyModels(UUID accountId, ArrayList<ModelDescriptor> models) {
+        if (accountId == null || !accountId.equals(selectedAccountId())) {
+            return;
+        }
+        modelNames.clear();
+        for (int index = 0; index < models.size(); index++) {
+            modelNames.add(models.get(index).getId());
+        }
+        modelContent.getChildren().setAll(models.isEmpty() ? modelEmpty : modelList);
     }
 
     private void discoverInBackground(UUID id) {
         try {
             int count = state.getProviders().discover(id);
-            Platform.runLater(new DiscoveryPosted(count, null));
+            Platform.runLater(new DiscoveryPosted(count, null, id));
         } catch (Exception error) {
-            Platform.runLater(new DiscoveryPosted(0, error.getMessage()));
+            Platform.runLater(new DiscoveryPosted(0, error.getMessage(), id));
         }
     }
 
@@ -271,36 +313,24 @@ public class ProvidersView {
                 status.setText("Select a provider first.");
                 return;
             }
-            try {
-                ProviderAccount account;
-                if (oauthSelected()) {
-                    String mode = authTypeBox.getSelectionModel().getSelectedItem();
-                    OAuthConfig config = new OAuthConfig();
-                    config.setAuthorizeUrl(authorizeUrlField.getText());
-                    config.setTokenUrl(tokenUrlField.getText());
-                    config.setClientId(clientIdField.getText());
-                    config.setRedirectUri(redirectUriField.getText());
-                    config.setScopes(scopesField.getText());
-                    config.setDeviceAuthorizationUrl(deviceUrlField.getText());
-                    config.setUsePkce("oauth-authorization-code-pkce".equals(mode));
-                    account = state.getProviders().addOAuthAccount(provider,
-                        nameField.getText(), endpointField.getText(), mode, config);
-                    authorizeUrlField.clear();
-                    tokenUrlField.clear();
-                    clientIdField.clear();
-                    redirectUriField.clear();
-                    scopesField.clear();
-                    deviceUrlField.clear();
-                } else {
-                    account = state.getProviders().addAccount(provider,
-                        nameField.getText(), endpointField.getText(), keyField.getText());
-                    keyField.clear();
-                }
-                refresh();
-                selectAccount(account.getId());
-                status.setText("Added " + account.getDisplayName() + ".");
-            } catch (Exception error) {
-                status.setText("Could not add the account: " + error.getMessage());
+            String mode = authTypeBox.getSelectionModel().getSelectedItem();
+            boolean oauth = oauthSelected();
+            OAuthConfig config = null;
+            if (oauth) {
+                config = new OAuthConfig();
+                config.setAuthorizeUrl(authorizeUrlField.getText());
+                config.setTokenUrl(tokenUrlField.getText());
+                config.setClientId(clientIdField.getText());
+                config.setRedirectUri(redirectUriField.getText());
+                config.setScopes(scopesField.getText());
+                config.setDeviceAuthorizationUrl(deviceUrlField.getText());
+                config.setUsePkce("oauth-authorization-code-pkce".equals(mode));
+            }
+            addButton.setDisable(true);
+            AddTask task = new AddTask(provider, nameField.getText(), endpointField.getText(),
+                keyField.getText(), mode, config, oauth);
+            if (!submit(task)) {
+                addButton.setDisable(false);
             }
         }
     }
@@ -325,18 +355,10 @@ public class ProvidersView {
                 status.setText("This account does not use an OAuth sign-in flow.");
                 return;
             }
-            try {
-                UUID id = account.getId();
-                OAuthConfig config = state.getProviders().oauthConfig(id);
-                OAuthSession session = state.getProviders().oauthSession(id);
-                if ("device-code".equals(mode)) {
-                    status.setText("Starting device sign-in...");
-                    background.execute(new DeviceFlowTask(config, session));
-                } else {
-                    startCodeSignIn(config, session);
-                }
-            } catch (Exception error) {
-                status.setText("Could not start sign-in: " + error.getMessage());
+            signInButton.setDisable(true);
+            status.setText("Loading sign-in details in the background...");
+            if (!submit(new LoadSignInTask(account.getId(), mode))) {
+                signInButton.setDisable(false);
             }
         }
     }
@@ -353,12 +375,16 @@ public class ProvidersView {
             input.setHeaderText("Paste the authorization code from the redirect URL");
             String code = input.showAndWait().orElse("");
             if (code.trim().length() == 0) {
+                signInButton.setDisable(false);
                 status.setText("Sign-in canceled; no authorization code was entered.");
                 return;
             }
             status.setText("Exchanging the authorization code in the background...");
-            background.execute(new ExchangeTask(config, session, code.trim(), verifier));
+            if (!submit(new ExchangeTask(config, session, code.trim(), verifier))) {
+                signInButton.setDisable(false);
+            }
         } catch (Exception error) {
+            signInButton.setDisable(false);
             status.setText("Could not start sign-in: " + error.getMessage());
         }
     }
@@ -384,7 +410,10 @@ public class ProvidersView {
             }
             UUID id = accounts.get(index).getId();
             status.setText("Discovering models in the background...");
-            background.execute(new DiscoverTask(id));
+            discoverButton.setDisable(true);
+            if (!submit(new DiscoverTask(id))) {
+                discoverButton.setDisable(false);
+            }
         }
     }
 
@@ -395,12 +424,10 @@ public class ProvidersView {
                 status.setText("Select an account first.");
                 return;
             }
-            try {
-                state.getProviders().deleteAccount(accounts.get(index).getId());
-                refresh();
-                status.setText("Account deleted.");
-            } catch (Exception error) {
-                status.setText("Could not delete the account: " + error.getMessage());
+            UUID id = accounts.get(index).getId();
+            deleteButton.setDisable(true);
+            if (!submit(new DeleteTask(id))) {
+                deleteButton.setDisable(false);
             }
         }
     }
@@ -414,26 +441,263 @@ public class ProvidersView {
         }
 
         public void run() {
-            discoverInBackground(id);
+            discoverInBackground(this.id);
+        }
+    }
+
+    private class RefreshTask implements Runnable {
+        private final UUID focus;
+
+        RefreshTask(UUID focusValue) {
+            this.focus = focusValue;
+        }
+
+        public void run() {
+            try {
+                Platform.runLater(new RefreshPosted(loadSnapshot(this.focus), null));
+            } catch (Exception error) {
+                Platform.runLater(new RefreshPosted(null, error.getMessage()));
+            }
+        }
+    }
+
+    private class RefreshPosted implements Runnable {
+        private final AccountSnapshot snapshot;
+        private final String error;
+
+        RefreshPosted(AccountSnapshot snapshotValue, String errorValue) {
+            this.snapshot = snapshotValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            if (this.error != null) {
+                status.setText("Could not refresh accounts: " + this.error);
+                return;
+            }
+            applySnapshot(this.snapshot);
+        }
+    }
+
+    private class AddTask implements Runnable {
+        private final String provider;
+        private final String name;
+        private final String endpoint;
+        private final String key;
+        private final String mode;
+        private final OAuthConfig config;
+        private final boolean oauth;
+
+        AddTask(String providerValue, String nameValue, String endpointValue, String keyValue,
+                String modeValue, OAuthConfig configValue, boolean oauthValue) {
+            this.provider = providerValue;
+            this.name = nameValue;
+            this.endpoint = endpointValue;
+            this.key = keyValue;
+            this.mode = modeValue;
+            this.config = configValue;
+            this.oauth = oauthValue;
+        }
+
+        public void run() {
+            try {
+                ProviderAccount account;
+                if (this.oauth) {
+                    account = state.getProviders().addOAuthAccount(this.provider, this.name,
+                        this.endpoint, this.mode, this.config);
+                } else {
+                    account = state.getProviders().addAccount(this.provider, this.name,
+                        this.endpoint, this.key);
+                }
+                Platform.runLater(new AddPosted(account, loadSnapshot(account.getId()),
+                    this.oauth, null));
+            } catch (Exception error) {
+                Platform.runLater(new AddPosted(null, null, this.oauth, error.getMessage()));
+            }
+        }
+    }
+
+    private class AddPosted implements Runnable {
+        private final ProviderAccount account;
+        private final AccountSnapshot snapshot;
+        private final boolean oauth;
+        private final String error;
+
+        AddPosted(ProviderAccount accountValue, AccountSnapshot snapshotValue,
+                  boolean oauthValue, String errorValue) {
+            this.account = accountValue;
+            this.snapshot = snapshotValue;
+            this.oauth = oauthValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            addButton.setDisable(false);
+            if (this.error != null) {
+                status.setText("Could not add the account: " + this.error);
+                return;
+            }
+            applySnapshot(this.snapshot);
+            if (this.oauth) {
+                authorizeUrlField.clear();
+                tokenUrlField.clear();
+                clientIdField.clear();
+                redirectUriField.clear();
+                scopesField.clear();
+                deviceUrlField.clear();
+            } else {
+                keyField.clear();
+            }
+            status.setText("Added " + this.account.getDisplayName() + ".");
+        }
+    }
+
+    private class DeleteTask implements Runnable {
+        private final UUID id;
+
+        DeleteTask(UUID value) {
+            this.id = value;
+        }
+
+        public void run() {
+            try {
+                state.getProviders().deleteAccount(this.id);
+                Platform.runLater(new DeletePosted(loadSnapshot(null), null));
+            } catch (Exception error) {
+                Platform.runLater(new DeletePosted(null, error.getMessage()));
+            }
+        }
+    }
+
+    private class DeletePosted implements Runnable {
+        private final AccountSnapshot snapshot;
+        private final String error;
+
+        DeletePosted(AccountSnapshot snapshotValue, String errorValue) {
+            this.snapshot = snapshotValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            deleteButton.setDisable(false);
+            if (this.error != null) {
+                status.setText("Could not delete the account: " + this.error);
+                return;
+            }
+            applySnapshot(this.snapshot);
+            status.setText("Account deleted.");
+        }
+    }
+
+    private class LoadModelsTask implements Runnable {
+        private final UUID id;
+
+        LoadModelsTask(UUID value) {
+            this.id = value;
+        }
+
+        public void run() {
+            try {
+                ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>(
+                    state.getProviders().models(this.id));
+                Platform.runLater(new ModelsPosted(this.id, models));
+            } catch (Exception error) {
+                Platform.runLater(new ModelsPosted(this.id,
+                    new ArrayList<ModelDescriptor>()));
+            }
+        }
+    }
+
+    private class ModelsPosted implements Runnable {
+        private final UUID id;
+        private final ArrayList<ModelDescriptor> models;
+
+        ModelsPosted(UUID value, ArrayList<ModelDescriptor> values) {
+            this.id = value;
+            this.models = values;
+        }
+
+        public void run() {
+            applyModels(this.id, this.models);
         }
     }
 
     private class DiscoveryPosted implements Runnable {
         private final int count;
         private final String error;
+        private final UUID id;
 
-        DiscoveryPosted(int countValue, String errorValue) {
+        DiscoveryPosted(int countValue, String errorValue, UUID idValue) {
             this.count = countValue;
+            this.error = errorValue;
+            this.id = idValue;
+        }
+
+        public void run() {
+            discoverButton.setDisable(false);
+            if (this.error != null) {
+                status.setText("Discovery failed: " + this.error);
+                return;
+            }
+            status.setText("Discovered " + this.count + " model(s).");
+            submit(new RefreshTask(this.id));
+        }
+    }
+
+    // Token configuration reads and network calls stay off the JavaFX thread.
+    private class LoadSignInTask implements Runnable {
+        private final UUID id;
+        private final String mode;
+
+        LoadSignInTask(UUID idValue, String modeValue) {
+            this.id = idValue;
+            this.mode = modeValue;
+        }
+
+        public void run() {
+            try {
+                OAuthConfig config = state.getProviders().oauthConfig(this.id);
+                OAuthSession session = state.getProviders().oauthSession(this.id);
+                Platform.runLater(new SignInReady(this.mode, config, session));
+            } catch (Exception error) {
+                Platform.runLater(new SignInFailed(error.getMessage()));
+            }
+        }
+    }
+
+    private class SignInReady implements Runnable {
+        private final String mode;
+        private final OAuthConfig config;
+        private final OAuthSession session;
+
+        SignInReady(String modeValue, OAuthConfig configValue, OAuthSession sessionValue) {
+            this.mode = modeValue;
+            this.config = configValue;
+            this.session = sessionValue;
+        }
+
+        public void run() {
+            if ("device-code".equals(this.mode)) {
+                status.setText("Starting device sign-in...");
+                if (!submit(new DeviceFlowTask(this.config, this.session))) {
+                    signInButton.setDisable(false);
+                }
+            } else {
+                startCodeSignIn(this.config, this.session);
+            }
+        }
+    }
+
+    private class SignInFailed implements Runnable {
+        private final String error;
+
+        SignInFailed(String errorValue) {
             this.error = errorValue;
         }
 
         public void run() {
-            if (error == null) {
-                refresh();
-                status.setText("Discovered " + count + " model(s).");
-            } else {
-                status.setText("Discovery failed: " + error);
-            }
+            signInButton.setDisable(false);
+            status.setText("Could not start sign-in: " + this.error);
         }
     }
 
@@ -510,6 +774,7 @@ public class ProvidersView {
         }
 
         public void run() {
+            signInButton.setDisable(false);
             if (error == null) {
                 status.setText("Sign-in complete. Tokens are stored by reference.");
             } else {
@@ -521,7 +786,38 @@ public class ProvidersView {
     private class AccountSelectionListener implements ChangeListener<Number> {
         public void changed(ObservableValue<? extends Number> source, Number oldValue,
                             Number newValue) {
-            showModels();
+            if (applyingSnapshot) {
+                return;
+            }
+            UUID id = selectedAccountId();
+            if (id != null) {
+                submit(new LoadModelsTask(id));
+            }
+        }
+    }
+
+    private static class AccountSnapshot {
+        private final ArrayList<ProviderAccount> accounts;
+        private final ArrayList<ModelDescriptor> models;
+        private final UUID focusId;
+
+        AccountSnapshot(ArrayList<ProviderAccount> accountValues,
+                        ArrayList<ModelDescriptor> modelValues, UUID focusValue) {
+            this.accounts = accountValues;
+            this.models = modelValues;
+            this.focusId = focusValue;
+        }
+
+        ArrayList<ProviderAccount> getAccounts() {
+            return this.accounts;
+        }
+
+        ArrayList<ModelDescriptor> getModels() {
+            return this.models;
+        }
+
+        UUID getFocusId() {
+            return this.focusId;
         }
     }
 }

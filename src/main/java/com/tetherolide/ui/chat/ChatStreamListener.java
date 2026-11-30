@@ -8,12 +8,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Coalesces stream deltas into one UI update at a time. */
 public class ChatStreamListener implements StreamListener {
 
+    private static final int MAX_TEXT_CHARS = 256 * 1024;
+
     private final StringBuilder text = new StringBuilder();
     private final AtomicBoolean updatePending = new AtomicBoolean(false);
     private final Runnable updateCallback;
     private volatile TokenUsage usage;
     private volatile String error;
     private volatile boolean complete;
+    private volatile boolean truncated;
 
     public ChatStreamListener(Runnable updateCallbackValue) {
         this.updateCallback = updateCallbackValue;
@@ -25,7 +28,7 @@ public class ChatStreamListener implements StreamListener {
         }
         String type = chunk.getType();
         if (InferenceChunk.DELTA.equals(type)) {
-            text.append(chunk.getText());
+            appendDelta(chunk.getText());
             requestUpdate();
         } else if (InferenceChunk.USAGE.equals(type)) {
             usage = chunk.getUsage();
@@ -36,6 +39,25 @@ public class ChatStreamListener implements StreamListener {
         } else if (InferenceChunk.DONE.equals(type)) {
             complete = true;
             requestUpdate();
+        }
+    }
+
+    private void appendDelta(String delta) {
+        if (delta == null || delta.length() == 0 || truncated) {
+            return;
+        }
+        int room = MAX_TEXT_CHARS - text.length();
+        if (delta.length() > room) {
+            // The cap bounds memory; any delta beyond it is deliberately discarded.
+            if (room > 0) {
+                text.append(delta.substring(0, room));
+            }
+            truncated = true;
+            if (error == null) {
+                error = "Output truncated after " + MAX_TEXT_CHARS + " characters.";
+            }
+        } else {
+            text.append(delta);
         }
     }
 
@@ -74,5 +96,9 @@ public class ChatStreamListener implements StreamListener {
 
     public boolean isComplete() {
         return complete;
+    }
+
+    public boolean isTruncated() {
+        return truncated;
     }
 }
