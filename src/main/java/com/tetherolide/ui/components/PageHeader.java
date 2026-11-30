@@ -5,7 +5,7 @@ import javafx.scene.Node;
 import javafx.scene.layout.VBox;
 
 /** Consistent heading for every secondary environment. */
-public class PageHeader extends VBox {
+public final class PageHeader extends VBox {
 
     public PageHeader(String title, String subtitle, Node actions) {
         getStyleClass().add("page-header");

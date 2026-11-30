@@ -1,6 +1,7 @@
 package com.tetherolide.ui.settings;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
@@ -42,7 +43,7 @@ public class SettingsView {
     private final TextField openCodeField = new TextField();
     private final TextField claudeField = new TextField();
     private final TextField acpField = new TextField();
-    private final Label saveStatus = Ui.muted("");
+    private final Label saveStatus = Ui.status("No changes pending.");
     private final Button saveButton = Ui.button("Save harness settings", "primary-button",
         new SaveHarnessHandler());
     // A bounded queue keeps repeated saves from accumulating database writes.
@@ -64,6 +65,7 @@ public class SettingsView {
         openCodeField.setPromptText("OpenCode server URL");
         claudeField.setPromptText("Path to the Claude Code executable");
         acpField.setPromptText("Path to the ACP executable");
+        FocusSupport.install(saveButton, "Save harness settings");
         submit(new LoadHarnessTask());
     }
 
@@ -139,7 +141,7 @@ public class SettingsView {
             background.execute(task);
             return true;
         } catch (RejectedExecutionException error) {
-            saveStatus.setText("Too many pending tasks; try again shortly.");
+            Ui.setStatusError(saveStatus, "Too many pending tasks; try again shortly.");
             return false;
         }
     }
@@ -175,7 +177,7 @@ public class SettingsView {
             String claude = claudeField.getText();
             String acp = acpField.getText();
             saveButton.setDisable(true);
-            saveStatus.setText("Saving...");
+            Ui.setStatus(saveStatus, "Saving...");
             if (!submit(new SaveHarnessTask(codex, openCode, claude, acp))) {
                 saveButton.setDisable(false);
             }
@@ -257,9 +259,9 @@ public class SettingsView {
         public void run() {
             saveButton.setDisable(false);
             if (error == null) {
-                saveStatus.setText("Saved. Restart to apply changes.");
+                Ui.setStatusSuccess(saveStatus, "Saved. Restart to apply changes.");
             } else {
-                saveStatus.setText("Could not save: " + error);
+                Ui.setStatusError(saveStatus, "Could not save: " + error);
             }
         }
     }
@@ -272,7 +274,7 @@ public class SettingsView {
         }
 
         public void run() {
-            saveStatus.setText(this.error);
+            Ui.setStatusError(saveStatus, this.error);
         }
     }
 }

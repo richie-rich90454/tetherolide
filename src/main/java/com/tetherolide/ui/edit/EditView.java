@@ -11,6 +11,7 @@ import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.Project;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.policy.PermissionRequest;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -70,7 +71,9 @@ public class EditView {
     private final ArrayList<ProviderAccount> modelAccounts = new ArrayList<ProviderAccount>();
     private final ObservableList<TimelineRow> eventItems = FXCollections.observableArrayList();
     private final ListView<TimelineRow> timeline = new ListView<TimelineRow>(eventItems);
-    private final Label status = new Label("Idle");
+    private final Label status = Ui.status("Idle");
+    private final Label selectionLabel = Ui.muted("Project: none    Model: none");
+    private final Label approvalToolLabel = Ui.muted("Tool awaiting approval: none");
     private final Label pendingText = Ui.muted("No operation is waiting for approval.");
     private final Label summaryState = Ui.muted("State: idle");
     private final Label summaryOutput = new Label("");
@@ -78,6 +81,8 @@ public class EditView {
         "Run a task to see the final state and response here.");
     private final Button allowButton = Ui.button("Allow once", "primary-button", new AllowHandler());
     private final Button denyButton = Ui.button("Deny", "danger-button", new DenyHandler());
+    private final Button runButton = Ui.button("Run", "primary-button", new RunHandler());
+    private final Button cancelButton = Ui.button("Cancel", "danger-button", new CancelHandler());
     private final WorkbenchApprovalHandler approvals = new WorkbenchApprovalHandler();
     private final SectionCard approvalCard;
     private VBox leftColumn;
@@ -102,15 +107,26 @@ public class EditView {
         status.getStyleClass().add("status-pill");
         summaryOutput.setWrapText(true);
         timeline.getStyleClass().add("timeline");
+        timeline.setAccessibleText("Agent event timeline");
         timeline.setCellFactory(new TimelineCellFactory());
         timeline.setPlaceholder(new EmptyState("agents", "No events yet",
             "Events from the native agent will appear here as it works."));
         approvalCard = createApprovalCard();
         setApprovalPending(false);
+        projectBox.setPromptText("No project selected");
+        modelBox.setPromptText("No model discovered");
+        modelBox.getSelectionModel().selectedItemProperty().addListener(
+            new ModelSelectionListener());
+        FocusSupport.install(runButton, "Run the agent");
+        FocusSupport.install(cancelButton, "Cancel the active run");
+        FocusSupport.install(allowButton, "Allow the pending operation once");
+        FocusSupport.install(denyButton, "Deny the pending operation");
         refreshModels();
         projectBox.setItems(projectItems);
         projectBox.getSelectionModel().selectedItemProperty().addListener(
             new ProjectSelectionListener());
+        setRunning(false);
+        updateSelectionLabel();
         reloadProjects();
     }
 
@@ -177,8 +193,8 @@ public class EditView {
         controls.getChildren().add(Ui.muted("Model"));
         controls.getChildren().add(modelBox);
         controls.getChildren().add(Ui.spacer());
-        controls.getChildren().add(Ui.button("Run", "primary-button", new RunHandler()));
-        controls.getChildren().add(Ui.button("Cancel", "danger-button", new CancelHandler()));
+        controls.getChildren().add(runButton);
+        controls.getChildren().add(cancelButton);
 
         HBox statusRow = new HBox(8);
         statusRow.getChildren().add(Ui.muted("Status"));
@@ -187,6 +203,7 @@ public class EditView {
         body.getChildren().add(projectBar);
         body.getChildren().add(workspaceBar);
         body.getChildren().add(controls);
+        body.getChildren().add(selectionLabel);
         body.getChildren().add(statusRow);
         return new SectionCard("Run configuration",
             "Choose a workspace and model, then start the native agent.", body);
@@ -219,6 +236,7 @@ public class EditView {
         HBox actions = new HBox(8);
         actions.getChildren().add(allowButton);
         actions.getChildren().add(denyButton);
+        body.getChildren().add(approvalToolLabel);
         body.getChildren().add(pendingText);
         body.getChildren().add(actions);
         return new SectionCard("Permissions",
@@ -280,6 +298,7 @@ public class EditView {
         if (ids.size() > 0) {
             modelBox.getSelectionModel().select(0);
         }
+        updateSelectionLabel();
     }
 
     private void reloadProjects() {
@@ -357,7 +376,8 @@ public class EditView {
         showSummaryPlaceholder(true);
         setStatus("Submitting run...");
         runId = state.getAgents().submit(request, new WorkbenchAgentListener());
-        setStatus("Run " + runId + " queued");
+        setRunning(true);
+        setStatusSuccess("Run " + runId + " queued");
     }
 
     // shortcut: invalid budget text keeps the default until the field is corrected.
@@ -370,7 +390,30 @@ public class EditView {
     }
 
     private void setStatus(String text) {
-        status.setText(text);
+        Ui.setStatus(status, text);
+    }
+
+    private void setStatusSuccess(String text) {
+        Ui.setStatusSuccess(status, text);
+    }
+
+    private void setStatusError(String text) {
+        Ui.setStatusError(status, text);
+    }
+
+    private void setRunning(boolean running) {
+        runButton.setDisable(running);
+        cancelButton.setDisable(!running);
+    }
+
+    private void updateSelectionLabel() {
+        Project project = projectBox.getSelectionModel().getSelectedItem();
+        int index = modelBox.getSelectionModel().getSelectedIndex();
+        String account = index >= 0 && index < modelAccounts.size()
+            ? modelAccounts.get(index).getDisplayName() : "none";
+        String model = modelBox.getSelectionModel().getSelectedItem();
+        selectionLabel.setText("Project: " + (project == null ? "none" : project.getName())
+            + "    Model: " + (model == null ? "none" : model + " on " + account));
     }
 
     private void showSummaryPlaceholder(boolean visible) {
@@ -442,6 +485,14 @@ public class EditView {
                     && newValue.getRootPath().length() > 0) {
                 workspace.setText(newValue.getRootPath());
             }
+            updateSelectionLabel();
+        }
+    }
+
+    private class ModelSelectionListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            updateSelectionLabel();
         }
     }
 
@@ -534,6 +585,7 @@ public class EditView {
             if (projectItems.size() > 0) {
                 projectBox.getSelectionModel().select(0);
             }
+            updateSelectionLabel();
         }
     }
 
@@ -607,6 +659,7 @@ public class EditView {
         public void handle(ActionEvent event) {
             if (runId != null) {
                 state.getAgents().cancel(runId);
+                cancelButton.setDisable(true);
                 setStatus("Cancellation requested");
             }
         }
@@ -694,6 +747,36 @@ public class EditView {
         }
     }
 
+    private class SetStatusSuccess implements Runnable {
+        private final String text;
+
+        SetStatusSuccess(String textValue) {
+            this.text = textValue;
+        }
+
+        public void run() {
+            setStatusSuccess(text);
+        }
+    }
+
+    private class SetStatusError implements Runnable {
+        private final String text;
+
+        SetStatusError(String textValue) {
+            this.text = textValue;
+        }
+
+        public void run() {
+            setStatusError(text);
+        }
+    }
+
+    private class FinishRun implements Runnable {
+        public void run() {
+            setRunning(false);
+        }
+    }
+
     private class SetSummary implements Runnable {
         private final String stateText;
         private final String outputText;
@@ -734,14 +817,16 @@ public class EditView {
         public void onComplete(AgentRun run) {
             String name = run.getState() == null ? "UNKNOWN" : run.getState().name();
             Platform.runLater(new AddEvent("complete", run.getId().toString()));
-            Platform.runLater(new SetStatus("Completed " + run.getId()));
+            Platform.runLater(new SetStatusSuccess("Completed " + run.getId()));
             Platform.runLater(new SetSummary(name, null));
+            Platform.runLater(new FinishRun());
         }
 
         public void onError(String message) {
             state.getDiagnostics().recordError(message);
             Platform.runLater(new AddEvent("error", message));
-            Platform.runLater(new SetStatus("Error: " + message));
+            Platform.runLater(new SetStatusError("Error: " + message));
+            Platform.runLater(new FinishRun());
         }
     }
 
@@ -763,14 +848,22 @@ public class EditView {
             if (target == null || target.length() == 0) {
                 target = "the workspace";
             }
+            String tool = request.getTool();
+            if (tool == null || tool.length() == 0) {
+                tool = "workspace";
+            }
+            approvalToolLabel.setText("Tool awaiting approval: " + clip(tool, 120)
+                + "  |  Operation: " + clip(request.getOperation(), 80)
+                + (request.isDestructive() ? "  |  Destructive" : ""));
             pendingText.setText("Allow " + request.getOperation() + " on " + clip(target, 200));
             setApprovalPending(true);
-            setStatus("Waiting for approval");
+            setStatus("Waiting for approval of " + clip(tool, 80));
         }
     }
 
     private class HideApproval implements Runnable {
         public void run() {
+            approvalToolLabel.setText("Tool awaiting approval: none");
             pendingText.setText("No operation is waiting for approval.");
             setApprovalPending(false);
         }

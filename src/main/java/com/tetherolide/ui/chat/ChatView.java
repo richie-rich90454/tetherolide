@@ -20,6 +20,7 @@ import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.InferenceRequest;
 import com.tetherolide.provider.RequestMessage;
 import com.tetherolide.provider.StreamListener;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
@@ -31,6 +32,7 @@ import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
+import javafx.event.Event;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -42,12 +44,14 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.ContextMenuEvent;
@@ -101,10 +105,18 @@ public class ChatView {
     private final Label accountChip = Ui.chip("No account");
     private final Label modelChip = Ui.chip("No model");
     private final Label usageLabel = new Label("Tokens: 0");
+    private final Label statusLine = Ui.status("Ready");
     private final Button savePresetButton = new Button("Save preset");
-    private final Label streamingLabel = new Label("Streaming...");
+    private final Label streamingLabel = new Label("Thinking...");
     private final Button conversationsButton = new Button("Conversations");
     private final Button stopButton = new Button("Stop", AppIcons.create("stop"));
+    private final Button sendButton = new Button("Send", AppIcons.create("send"));
+    private final MenuButton moreButton = new MenuButton("More");
+    private final MenuItem regenerateItem = new MenuItem("Regenerate last answer");
+    private final MenuItem pinItem = new MenuItem("Pin / unpin conversation");
+    private final MenuItem archiveItem = new MenuItem("Archive conversation");
+    private final MenuItem exportItem = new MenuItem("Export conversation (JSON)");
+    private final MenuItem importItem = new MenuItem("Import conversation (JSON)");
     private final ExecutorService background = Executors.newSingleThreadExecutor(
         new UiThreadFactory("chat"));
     private SplitPane rootPane;
@@ -123,6 +135,8 @@ public class ChatView {
     private String activeUserPrompt = "";
     private volatile UUID activeUserId;
     private UUID lastUserId;
+    private String lastUserPrompt = "";
+    private String lastUsageText = "";
     private volatile boolean pendingRegenerate;
     private volatile UUID pendingBranchId;
     private volatile ProviderAccount pendingAccount;
@@ -135,6 +149,7 @@ public class ChatView {
         this.flags = state.getConversationFlags();
         chatTitle.getStyleClass().add("chat-title");
         usageLabel.getStyleClass().add("usage-label");
+        statusLine.getStyleClass().add("composer-status");
         searchField.getStyleClass().add("search-field");
         searchField.setPromptText("Search conversations");
         searchField.textProperty().addListener(new SearchTextListener());
@@ -157,12 +172,34 @@ public class ChatView {
         conversationsButton.setVisible(false);
         conversationsButton.setManaged(false);
         stopButton.getStyleClass().add("stop-button");
+        stopButton.setTooltip(new Tooltip("Stop the response (Escape)"));
         stopButton.setOnAction(new CancelHandler());
         stopButton.setVisible(false);
         stopButton.setManaged(false);
+        sendButton.getStyleClass().add("send-button");
+        sendButton.setTooltip(new Tooltip("Send (Ctrl+Enter)"));
+        sendButton.setOnAction(new SendHandler());
+        moreButton.getStyleClass().add("ghost-button");
+        moreButton.setTooltip(new Tooltip("Conversation actions"));
+        moreButton.setOnShowing(new MoreMenuOpening());
+        moreButton.getItems().add(regenerateItem);
+        moreButton.getItems().add(pinItem);
+        moreButton.getItems().add(archiveItem);
+        moreButton.getItems().add(exportItem);
+        moreButton.getItems().add(importItem);
+        regenerateItem.setOnAction(new RegenerateLastHandler());
+        pinItem.setOnAction(new PinHandler());
+        archiveItem.setOnAction(new ArchiveHandler());
+        exportItem.setOnAction(new ExportHandler());
+        importItem.setOnAction(new ImportHandler());
+        FocusSupport.install(sendButton, "Send message");
+        FocusSupport.install(stopButton, "Stop response");
+        FocusSupport.install(moreButton, "More conversation actions");
+        FocusSupport.install(conversationsButton, "Toggle conversation list");
         streamingLabel.getStyleClass().add("typing-dot");
         streamingLabel.setVisible(false);
         streamingLabel.setManaged(false);
+        refreshMoreMenu();
         background.execute(new InitialLoad());
     }
 
@@ -189,6 +226,7 @@ public class ChatView {
         Button newChat = new Button("New chat", AppIcons.create("plus"));
         newChat.getStyleClass().add("primary-button");
         newChat.setOnAction(new NewConversationHandler());
+        FocusSupport.install(newChat, "New chat");
         box.getChildren().add(heading);
         box.getChildren().add(searchField);
         box.getChildren().add(newChat);
@@ -216,13 +254,12 @@ public class ChatView {
         header.getChildren().add(Ui.spacer());
         header.getChildren().add(accountChip);
         header.getChildren().add(modelChip);
+        header.getChildren().add(moreButton);
 
         Button attach = new Button("", AppIcons.create("attach"));
         attach.getStyleClass().add("ghost-button");
         attach.setOnAction(new AttachHandler());
-        Button send = new Button("Send", AppIcons.create("send"));
-        send.getStyleClass().add("send-button");
-        send.setOnAction(new SendHandler());
+        FocusSupport.install(attach, "Attach a file");
         HBox bar = new HBox(8);
         bar.getStyleClass().add("composer-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -237,9 +274,9 @@ public class ChatView {
         bar.getChildren().add(streamingLabel);
         bar.getChildren().add(usageLabel);
         bar.getChildren().add(stopButton);
-        bar.getChildren().add(send);
+        bar.getChildren().add(sendButton);
 
-        VBox composerBox = new VBox(4, composer, bar);
+        VBox composerBox = new VBox(4, composer, statusLine, bar);
         composerBox.getStyleClass().add("composer");
         composerBox.setMaxWidth(COMPOSER_WIDTH);
         HBox composerWrapper = new HBox(composerBox);
@@ -483,8 +520,59 @@ public class ChatView {
         } else {
             accountChip.setText("No account");
         }
-        String model = modelBox.getSelectionModel().getSelectedItem();
+        String model = selectedModelId();
         modelChip.setText(model == null ? "No model" : model);
+        refreshMoreMenu();
+    }
+
+    /** Placeholder rows are prompts, not usable model identifiers. */
+    private String selectedModelId() {
+        String model = modelBox.getSelectionModel().getSelectedItem();
+        if (model == null || model.startsWith("(")) {
+            return null;
+        }
+        return model;
+    }
+
+    private void refreshMoreMenu() {
+        boolean busy = activeListener != null && !activeListener.isComplete();
+        boolean hasConversation = current != null;
+        boolean canRegenerate = hasConversation && lastUserId != null
+            && lastUserPrompt.length() > 0;
+        regenerateItem.setDisable(busy || !canRegenerate);
+        pinItem.setDisable(!hasConversation);
+        archiveItem.setDisable(!hasConversation);
+        exportItem.setDisable(!hasConversation);
+    }
+
+    private void setStreaming(boolean streaming) {
+        sendButton.setDisable(streaming);
+        stopButton.setVisible(streaming);
+        stopButton.setManaged(streaming);
+        streamingLabel.setVisible(streaming);
+        streamingLabel.setManaged(streaming);
+        refreshMoreMenu();
+        if (streaming) {
+            Ui.setStatus(statusLine, "Thinking...");
+        } else {
+            Ui.setStatus(statusLine, lastUsageText.length() == 0 ? "Ready" : lastUsageText);
+        }
+    }
+
+    private void updateUsageStatus(TokenUsage usage) {
+        if (usage == null) {
+            return;
+        }
+        String text = "Prompt: " + usage.getPromptTokens()
+            + "  Completion: " + usage.getCompletionTokens()
+            + "  Cached: " + usage.getCachedTokens();
+        usageLabel.setText(text);
+        lastUsageText = "Tokens: prompt " + usage.getPromptTokens()
+            + ", completion " + usage.getCompletionTokens()
+            + ", cached " + usage.getCachedTokens();
+        if (activeListener == null || activeListener.isComplete()) {
+            Ui.setStatus(statusLine, lastUsageText);
+        }
     }
 
     private ProviderAccount selectedAccount() {
@@ -501,11 +589,17 @@ public class ChatView {
 
     private void send() {
         String text = composer.getText().trim();
-        if (text.length() == 0 || activeListener != null && !activeListener.isComplete()) {
+        if (activeListener != null && !activeListener.isComplete()) {
+            // The draft stays in the composer; Stop or Escape ends the current response.
+            Ui.setStatus(statusLine, "A response is still streaming. Press Stop or Escape first.");
+            return;
+        }
+        if (text.length() == 0) {
+            Ui.setStatus(statusLine, "Type a message to send.");
             return;
         }
         ProviderAccount account = selectedAccount();
-        String modelId = modelBox.getSelectionModel().getSelectedItem();
+        String modelId = selectedModelId();
         if (account == null || modelId == null) {
             addToolRow("Add a provider account and discover a model first.");
             return;
@@ -518,16 +612,14 @@ public class ChatView {
         activeBubble = answerLabel;
         activeCard = (VBox) answerLabel.getParent();
         activeUserPrompt = text;
+        lastUserPrompt = text;
 
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
         ToolAwareListener aware = new ToolAwareListener(listener);
         activeListener = listener;
         streamFinalized = false;
         cancelRequested = false;
-        streamingLabel.setVisible(true);
-        streamingLabel.setManaged(true);
-        stopButton.setVisible(true);
-        stopButton.setManaged(true);
+        setStreaming(true);
         background.execute(new SendTask(account, modelId, text, aware, isNew, true));
     }
 
@@ -537,11 +629,12 @@ public class ChatView {
             return;
         }
         if (activeListener != null && !activeListener.isComplete()) {
+            Ui.setStatus(statusLine, "Stop the current response before regenerating.");
             return;
         }
         Conversation conversation = current;
         ProviderAccount account = selectedAccount();
-        String modelId = modelBox.getSelectionModel().getSelectedItem();
+        String modelId = selectedModelId();
         if (conversation == null || account == null || modelId == null) {
             addToolRow("Select a conversation, account, and model first.");
             return;
@@ -575,15 +668,13 @@ public class ChatView {
         activeListener = listener;
         streamFinalized = false;
         cancelRequested = false;
-        streamingLabel.setVisible(true);
-        streamingLabel.setManaged(true);
-        stopButton.setVisible(true);
-        stopButton.setManaged(true);
+        setStreaming(true);
         // The branch already holds the prompt, so no user message is appended here.
         background.execute(new SendTask(account, modelId, text, aware, false, false));
     }
 
     private void cancel() {
+        boolean wasStreaming = activeListener != null && !streamFinalized;
         InferenceHandle handle = activeHandle;
         if (handle != null && !handle.isDone()) {
             handle.cancel();
@@ -591,6 +682,9 @@ public class ChatView {
         // A cancel can arrive before the provider returns its handle.
         cancelRequested = true;
         finalizeStream();
+        if (wasStreaming) {
+            Ui.setStatus(statusLine, "Stopped. Your draft is still in the composer.");
+        }
     }
 
     private void finalizeStream() {
@@ -599,17 +693,23 @@ public class ChatView {
             return;
         }
         streamFinalized = true;
-        streamingLabel.setVisible(false);
-        streamingLabel.setManaged(false);
-        stopButton.setVisible(false);
-        stopButton.setManaged(false);
         String answer = listener.getText();
         TokenUsage usage = listener.getUsage();
         boolean failed = listener.getError() != null;
         Conversation conversation = current;
         activeListener = null;
         activeHandle = null;
-        renderFinalAnswer(answer);
+        setStreaming(false);
+        updateUsageStatus(usage);
+        if (failed) {
+            // The error stays visible in the answer bubble instead of becoming Markdown.
+            activeCard = null;
+            activeBubble = null;
+            activeUserPrompt = "";
+            activeUserId = null;
+        } else {
+            renderFinalAnswer(answer);
+        }
         background.execute(new PersistAnswer(conversation, answer, usage, failed));
     }
 
@@ -832,6 +932,7 @@ public class ChatView {
                     previousUserText = stripAttachmentMarkers(text);
                     previousUserId = message.getId();
                     lastUserId = message.getId();
+                    lastUserPrompt = previousUserText;
                 }
             }
             messageScroll.setVvalue(1.0);
@@ -857,6 +958,19 @@ public class ChatView {
         }
     }
 
+    private class TrackLastUser implements Runnable {
+        private final UUID id;
+
+        TrackLastUser(UUID value) {
+            this.id = value;
+        }
+
+        public void run() {
+            lastUserId = this.id;
+            refreshMoreMenu();
+        }
+    }
+
     private class UpdateBubble implements Runnable {
         public void run() {
             ChatStreamListener listener = activeListener;
@@ -867,20 +981,17 @@ public class ChatView {
             if (listener.getError() != null) {
                 bubble.setText("Error: " + listener.getError());
                 state.getDiagnostics().recordError(listener.getError());
-                activeListener = null;
-                activeHandle = null;
             } else {
                 bubble.setText(listener.getText());
             }
-            TokenUsage usage = listener.getUsage();
-            if (usage != null) {
-                usageLabel.setText("Prompt: " + usage.getPromptTokens()
-                    + "  Completion: " + usage.getCompletionTokens()
-                    + "  Cached: " + usage.getCachedTokens());
-            }
+            updateUsageStatus(listener.getUsage());
             messageScroll.setVvalue(1.0);
             if (listener.isComplete()) {
+                boolean failed = listener.getError() != null;
                 finalizeStream();
+                if (failed) {
+                    Ui.setStatusError(statusLine, "Response failed. See the thread for details.");
+                }
             }
         }
     }
@@ -964,6 +1075,7 @@ public class ChatView {
                     ChatMessage userMessage = state.getConversations()
                         .append(conversation.getId(), "user", text);
                     activeUserId = userMessage.getId();
+                    Platform.runLater(new TrackLastUser(userMessage.getId()));
                     linkPendingAttachments(userMessage);
                 }
 
@@ -1157,6 +1269,10 @@ public class ChatView {
             chatTitle.setText("New conversation");
             showEmptyState();
             searchField.clear();
+            lastUserId = null;
+            lastUserPrompt = "";
+            Ui.setStatus(statusLine, "Ready");
+            updateHeader();
         }
     }
 
@@ -1183,6 +1299,18 @@ public class ChatView {
     private class CancelHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             cancel();
+        }
+    }
+
+    private class MoreMenuOpening implements EventHandler<Event> {
+        public void handle(Event event) {
+            refreshMoreMenu();
+        }
+    }
+
+    private class RegenerateLastHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            regenerate(lastUserId, lastUserPrompt);
         }
     }
 
@@ -1279,6 +1407,11 @@ public class ChatView {
             savePresetButton.setManaged(!compact);
             usageLabel.setVisible(!compact);
             usageLabel.setManaged(!compact);
+            boolean narrow = width < NARROW_WIDTH;
+            accountChip.setVisible(!narrow);
+            accountChip.setManaged(!narrow);
+            modelChip.setVisible(!narrow);
+            modelChip.setManaged(!narrow);
             if (width < NARROW_WIDTH && sidebarVisible) {
                 hideSidebar();
             } else if (width >= NARROW_WIDTH && !sidebarVisible) {

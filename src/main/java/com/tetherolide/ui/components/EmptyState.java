@@ -6,7 +6,7 @@ import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
 
 /** Friendly first-run state with a clear next action. */
-public class EmptyState extends VBox {
+public final class EmptyState extends VBox {
 
     public EmptyState(String icon, String title, String message) {
         getStyleClass().add("empty-state");

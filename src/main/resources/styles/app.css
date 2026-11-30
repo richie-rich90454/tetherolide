@@ -257,6 +257,9 @@
 
 .stop-button {
     -fx-background-color: -t-elevated;
+    -fx-border-color: -t-danger;
+    -fx-border-radius: 9;
+    -fx-text-fill: -t-danger;
     -fx-background-radius: 9;
     -fx-padding: 8;
     -fx-cursor: hand;
@@ -465,6 +468,11 @@
     -fx-font-size: 11px;
 }
 
+.composer-status {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
 /* Edit */
 .workspace-bar {
     -fx-background-color: -t-elevated;
@@ -587,4 +595,18 @@
 .shortcut-row {
     -fx-alignment: center-left;
     -fx-padding: 4 0 4 0;
+}
+
+/* Status tones are applied by Ui.setStatus* and override control-specific text fills. */
+.status-line {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
+.status-success {
+    -fx-text-fill: -t-success;
+}
+
+.status-error {
+    -fx-text-fill: -t-danger;
 }

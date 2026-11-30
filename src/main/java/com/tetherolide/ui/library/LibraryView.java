@@ -6,6 +6,7 @@ import com.tetherolide.knowledge.KnowledgeService;
 import com.tetherolide.search.SearchHit;
 import com.tetherolide.search.SearchQuery;
 import com.tetherolide.search.SearchService;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -72,7 +73,11 @@ public class LibraryView {
     private final Button previousButton = Ui.button("Previous", "subtle-button",
         new PreviousHandler());
     private final Button nextButton = Ui.button("Next", "subtle-button", new NextHandler());
-    private final Label status = Ui.muted("Ready");
+    private final Label status = Ui.status("Ready");
+    private final Button searchButton = Ui.button("Search", "primary-button",
+        new SearchHandler());
+    private final Button addButton = Ui.button("Add knowledge", "primary-button",
+        new AddHandler());
 
     private final ObservableList<ResultRow> results = FXCollections.observableArrayList();
     private final ListView<ResultRow> resultList = new ListView<ResultRow>(results);
@@ -95,6 +100,7 @@ public class LibraryView {
     private boolean conversationMode = false;
     private int conversationOffset = 0;
     private KnowledgeItem selectedKnowledge = null;
+    private boolean searchRunning = false;
 
     public LibraryView(AppState stateValue) {
         this.state = stateValue;
@@ -136,6 +142,11 @@ public class LibraryView {
         deleteButton.setVisible(false);
         deleteButton.setManaged(false);
 
+        FocusSupport.install(searchButton, "Search the library");
+        FocusSupport.install(addButton, "Add knowledge item");
+        FocusSupport.install(previousButton, "Previous results page");
+        FocusSupport.install(nextButton, "Next results page");
+        FocusSupport.install(deleteButton, "Delete the selected knowledge item");
         this.formCard = new SectionCard("Add knowledge",
             "Saved items stay on this device and can be searched later.", form());
         showEmptyResults(noQuery);
@@ -143,8 +154,7 @@ public class LibraryView {
     }
 
     public Parent root() {
-        HBox searchRow = new HBox(8, query,
-            Ui.button("Search", "primary-button", new SearchHandler()));
+        HBox searchRow = new HBox(8, query, searchButton);
         HBox.setHgrow(query, Priority.ALWAYS);
 
         VBox resultContent = new VBox(8, status, resultArea, pagination);
@@ -189,8 +199,7 @@ public class LibraryView {
         form.add(textField, 1, 2);
         form.add(new Label("Tags"), 0, 3);
         form.add(tagsField, 1, 3);
-        HBox actions = new HBox(8,
-            Ui.button("Add knowledge", "primary-button", new AddHandler()),
+        HBox actions = new HBox(8, addButton,
             Ui.button("Clear form", "ghost-button", new ClearHandler()));
         form.add(actions, 1, 4);
         return form;
@@ -231,7 +240,7 @@ public class LibraryView {
             background.execute(task);
             return true;
         } catch (RejectedExecutionException error) {
-            status.setText("Too many pending tasks; try again shortly.");
+            Ui.setStatus(status, "Too many pending tasks; try again shortly.");
             return false;
         }
     }
@@ -243,22 +252,44 @@ public class LibraryView {
             runConversationPage(0, term);
             return;
         }
-        status.setText("Loading knowledge in the background...");
-        submit(new LoadKnowledgeTask(term));
+        if (searchRunning) {
+            Ui.setStatus(status, "A search is still running. Wait for it to finish.");
+            return;
+        }
+        searchRunning = true;
+        searchButton.setDisable(true);
+        Ui.setStatus(status, "Loading knowledge in the background...");
+        if (!submit(new LoadKnowledgeTask(term))) {
+            finishSearch();
+        }
+    }
+
+    /** Re-enables Search once a posted result has been applied. */
+    private void finishSearch() {
+        searchRunning = false;
+        searchButton.setDisable(false);
     }
 
     private void runConversationPage(int offset, String term) {
+        if (searchRunning) {
+            Ui.setStatus(status, "A search is still running. Wait for it to finish.");
+            return;
+        }
         if (term.length() == 0) {
             results.clear();
             knowledgeItems.clear();
             searchHits.clear();
             showEmptyResults(noQuery);
             showEmptyPreview();
-            status.setText("Enter a search term.");
+            Ui.setStatus(status, "Enter a search term.");
             return;
         }
-        status.setText("Searching conversations in the background...");
-        submit(new SearchConversationsTask(term, offset));
+        searchRunning = true;
+        searchButton.setDisable(true);
+        Ui.setStatus(status, "Searching conversations in the background...");
+        if (!submit(new SearchConversationsTask(term, offset))) {
+            finishSearch();
+        }
     }
 
     // Database work stays here so it never runs on the JavaFX application thread.
@@ -367,8 +398,9 @@ public class LibraryView {
         resultList.getSelectionModel().clearSelection();
         showEmptyResults(noQuery);
         showEmptyPreview();
+        finishSearch();
         pageNumber.setText("1");
-        status.setText(conversationMode
+        Ui.setStatus(status, conversationMode
             ? "Enter a term and select Search to query conversations."
             : "Enter a filter and select Search, or leave it blank to list all knowledge.");
     }
@@ -452,13 +484,13 @@ public class LibraryView {
                 text = "";
             }
             if (title.trim().length() == 0 && text.trim().length() == 0) {
-                status.setText("Enter a title or some text first.");
+                Ui.setStatus(status, "Enter a title or some text first.");
                 return;
             }
             String sourceType = sourceTypeField.getText();
             List<String> tags = parseTags(tagsField.getText());
             String term = readQuery();
-            status.setText("Adding knowledge in the background...");
+            Ui.setStatus(status, "Adding knowledge in the background...");
             submit(new AddKnowledgeTask(title.trim(), sourceType, text, tags, term));
             titleField.clear();
             textField.clear();
@@ -482,7 +514,7 @@ public class LibraryView {
             }
             UUID id = selectedKnowledge.getId();
             String term = readQuery();
-            status.setText("Deleting knowledge in the background...");
+            Ui.setStatus(status, "Deleting knowledge in the background...");
             submit(new DeleteKnowledgeTask(id, term));
         }
     }
@@ -551,7 +583,7 @@ public class LibraryView {
                 state.getKnowledge().add(title, sourceType, "", text, tags);
                 loadKnowledge(term);
             } catch (Exception error) {
-                Platform.runLater(new SetStatus("Could not add knowledge: "
+                Platform.runLater(new SetStatusError("Could not add knowledge: "
                     + error.getMessage()));
             }
         }
@@ -571,7 +603,7 @@ public class LibraryView {
                 state.getKnowledge().delete(id);
                 loadKnowledge(term);
             } catch (Exception error) {
-                Platform.runLater(new SetStatus("Could not delete knowledge: "
+                Platform.runLater(new SetStatusError("Could not delete knowledge: "
                     + error.getMessage()));
             }
         }
@@ -616,9 +648,11 @@ public class LibraryView {
                 return;
             }
             if (error != null) {
-                status.setText("Could not load knowledge: " + error);
+                finishSearch();
+                Ui.setStatusError(status, "Could not load knowledge: " + error);
                 return;
             }
+            finishSearch();
             knowledgeItems.clear();
             knowledgeItems.addAll(items);
             results.clear();
@@ -637,10 +671,10 @@ public class LibraryView {
             showEmptyPreview();
             if (items.size() == 0) {
                 showEmptyResults(noResults);
-                status.setText("No knowledge items found.");
+                Ui.setStatus(status, "No knowledge items found.");
             } else {
                 resultArea.getChildren().setAll(resultList);
-                status.setText(items.size() + " knowledge item(s).");
+                Ui.setStatus(status, items.size() + " knowledge item(s).");
             }
         }
     }
@@ -661,9 +695,11 @@ public class LibraryView {
                 return;
             }
             if (error != null) {
-                status.setText("Search failed: " + error);
+                finishSearch();
+                Ui.setStatusError(status, "Search failed: " + error);
                 return;
             }
+            finishSearch();
             searchHits.clear();
             searchHits.addAll(hits);
             results.clear();
@@ -677,10 +713,10 @@ public class LibraryView {
             showEmptyPreview();
             if (hits.size() == 0) {
                 showEmptyResults(noResults);
-                status.setText("No matches on this page.");
+                Ui.setStatus(status, "No matches on this page.");
             } else {
                 resultArea.getChildren().setAll(resultList);
-                status.setText(hits.size() + " hit(s) on this page.");
+                Ui.setStatus(status, hits.size() + " hit(s) on this page.");
             }
             pageNumber.setText(Integer.toString(offset / PAGE_SIZE + 1));
             previousButton.setDisable(offset == 0);
@@ -696,7 +732,19 @@ public class LibraryView {
         }
 
         public void run() {
-            status.setText(message);
+            Ui.setStatus(status, message);
+        }
+    }
+
+    private class SetStatusError implements Runnable {
+        private final String message;
+
+        SetStatusError(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            Ui.setStatusError(status, message);
         }
     }
 }

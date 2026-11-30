@@ -2,9 +2,11 @@ package com.tetherolide.ui.diagnostics;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.diagnostics.DiagnosticsSnapshot;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import java.util.ArrayList;
 import java.util.List;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -15,6 +17,7 @@ import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.ColumnConstraints;
@@ -61,6 +64,9 @@ public class DiagnosticsView {
     private final Label errorCountValue = new Label();
     private final Label lastErrorValue = new Label();
     private final VBox errorList = new VBox(4);
+    private final Label sampleStatus = Ui.status("Ready");
+    private final Button refreshButton = Ui.button("Refresh now", "subtle-button",
+        new RefreshHandler());
     private final Timeline timer;
     private final java.util.concurrent.atomic.AtomicBoolean sampling =
         new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -69,6 +75,7 @@ public class DiagnosticsView {
         this.state = stateValue;
         timer = new Timeline(new KeyFrame(Duration.seconds(2), new RefreshHandler()));
         timer.setCycleCount(Timeline.INDEFINITE);
+        FocusSupport.install(refreshButton, "Refresh diagnostics now");
         refresh();
     }
 
@@ -82,8 +89,7 @@ public class DiagnosticsView {
         inner.setMaxWidth(1100);
         inner.setPadding(new Insets(24));
         inner.getChildren().add(new PageHeader("Diagnostics",
-            "Live health of this local instance",
-            Ui.button("Refresh now", "subtle-button", new RefreshHandler())));
+            "Live health of this local instance", refreshButton));
         inner.getChildren().add(new SectionCard("Application health",
             "Sampled every two seconds while this environment is open.",
             tileGrid(STAT_NAMES, statValues)));
@@ -99,6 +105,7 @@ public class DiagnosticsView {
         note.getStyleClass().add("footer-hint");
         note.setWrapText(true);
         inner.getChildren().add(note);
+        inner.getChildren().add(sampleStatus);
 
         root.setContent(inner);
         return root;
@@ -163,11 +170,14 @@ public class DiagnosticsView {
         if (!sampling.compareAndSet(false, true)) {
             return;
         }
+        refreshButton.setDisable(true);
+        Ui.setStatus(sampleStatus, "Sampling...");
         try {
             state.getExecutor().submit(new SampleTask());
         } catch (RuntimeException error) {
             sampling.set(false);
-            state.getDiagnostics().recordError("Diagnostics sampler is busy");
+            refreshButton.setDisable(false);
+            Ui.setStatusError(sampleStatus, "Sampler busy: " + error.getMessage());
         }
     }
 
@@ -222,16 +232,33 @@ public class DiagnosticsView {
     private class SampleTask implements Runnable {
         public void run() {
             DiagnosticsSnapshot snapshot = null;
-            List<String> errors;
+            List<String> errors = new ArrayList<String>();
             try {
                 snapshot = state.getDiagnostics().sample();
                 errors = state.getDiagnostics().recentErrors();
+            } catch (Exception error) {
+                String message = error.getMessage();
+                javafx.application.Platform.runLater(new SampleFailed(
+                    message == null ? error.toString() : message));
             } finally {
                 sampling.set(false);
             }
-            final DiagnosticsSnapshot result = snapshot;
-            final List<String> errorCopy = errors;
-            javafx.application.Platform.runLater(new ApplySnapshot(result, errorCopy));
+            if (snapshot != null) {
+                javafx.application.Platform.runLater(new ApplySnapshot(snapshot, errors));
+            }
+        }
+    }
+
+    private class SampleFailed implements Runnable {
+        private final String message;
+
+        SampleFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            refreshButton.setDisable(false);
+            Ui.setStatusError(sampleStatus, "Sample failed: " + this.message);
         }
     }
 
@@ -245,8 +272,10 @@ public class DiagnosticsView {
         }
 
         public void run() {
+            refreshButton.setDisable(false);
             if (snapshot != null) {
                 apply(snapshot, errors);
+                Ui.setStatusSuccess(sampleStatus, "Sample updated.");
             }
         }
     }

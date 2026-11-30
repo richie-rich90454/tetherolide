@@ -4,6 +4,7 @@ import com.tetherolide.app.AppState;
 import com.tetherolide.ui.accessibility.AccessibleActions;
 import com.tetherolide.ui.accessibility.FocusDisposer;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.accessibility.Shortcuts;
 import com.tetherolide.ui.agents.AgentsView;
 import com.tetherolide.ui.chat.ChatView;
 import com.tetherolide.ui.components.AppIcons;
@@ -139,6 +140,7 @@ public class MainShell {
             + " processors, JavaFX " + runtime.getJavafxPlatform()));
         Button theme = Ui.iconButton("theme", "Toggle light and dark theme",
             "ghost-button", new ThemeHandler());
+        FocusSupport.install(theme, "Toggle light and dark theme");
         // Filters consume Enter/Space and Escape so the button's own behavior cannot fire twice.
         theme.addEventFilter(KeyEvent.KEY_PRESSED,
             AccessibleActions.activate(new ThemeActivator(theme)));
@@ -181,7 +183,8 @@ public class MainShell {
     }
 
     private Parent footer() {
-        Label hint = new Label("Local data  -  no telemetry  -  Ctrl+Enter to send");
+        Label hint = new Label("Local data  -  no telemetry  -  "
+            + Shortcuts.displayName() + "+Enter to send");
         hint.getStyleClass().add("footer-hint");
         HBox footer = new HBox(12, Ui.chip("Ready"), Ui.spacer(), hint);
         footer.getStyleClass().add("status-bar");

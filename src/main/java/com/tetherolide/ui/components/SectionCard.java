@@ -7,7 +7,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 /** A titled surface used to group controls and information. */
-public class SectionCard extends VBox {
+public final class SectionCard extends VBox {
 
     public SectionCard(String title, String hint, Node content) {
         getStyleClass().add("card");

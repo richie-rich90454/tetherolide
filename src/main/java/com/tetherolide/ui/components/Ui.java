@@ -45,6 +45,35 @@ public final class Ui {
         return label;
     }
 
+    /** A one-line status label whose tone can change without replacing the node. */
+    public static Label status(String text) {
+        Label label = new Label(text == null ? "" : text);
+        label.getStyleClass().add("status-line");
+        label.setWrapText(true);
+        return label;
+    }
+
+    /** Shows a neutral status message and clears any previous success or error tone. */
+    public static void setStatus(Label label, String text) {
+        label.setText(text == null ? "" : text);
+        label.getStyleClass().removeAll("status-success", "status-error");
+        if (!label.getStyleClass().contains("status-line")) {
+            label.getStyleClass().add("status-line");
+        }
+    }
+
+    /** Shows a completed action in the shared success tone. */
+    public static void setStatusSuccess(Label label, String text) {
+        setStatus(label, text);
+        label.getStyleClass().add("status-success");
+    }
+
+    /** Shows a failed action in the shared error tone. */
+    public static void setStatusError(Label label, String text) {
+        setStatus(label, text);
+        label.getStyleClass().add("status-error");
+    }
+
     public static Region spacer() {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);

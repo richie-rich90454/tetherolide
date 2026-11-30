@@ -3,10 +3,12 @@ package com.tetherolide.ui.agents;
 import com.tetherolide.app.AppState;
 import com.tetherolide.domain.AgentRun;
 import com.tetherolide.domain.AgentState;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
@@ -34,15 +36,19 @@ public class AgentsView {
     private final VBox recoveryArea = new VBox(6);
     private final Label activeChip = Ui.chip("Active runs: 0");
     private final Label persistedChip = Ui.chip("Persisted runs: 0");
+    private final Label status = Ui.status("Ready");
+    private final Button refreshButton = Ui.button("Refresh", "ghost-button",
+        new RefreshHandler());
+    private boolean refreshing;
 
     public AgentsView(AppState stateValue) {
         this.state = stateValue;
         list.setCellFactory(new RunCellFactory());
+        FocusSupport.install(refreshButton, "Refresh agent runs");
         refresh();
     }
 
     public Parent root() {
-        Button refreshButton = Ui.button("Refresh", "ghost-button", new RefreshHandler());
         SectionCard overview = new SectionCard("Overview",
             "Live activity and persisted runs available for recovery",
             Ui.row(8, activeChip, persistedChip));
@@ -61,6 +67,7 @@ public class AgentsView {
         page.getChildren().add(overview);
         page.getChildren().add(runCard);
         page.getChildren().add(recoveryCard);
+        page.getChildren().add(status);
 
         ScrollPane scroll = new ScrollPane();
         scroll.getStyleClass().add("page-scroll");
@@ -70,8 +77,26 @@ public class AgentsView {
     }
 
     private void refresh() {
-        List<AgentRun> recent = state.getAgents().recentRuns(200);
-        activeChip.setText("Active runs: " + state.getAgents().activeCount());
+        if (refreshing) {
+            Ui.setStatus(status, "A refresh is already running.");
+            return;
+        }
+        refreshing = true;
+        refreshButton.setDisable(true);
+        Ui.setStatus(status, "Loading runs in the background...");
+        try {
+            state.getExecutor().submit(new RefreshTask());
+        } catch (RuntimeException error) {
+            refreshing = false;
+            refreshButton.setDisable(false);
+            Ui.setStatusError(status, "Could not refresh runs: " + error.getMessage());
+        }
+    }
+
+    private void applyRuns(List<AgentRun> recent, int activeCount) {
+        refreshing = false;
+        refreshButton.setDisable(false);
+        activeChip.setText("Active runs: " + activeCount);
         persistedChip.setText("Persisted runs: " + recent.size());
         runs.clear();
         runs.addAll(recent);
@@ -80,8 +105,10 @@ public class AgentsView {
             listArea.getChildren().add(new EmptyState("agents", "No agent runs yet",
                 "Start a task in Edit mode. Runs are persisted with checkpoints and "
                 + "appear here."));
+            Ui.setStatus(status, "No agent runs recorded yet.");
         } else {
             listArea.getChildren().add(list);
+            Ui.setStatusSuccess(status, "Loaded " + recent.size() + " agent run(s).");
         }
         recoveryArea.getChildren().clear();
         List<String> notices = state.getRecoveryNotices();
@@ -97,6 +124,43 @@ public class AgentsView {
     private class RefreshHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             refresh();
+        }
+    }
+
+    private class RefreshTask implements Runnable {
+        public void run() {
+            List<AgentRun> recent = null;
+            int active = 0;
+            String error = null;
+            try {
+                recent = state.getAgents().recentRuns(200);
+                active = state.getAgents().activeCount();
+            } catch (RuntimeException failure) {
+                error = failure.getMessage();
+            }
+            Platform.runLater(new RefreshPosted(recent, active, error));
+        }
+    }
+
+    private class RefreshPosted implements Runnable {
+        private final List<AgentRun> recent;
+        private final int active;
+        private final String error;
+
+        RefreshPosted(List<AgentRun> values, int activeCount, String errorMessage) {
+            this.recent = values;
+            this.active = activeCount;
+            this.error = errorMessage;
+        }
+
+        public void run() {
+            if (error != null) {
+                refreshing = false;
+                refreshButton.setDisable(false);
+                Ui.setStatusError(status, "Could not refresh runs: " + error);
+                return;
+            }
+            applyRuns(this.recent, this.active);
         }
     }
 

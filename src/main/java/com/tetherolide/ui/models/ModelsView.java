@@ -12,6 +12,7 @@ import com.tetherolide.lab.ModelLabService;
 import com.tetherolide.lab.PromptPreset;
 import com.tetherolide.lab.PromptPresetStore;
 import com.tetherolide.lab.SideResult;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -66,6 +67,8 @@ public class ModelsView {
         "Choose two models, enter a prompt and select Compare.");
     private final ObservableList<String> accountNames = FXCollections.observableArrayList();
     private final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
+    private final Map<String, ArrayList<ModelDescriptor>> modelsByAccount =
+        new HashMap<String, ArrayList<ModelDescriptor>>();
     private final ComboBox<String> leftAccountChoice = new ComboBox<String>(accountNames);
     private final ComboBox<String> rightAccountChoice = new ComboBox<String>(accountNames);
     private final ObservableList<String> leftOptions = FXCollections.observableArrayList();
@@ -78,7 +81,7 @@ public class ModelsView {
     private final ObservableList<String> presetNames = FXCollections.observableArrayList();
     private final ComboBox<String> presetChoice = new ComboBox<String>(presetNames);
     private final ArrayList<PromptPreset> presets = new ArrayList<PromptPreset>();
-    private final Label status = new Label("Ready");
+    private final Label status = Ui.status("Ready");
     // A bounded queue keeps repeated clicks from accumulating network work.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
@@ -91,6 +94,8 @@ public class ModelsView {
         this.compareButton = Ui.button("Compare", "primary-button", new CompareHandler());
         this.savePresetButton = Ui.button("Save preset", "subtle-button", new SavePresetHandler());
 
+        FocusSupport.install(compareButton, "Compare the selected models");
+        FocusSupport.install(savePresetButton, "Save the current prompt as a preset");
         filter.getStyleClass().add("text-field");
         filter.setPromptText("Filter model identifiers");
         filter.textProperty().addListener(new FilterListener());
@@ -124,7 +129,7 @@ public class ModelsView {
         status.setWrapText(true);
 
         resultArea.getChildren().add(resultEmpty);
-        refresh();
+        submit(new LoadCatalogTask());
         submit(new LoadPresetsTask());
     }
 
@@ -177,12 +182,18 @@ public class ModelsView {
         return new VBox(12, choices, promptBox, presetBox, actions, comparisonArea);
     }
 
+    private List<ModelDescriptor> modelsFor(ProviderAccount account) {
+        ArrayList<ModelDescriptor> found = modelsByAccount.get(account.getId().toString());
+        if (found == null) {
+            return new ArrayList<ModelDescriptor>();
+        }
+        return found;
+    }
+
     private void refresh() {
         String firstAccount = leftAccountChoice.getValue();
         String secondAccount = rightAccountChoice.getValue();
         byLabel.clear();
-        accounts.clear();
-        accounts.addAll(state.getProviders().listAccounts());
         accountNames.clear();
         for (int index = 0; index < accounts.size(); index++) {
             accountNames.add(accountLabel(accounts.get(index)));
@@ -234,7 +245,7 @@ public class ModelsView {
         options.clear();
         ProviderAccount account = selectedAccount(side);
         if (account != null) {
-            List<ModelDescriptor> found = state.getProviders().models(account.getId());
+            List<ModelDescriptor> found = modelsFor(account);
             for (int index = 0; index < found.size(); index++) {
                 ModelDescriptor model = found.get(index);
                 String label = label(model);
@@ -254,7 +265,7 @@ public class ModelsView {
     private void rebuildCatalog() {
         models.clear();
         for (int index = 0; index < accounts.size(); index++) {
-            List<ModelDescriptor> found = state.getProviders().models(accounts.get(index).getId());
+            List<ModelDescriptor> found = modelsFor(accounts.get(index));
             for (int modelIndex = 0; modelIndex < found.size(); modelIndex++) {
                 ModelDescriptor model = found.get(modelIndex);
                 byLabel.put(label(model), model);
@@ -394,15 +405,15 @@ public class ModelsView {
         ModelDescriptor secondModel = selectedModel(SECOND);
         String promptText = prompt.getText();
         if (firstAccount == null || secondAccount == null) {
-            status.setText("Choose an account for each side first.");
+            Ui.setStatus(status, "Choose an account for each side first.");
             return null;
         }
         if (firstModel == null || secondModel == null) {
-            status.setText("Choose a model for each side first.");
+            Ui.setStatus(status, "Choose a model for each side first.");
             return null;
         }
         if (promptText == null || promptText.trim().length() == 0) {
-            status.setText("Enter a prompt first.");
+            Ui.setStatus(status, "Enter a prompt first.");
             return null;
         }
         ComparisonSide firstSide = new ComparisonSide(firstAccount, firstModel.getId());
@@ -415,7 +426,7 @@ public class ModelsView {
             background.execute(task);
             return true;
         } catch (RejectedExecutionException error) {
-            status.setText("Too many pending tasks; try again shortly.");
+            Ui.setStatus(status, "Too many pending tasks; try again shortly.");
             return false;
         }
     }
@@ -509,7 +520,7 @@ public class ModelsView {
     private class FilterListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
-            refresh();
+            submit(new LoadCatalogTask());
         }
     }
 
@@ -567,7 +578,7 @@ public class ModelsView {
             if (request == null) {
                 return;
             }
-            status.setText("Comparing in the background...");
+            Ui.setStatus(status, "Comparing in the background...");
             compareButton.setDisable(true);
             if (!submit(new CompareTask(request))) {
                 compareButton.setDisable(false);
@@ -580,11 +591,11 @@ public class ModelsView {
             String name = presetName.getText();
             String body = prompt.getText();
             if (name == null || name.trim().length() == 0) {
-                status.setText("Enter a preset name first.");
+                Ui.setStatus(status, "Enter a preset name first.");
                 return;
             }
             if (body == null || body.trim().length() == 0) {
-                status.setText("Enter a prompt first.");
+                Ui.setStatus(status, "Enter a prompt first.");
                 return;
             }
             PromptPreset preset = new PromptPreset();
@@ -605,7 +616,7 @@ public class ModelsView {
             } else {
                 snapshot.add(preset);
             }
-            status.setText("Saving preset in the background...");
+            Ui.setStatus(status, "Saving preset in the background...");
             savePresetButton.setDisable(true);
             if (!submit(new SavePresetsTask(snapshot, preset.getName()))) {
                 savePresetButton.setDisable(false);
@@ -616,7 +627,7 @@ public class ModelsView {
     private class ClearResultsHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             resultArea.getChildren().setAll(resultEmpty);
-            status.setText("Results cleared.");
+            Ui.setStatus(status, "Results cleared.");
         }
     }
 
@@ -655,7 +666,7 @@ public class ModelsView {
         public void run() {
             compareButton.setDisable(false);
             showResult(this.result);
-            status.setText("Comparison complete.");
+            Ui.setStatusSuccess(status, "Comparison complete.");
         }
     }
 
@@ -669,7 +680,61 @@ public class ModelsView {
 
         public void run() {
             compareButton.setDisable(false);
-            status.setText("Comparison failed: " + this.message);
+            Ui.setStatusError(status, "Comparison failed: " + this.message);
+        }
+    }
+
+    // Account and model reads hit storage, so the catalog is loaded off the JavaFX thread.
+    private class LoadCatalogTask implements Runnable {
+        public void run() {
+            try {
+                List<ProviderAccount> found = state.getProviders().listAccounts();
+                ArrayList<ProviderAccount> loadedAccounts = new ArrayList<ProviderAccount>();
+                loadedAccounts.addAll(found);
+                Map<String, ArrayList<ModelDescriptor>> loadedModels =
+                    new HashMap<String, ArrayList<ModelDescriptor>>();
+                for (int index = 0; index < loadedAccounts.size(); index++) {
+                    ProviderAccount account = loadedAccounts.get(index);
+                    ArrayList<ModelDescriptor> descriptors =
+                        new ArrayList<ModelDescriptor>(state.getProviders().models(account.getId()));
+                    loadedModels.put(account.getId().toString(), descriptors);
+                }
+                Platform.runLater(new CatalogPosted(loadedAccounts, loadedModels));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new CatalogFailed(message == null ? error.toString() : message));
+            }
+        }
+    }
+
+    private class CatalogPosted implements Runnable {
+        private final ArrayList<ProviderAccount> loadedAccounts;
+        private final Map<String, ArrayList<ModelDescriptor>> loadedModels;
+
+        CatalogPosted(ArrayList<ProviderAccount> accountValues,
+                      Map<String, ArrayList<ModelDescriptor>> modelValues) {
+            this.loadedAccounts = accountValues;
+            this.loadedModels = modelValues;
+        }
+
+        public void run() {
+            accounts.clear();
+            accounts.addAll(this.loadedAccounts);
+            modelsByAccount.clear();
+            modelsByAccount.putAll(this.loadedModels);
+            refresh();
+        }
+    }
+
+    private class CatalogFailed implements Runnable {
+        private final String message;
+
+        CatalogFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            Ui.setStatusError(status, "Could not load the model catalog: " + this.message);
         }
     }
 
@@ -701,9 +766,9 @@ public class ModelsView {
                 applyPresets(this.loaded);
             }
             if (this.message != null) {
-                status.setText(this.message);
+                Ui.setStatusError(status, this.message);
             } else {
-                status.setText("Ready");
+                Ui.setStatus(status, "Ready");
             }
         }
     }
@@ -747,9 +812,9 @@ public class ModelsView {
             savePresetButton.setDisable(false);
             if (this.saved != null) {
                 applyPresets(this.saved);
-                status.setText("Saved preset: " + this.name);
+                Ui.setStatusSuccess(status, "Saved preset: " + this.name);
             } else {
-                status.setText(this.message);
+                Ui.setStatusError(status, this.message);
             }
         }
     }

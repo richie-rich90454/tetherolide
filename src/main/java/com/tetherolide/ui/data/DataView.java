@@ -3,6 +3,7 @@ package com.tetherolide.ui.data;
 import com.tetherolide.app.AppState;
 import com.tetherolide.storage.AttachmentStore;
 import com.tetherolide.storage.BackupService;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -52,10 +53,10 @@ public class DataView {
     private final TextField verifyPathField = new TextField();
     private final TextField restoreTargetField = new TextField();
     private final TextField confirmField = new TextField();
-    private final Label backupStatus = Ui.muted("");
-    private final Label verifyStatus = Ui.muted("");
-    private final Label restoreStatus = Ui.muted("");
-    private final Label cleanupStatus = Ui.muted("");
+    private final Label backupStatus = Ui.status("Choose a destination to begin.");
+    private final Label verifyStatus = Ui.status("Choose a backup folder to check its hashes.");
+    private final Label restoreStatus = Ui.status("Verify a backup, then type RESTORE.");
+    private final Label cleanupStatus = Ui.status("No cleanup has been run.");
     private final Label lastBackupValue = new Label("None yet");
     private final VBox backupResult = new VBox(8);
 
@@ -95,6 +96,10 @@ public class DataView {
         this.confirmField.getStyleClass().add("text-field");
         this.confirmField.textProperty().addListener(new ConfirmationListener());
         this.restoreButton.setDisable(true);
+        FocusSupport.install(createBackupButton, "Create a consistent backup");
+        FocusSupport.install(verifyButton, "Verify backup hashes");
+        FocusSupport.install(restoreButton, "Restore into the chosen target folder");
+        FocusSupport.install(cleanupButton, "Clean up unreferenced attachments");
         this.backupResult.getChildren().add(new EmptyState("folder", "No backup yet",
             "Choose a destination, then create the first consistent backup."));
     }
@@ -177,8 +182,8 @@ public class DataView {
             "Every backup holds database.sql and manifest.txt. The manifest records a "
             + "SHA-256 hash for the database export and for each attachment."));
         box.getChildren().add(Ui.muted(
-            "Attachments are listed by relative path, so a verified backup can be "
-            + "moved to another machine and checked again there."));
+            "Attachments are listed by relative path, so a backup whose hashes you have "
+            + "checked can be moved to another machine and checked again there."));
         box.getChildren().add(Ui.muted(
             "Cleanup permanently removes attachments that no message references. "
             + "A 24-hour grace period keeps newer files in case a message is still being written."));
@@ -201,8 +206,8 @@ public class DataView {
     private VBox restoreContent() {
         VBox box = new VBox(10);
         box.getChildren().add(Ui.muted(
-            "Restore writes a verified backup into a separate, empty data folder. "
-            + "The live database directory is never used as a target."));
+            "Restore writes a backup whose hashes you have checked into a separate, empty "
+            + "data folder. Verify first; the live database directory is never a target."));
         box.getChildren().add(restoreTargetField);
         box.getChildren().add(chooseRestoreTargetButton);
         box.getChildren().add(Ui.muted("Type the word exactly as shown to enable the button."));
@@ -258,19 +263,19 @@ public class DataView {
             }
             destinationDirectory = chosen.toPath().toAbsolutePath().normalize();
             destinationField.setText(destinationDirectory.toString());
-            backupStatus.setText("Destination set. No backup created yet.");
+            Ui.setStatusSuccess(backupStatus, "Destination set. No backup created yet.");
         }
     }
 
     private class CreateBackupHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             if (destinationDirectory == null) {
-                backupStatus.setText("Choose a destination first.");
+                Ui.setStatus(backupStatus, "Choose a destination first.");
                 return;
             }
             Path target = destinationDirectory;
             createBackupButton.setDisable(true);
-            backupStatus.setText("Creating backup...");
+            Ui.setStatus(backupStatus, "Creating backup...");
             if (!submit(new BackupTask(target), backupStatus)) {
                 createBackupButton.setDisable(false);
             }
@@ -289,12 +294,12 @@ public class DataView {
             // A manifest lives inside its backup folder; verify() expects that folder.
             Path parent = chosen.toPath().toAbsolutePath().normalize().getParent();
             if (parent == null) {
-                verifyStatus.setText("Choose a file inside a backup folder.");
+                Ui.setStatus(verifyStatus, "Choose a file inside a backup folder.");
                 return;
             }
             verifyDirectory = parent;
             verifyPathField.setText(parent.toString());
-            verifyStatus.setText("Backup selected. Ready to verify.");
+            Ui.setStatusSuccess(verifyStatus, "Backup selected. Ready to verify.");
         }
     }
 
@@ -309,19 +314,19 @@ public class DataView {
             }
             restoreTargetDirectory = chosen.toPath().toAbsolutePath().normalize();
             restoreTargetField.setText(restoreTargetDirectory.toString());
-            restoreStatus.setText("Restore target set. Verify the backup, then type RESTORE.");
+            Ui.setStatusSuccess(restoreStatus, "Restore target set. Verify the backup, then type RESTORE.");
         }
     }
 
     private class VerifyBackupHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             if (verifyDirectory == null) {
-                verifyStatus.setText("Choose a backup first.");
+                Ui.setStatus(verifyStatus, "Choose a backup first.");
                 return;
             }
             Path target = verifyDirectory;
             verifyButton.setDisable(true);
-            verifyStatus.setText("Verifying...");
+            Ui.setStatus(verifyStatus, "Verifying...");
             if (!submit(new VerifyTask(target), verifyStatus)) {
                 verifyButton.setDisable(false);
             }
@@ -331,15 +336,15 @@ public class DataView {
     private class RestoreHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             if (!CONFIRM_WORD.equals(confirmField.getText())) {
-                restoreStatus.setText("Type RESTORE exactly to enable restore.");
+                Ui.setStatus(restoreStatus, "Type RESTORE exactly to enable restore.");
                 return;
             }
             if (verifyDirectory == null) {
-                restoreStatus.setText("Choose a backup first.");
+                Ui.setStatus(restoreStatus, "Choose a backup first.");
                 return;
             }
             if (restoreTargetDirectory == null) {
-                restoreStatus.setText("Choose a separate restore target folder first.");
+                Ui.setStatus(restoreStatus, "Choose a separate restore target folder first.");
                 return;
             }
             Path source = verifyDirectory;
@@ -347,7 +352,7 @@ public class DataView {
             restoreRunning = true;
             restoreButton.setDisable(true);
             chooseRestoreTargetButton.setDisable(true);
-            restoreStatus.setText("Restoring into " + target + "...");
+            Ui.setStatus(restoreStatus, "Restoring into " + target + "...");
             if (!submit(new RestoreTask(source, target), restoreStatus)) {
                 restoreRunning = false;
                 restoreButton.setDisable(!CONFIRM_WORD.equals(confirmField.getText()));
@@ -369,7 +374,7 @@ public class DataView {
                 return;
             }
             cleanupButton.setDisable(true);
-            cleanupStatus.setText("Removing unreferenced attachments...");
+            Ui.setStatus(cleanupStatus, "Removing unreferenced attachments...");
             if (!submit(new CleanupTask(state.getAttachments(), new CleanupPosted()),
                     cleanupStatus)) {
                 cleanupButton.setDisable(false);
@@ -383,7 +388,7 @@ public class DataView {
             boolean confirmed = CONFIRM_WORD.equals(newText);
             restoreButton.setDisable(restoreRunning || !confirmed);
             if (!confirmed && !restoreRunning) {
-                restoreStatus.setText("");
+                Ui.setStatus(restoreStatus, "Type RESTORE exactly to enable restore.");
             }
         }
     }
@@ -488,7 +493,7 @@ public class DataView {
         public void run() {
             createBackupButton.setDisable(false);
             showBackupResult(created);
-            backupStatus.setText("Backup created. Run Verify to check its hashes.");
+            Ui.setStatusSuccess(backupStatus, "Backup created. Run Verify to check its hashes.");
         }
     }
 
@@ -501,14 +506,14 @@ public class DataView {
 
         public void run() {
             createBackupButton.setDisable(false);
-            backupStatus.setText("Backup failed: " + message);
+            Ui.setStatusError(backupStatus, "Backup failed: " + message);
         }
     }
 
     private class VerifySucceeded implements Runnable {
         public void run() {
             verifyButton.setDisable(false);
-            verifyStatus.setText("Verified: every recorded hash matches.");
+            Ui.setStatusSuccess(verifyStatus, "Verified: every recorded hash matches.");
         }
     }
 
@@ -521,7 +526,7 @@ public class DataView {
 
         public void run() {
             verifyButton.setDisable(false);
-            verifyStatus.setText("Verification failed: " + message);
+            Ui.setStatusError(verifyStatus, "Verification failed: " + message);
         }
     }
 
@@ -536,7 +541,7 @@ public class DataView {
             restoreRunning = false;
             restoreButton.setDisable(!CONFIRM_WORD.equals(confirmField.getText()));
             chooseRestoreTargetButton.setDisable(false);
-            restoreStatus.setText("Restore complete. Data is in " + target + ".");
+            Ui.setStatusSuccess(restoreStatus, "Restore complete. Data is in " + target + ".");
         }
     }
 
@@ -551,14 +556,14 @@ public class DataView {
             restoreRunning = false;
             restoreButton.setDisable(!CONFIRM_WORD.equals(confirmField.getText()));
             chooseRestoreTargetButton.setDisable(false);
-            restoreStatus.setText("Restore failed: " + message);
+            Ui.setStatusError(restoreStatus, "Restore failed: " + message);
         }
     }
 
     private class CleanupSucceeded implements Runnable {
         public void run() {
             cleanupButton.setDisable(false);
-            cleanupStatus.setText("Cleanup complete. Unreferenced attachments older than 24 hours were removed.");
+            Ui.setStatusSuccess(cleanupStatus, "Cleanup complete. Unreferenced attachments older than 24 hours were removed.");
         }
     }
 
@@ -571,7 +576,7 @@ public class DataView {
 
         public void run() {
             cleanupButton.setDisable(false);
-            cleanupStatus.setText("Cleanup failed: " + message);
+            Ui.setStatusError(cleanupStatus, "Cleanup failed: " + message);
         }
     }
 }

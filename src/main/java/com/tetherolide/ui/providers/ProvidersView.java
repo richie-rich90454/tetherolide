@@ -11,6 +11,7 @@ import com.tetherolide.provider.auth.OAuthConfig;
 import com.tetherolide.provider.auth.OAuthSession;
 import com.tetherolide.provider.auth.Pkce;
 import com.tetherolide.provider.auth.TokenResponse;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -122,6 +123,10 @@ public class ProvidersView {
         formHost.getChildren().setAll(form());
         status.getStyleClass().add("footer-hint");
         status.setWrapText(true);
+        FocusSupport.install(addButton, "Add provider account");
+        FocusSupport.install(signInButton, "Start provider sign-in");
+        FocusSupport.install(discoverButton, "Discover models for the selected account");
+        FocusSupport.install(deleteButton, "Delete the selected account");
         accountList.setPrefHeight(180);
         modelList.setPrefHeight(180);
         accountList.getSelectionModel().selectedIndexProperty().addListener(
@@ -230,7 +235,7 @@ public class ProvidersView {
             background.execute(task);
             return true;
         } catch (RejectedExecutionException error) {
-            status.setText("Too many pending tasks; try again shortly.");
+            Ui.setStatus(status, "Too many pending tasks; try again shortly.");
             return false;
         }
     }
@@ -310,7 +315,7 @@ public class ProvidersView {
         public void handle(ActionEvent event) {
             String provider = providerBox.getSelectionModel().getSelectedItem();
             if (provider == null || provider.length() == 0) {
-                status.setText("Select a provider first.");
+                Ui.setStatus(status, "Select a provider first.");
                 return;
             }
             String mode = authTypeBox.getSelectionModel().getSelectedItem();
@@ -346,17 +351,17 @@ public class ProvidersView {
         public void handle(ActionEvent event) {
             int index = accountList.getSelectionModel().getSelectedIndex();
             if (index < 0 || index >= accounts.size()) {
-                status.setText("Select an account first.");
+                Ui.setStatus(status, "Select an account first.");
                 return;
             }
             ProviderAccount account = accounts.get(index);
             String mode = account.getAuthType();
             if ("api-key".equals(mode) || "none".equals(mode)) {
-                status.setText("This account does not use an OAuth sign-in flow.");
+                Ui.setStatus(status, "This account does not use an OAuth sign-in flow.");
                 return;
             }
             signInButton.setDisable(true);
-            status.setText("Loading sign-in details in the background...");
+            Ui.setStatus(status, "Loading sign-in details in the background...");
             if (!submit(new LoadSignInTask(account.getId(), mode))) {
                 signInButton.setDisable(false);
             }
@@ -376,16 +381,16 @@ public class ProvidersView {
             String code = input.showAndWait().orElse("");
             if (code.trim().length() == 0) {
                 signInButton.setDisable(false);
-                status.setText("Sign-in canceled; no authorization code was entered.");
+                Ui.setStatus(status, "Sign-in canceled; no authorization code was entered.");
                 return;
             }
-            status.setText("Exchanging the authorization code in the background...");
+            Ui.setStatus(status, "Exchanging the authorization code in the background...");
             if (!submit(new ExchangeTask(config, session, code.trim(), verifier))) {
                 signInButton.setDisable(false);
             }
         } catch (Exception error) {
             signInButton.setDisable(false);
-            status.setText("Could not start sign-in: " + error.getMessage());
+            Ui.setStatusError(status, "Could not start sign-in: " + error.getMessage());
         }
     }
 
@@ -405,11 +410,11 @@ public class ProvidersView {
         public void handle(ActionEvent event) {
             int index = accountList.getSelectionModel().getSelectedIndex();
             if (index < 0 || index >= accounts.size()) {
-                status.setText("Select an account first.");
+                Ui.setStatus(status, "Select an account first.");
                 return;
             }
             UUID id = accounts.get(index).getId();
-            status.setText("Discovering models in the background...");
+            Ui.setStatus(status, "Discovering models in the background...");
             discoverButton.setDisable(true);
             if (!submit(new DiscoverTask(id))) {
                 discoverButton.setDisable(false);
@@ -421,7 +426,7 @@ public class ProvidersView {
         public void handle(ActionEvent event) {
             int index = accountList.getSelectionModel().getSelectedIndex();
             if (index < 0 || index >= accounts.size()) {
-                status.setText("Select an account first.");
+                Ui.setStatus(status, "Select an account first.");
                 return;
             }
             UUID id = accounts.get(index).getId();
@@ -472,7 +477,7 @@ public class ProvidersView {
 
         public void run() {
             if (this.error != null) {
-                status.setText("Could not refresh accounts: " + this.error);
+                Ui.setStatusError(status, "Could not refresh accounts: " + this.error);
                 return;
             }
             applySnapshot(this.snapshot);
@@ -534,7 +539,7 @@ public class ProvidersView {
         public void run() {
             addButton.setDisable(false);
             if (this.error != null) {
-                status.setText("Could not add the account: " + this.error);
+                Ui.setStatusError(status, "Could not add the account: " + this.error);
                 return;
             }
             applySnapshot(this.snapshot);
@@ -548,7 +553,7 @@ public class ProvidersView {
             } else {
                 keyField.clear();
             }
-            status.setText("Added " + this.account.getDisplayName() + ".");
+            Ui.setStatusSuccess(status, "Added " + this.account.getDisplayName() + ".");
         }
     }
 
@@ -581,11 +586,11 @@ public class ProvidersView {
         public void run() {
             deleteButton.setDisable(false);
             if (this.error != null) {
-                status.setText("Could not delete the account: " + this.error);
+                Ui.setStatusError(status, "Could not delete the account: " + this.error);
                 return;
             }
             applySnapshot(this.snapshot);
-            status.setText("Account deleted.");
+            Ui.setStatusSuccess(status, "Account deleted.");
         }
     }
 
@@ -636,10 +641,10 @@ public class ProvidersView {
         public void run() {
             discoverButton.setDisable(false);
             if (this.error != null) {
-                status.setText("Discovery failed: " + this.error);
+                Ui.setStatusError(status, "Discovery failed: " + this.error);
                 return;
             }
-            status.setText("Discovered " + this.count + " model(s).");
+            Ui.setStatusSuccess(status, "Discovered " + this.count + " model(s).");
             submit(new RefreshTask(this.id));
         }
     }
@@ -678,7 +683,7 @@ public class ProvidersView {
 
         public void run() {
             if ("device-code".equals(this.mode)) {
-                status.setText("Starting device sign-in...");
+                Ui.setStatus(status, "Starting device sign-in...");
                 if (!submit(new DeviceFlowTask(this.config, this.session))) {
                     signInButton.setDisable(false);
                 }
@@ -697,7 +702,7 @@ public class ProvidersView {
 
         public void run() {
             signInButton.setDisable(false);
-            status.setText("Could not start sign-in: " + this.error);
+            Ui.setStatusError(status, "Could not start sign-in: " + this.error);
         }
     }
 
@@ -776,9 +781,9 @@ public class ProvidersView {
         public void run() {
             signInButton.setDisable(false);
             if (error == null) {
-                status.setText("Sign-in complete. Tokens are stored by reference.");
+                Ui.setStatusSuccess(status, "Sign-in complete. Tokens are stored by reference.");
             } else {
-                status.setText("Sign-in failed: " + error);
+                Ui.setStatusError(status, "Sign-in failed: " + error);
             }
         }
     }
