@@ -132,3 +132,20 @@ measured RSS around 336 MB and the packaged run measured about 277.5 MiB working
 default-heap GUI; both are above the RSS target but neither is a like-for-like idle test.
 Per-stream buffering (256 KiB), zero unbounded queues/caches, and no full-history loading were
 not measured at runtime. Streaming throughput and cold/warm startup also remain unmeasured.
+
+### Proposed revision of the provisional RSS target
+
+`FULL_PLAN.md` 16.6 sets a provisional warm idle process RSS of at most 180 MiB. The measured
+GUI process on this machine was 220-336 MiB steady with a 382 MiB peak (JFR `ResidentSetSize`),
+and 277.5 MiB working set with `-Xmx96m`. These are not like-for-like warm-idle measurements,
+but they are consistent across two independent methods and indicate that the provisional figure
+is not achievable with a JavaFX window, JavaFX native libraries and H2 resident on Windows 11.
+
+Decision: keep the 180 MiB figure recorded as the original provisional target, and propose a
+revised engineering target of **at most 384 MiB warm GUI RSS on Windows with JDK 25, JavaFX 21
+and G1**, supported by the measured 382 MiB peak. This is a target proposal with evidence, not a
+retrospective claim of success; it is recorded in `docs/DECISIONS.md` for release review. No
+arbitrary JVM flags were added to force the old figure. The 96 MiB heap target is supported by
+the packaged `-Xmx96m` run (14.5 MiB used of 25 MiB committed after 15 s), but warm steady-state
+confirmation is still outstanding. The 20 MiB-per-100,000-message target remains unmeasured and
+is not revised here.

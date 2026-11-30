@@ -18,3 +18,4 @@
 | Import and branch operations write search postings atomically | Keeps indexed search consistent with stored conversations without a second transaction. | 2026-11-29 |
 | Model comparison is bounded at two concurrent sides | Improves latency without unbounded thread or queue growth. | 2026-11-29 |
 | Restore requires a distinct target directory and verified manifest | Prevents overwriting a live database with unverified files. | 2026-11-29 |
+| Propose revising warm GUI RSS target from 180 MiB to 384 MiB on Windows/JDK 25/JavaFX 21 | Two independent measurements (JFR and working set) showed 220-382 MiB for a live JavaFX window; the original figure is not achievable with these runtime components without arbitrary JVM flags. Evidence in `PERFORMANCE_RESULTS.md`; requires release review. | 2026-11-30 |
