@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.tetherolide.mcp.McpClient;
+import com.tetherolide.mcp.McpConnection;
 import com.tetherolide.mcp.McpJson;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Streamable HTTP JSON-RPC client for MCP servers; reads JSON or SSE responses. */
-public class HttpMcpClient {
+public class HttpMcpClient implements McpConnection {
 
     private static final int MAX_LINE_BYTES = 256 * 1024;
     private static final int DEFAULT_CONNECT_TIMEOUT_SECONDS = 5;

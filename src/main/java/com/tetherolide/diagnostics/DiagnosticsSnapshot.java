@@ -12,6 +12,15 @@ public class DiagnosticsSnapshot {
     private double cacheHitRate;
     private long uptimeMillis;
     private boolean databaseHealthy;
+    private int activeStreams;
+    private int providerAccountCount;
+    private int discoveredModelCount;
+    private int pluginCount;
+    private int registeredToolCount;
+    private long storageBytes;
+    private int errorCount;
+    private String lastError = "";
+    private int schemaVersionCount;
 
     public long getHeapUsedBytes() {
         return heapUsedBytes;
@@ -83,5 +92,77 @@ public class DiagnosticsSnapshot {
 
     public void setDatabaseHealthy(boolean value) {
         this.databaseHealthy = value;
+    }
+
+    public int getActiveStreams() {
+        return activeStreams;
+    }
+
+    public void setActiveStreams(int value) {
+        this.activeStreams = value;
+    }
+
+    public int getProviderAccountCount() {
+        return providerAccountCount;
+    }
+
+    public void setProviderAccountCount(int value) {
+        this.providerAccountCount = value;
+    }
+
+    public int getDiscoveredModelCount() {
+        return discoveredModelCount;
+    }
+
+    public void setDiscoveredModelCount(int value) {
+        this.discoveredModelCount = value;
+    }
+
+    public int getPluginCount() {
+        return pluginCount;
+    }
+
+    public void setPluginCount(int value) {
+        this.pluginCount = value;
+    }
+
+    public int getRegisteredToolCount() {
+        return registeredToolCount;
+    }
+
+    public void setRegisteredToolCount(int value) {
+        this.registeredToolCount = value;
+    }
+
+    public long getStorageBytes() {
+        return storageBytes;
+    }
+
+    public void setStorageBytes(long value) {
+        this.storageBytes = value;
+    }
+
+    public int getErrorCount() {
+        return errorCount;
+    }
+
+    public void setErrorCount(int value) {
+        this.errorCount = value;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public void setLastError(String value) {
+        this.lastError = value == null ? "" : value;
+    }
+
+    public int getSchemaVersionCount() {
+        return schemaVersionCount;
+    }
+
+    public void setSchemaVersionCount(int value) {
+        this.schemaVersionCount = value;
     }
 }

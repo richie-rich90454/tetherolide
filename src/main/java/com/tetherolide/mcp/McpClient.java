@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** JSON-RPC 2.0 client for an out-of-process MCP server over stdio. */
-public class McpClient {
+public class McpClient implements McpConnection {
 
     private final McpServerConfig config;
     private final ConcurrentHashMap<String, CompletableFuture<String>> pending =

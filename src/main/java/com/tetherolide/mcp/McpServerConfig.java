@@ -8,6 +8,9 @@ public class McpServerConfig {
     private String command;
     private String arguments;
     private String protocolVersion;
+    private String transport;
+    private String endpoint;
+    private String tokenReference;
     private boolean trusted;
     private boolean enabled;
 
@@ -17,6 +20,9 @@ public class McpServerConfig {
         this.command = "";
         this.arguments = "";
         this.protocolVersion = "2025-06-18";
+        this.transport = "stdio";
+        this.endpoint = "";
+        this.tokenReference = "";
         this.trusted = false;
         this.enabled = true;
     }
@@ -59,6 +65,35 @@ public class McpServerConfig {
 
     public void setProtocolVersion(String value) {
         this.protocolVersion = value;
+    }
+
+    public String getTransport() {
+        return transport;
+    }
+
+    public void setTransport(String value) {
+        // Only the supported transports are accepted; anything else stays stdio.
+        if ("http".equals(value) || "sse".equals(value)) {
+            this.transport = value;
+        } else {
+            this.transport = "stdio";
+        }
+    }
+
+    public String getEndpoint() {
+        return endpoint;
+    }
+
+    public void setEndpoint(String value) {
+        this.endpoint = value;
+    }
+
+    public String getTokenReference() {
+        return tokenReference;
+    }
+
+    public void setTokenReference(String value) {
+        this.tokenReference = value;
     }
 
     public boolean isTrusted() {

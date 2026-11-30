@@ -3,6 +3,10 @@ package com.tetherolide.mcp;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
+import com.tetherolide.mcp.http.EmptyTokenSource;
+import com.tetherolide.mcp.http.HttpMcpClient;
+import com.tetherolide.mcp.http.HttpMcpConfig;
+import com.tetherolide.mcp.http.TokenSource;
 import com.tetherolide.tool.ToolRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,15 +20,26 @@ public class McpManager {
 
     private final Path configPath;
     private final ToolRegistry registry;
-    private final ArrayList<McpClient> clients = new ArrayList<McpClient>();
+    private final TokenSource tokenSource;
+    private final ArrayList<McpConnection> connections = new ArrayList<McpConnection>();
 
     public McpManager(Path configPathValue, ToolRegistry registryValue) {
-        this.configPath = configPathValue;
-        this.registry = registryValue;
+        this(configPathValue, registryValue, new EmptyTokenSource());
     }
 
-    public List<McpClient> clients() {
-        return clients;
+    public McpManager(Path configPathValue, ToolRegistry registryValue, TokenSource sourceValue) {
+        this.configPath = configPathValue;
+        this.registry = registryValue;
+        // An absent source must never borrow credentials from the ambient environment.
+        if (sourceValue == null) {
+            this.tokenSource = new EmptyTokenSource();
+        } else {
+            this.tokenSource = sourceValue;
+        }
+    }
+
+    public List<McpConnection> clients() {
+        return connections;
     }
 
     public int start() {
@@ -41,32 +56,75 @@ public class McpManager {
         int registered = 0;
         for (int index = 0; index < configs.size(); index++) {
             McpServerConfig config = configs.get(index);
-            if (!config.isEnabled() || config.getCommand().length() == 0) {
+            if (!config.isEnabled()) {
                 continue;
             }
-            McpClient client = new McpClient(config);
-            try {
-                client.connect();
-                clients.add(client);
-                String listing = client.request("tools/list", "{}", 15);
-                List<McpToolInfo> tools = parseTools(listing);
-                for (int position = 0; position < tools.size(); position++) {
-                    registry.register(new McpToolAdapter(client, tools.get(position),
-                        config.isTrusted()));
-                    registered++;
-                }
-            } catch (Exception error) {
-                client.close();
+            if ("http".equals(config.getTransport()) || "sse".equals(config.getTransport())) {
+                registered += startHttp(config);
+            } else if (config.getCommand().length() > 0) {
+                registered += startStdio(config);
             }
         }
         return registered;
     }
 
     public void stop() {
-        for (int index = 0; index < clients.size(); index++) {
-            clients.get(index).close();
+        for (int index = 0; index < connections.size(); index++) {
+            connections.get(index).close();
         }
-        clients.clear();
+        connections.clear();
+    }
+
+    private int startStdio(McpServerConfig config) {
+        McpClient client = new McpClient(config);
+        try {
+            client.connect();
+            connections.add(client);
+            String listing = client.request("tools/list", "{}", 15);
+            List<McpToolInfo> tools = parseTools(listing);
+            int registered = 0;
+            for (int position = 0; position < tools.size(); position++) {
+                registry.register(new McpToolAdapter(client, tools.get(position),
+                    config.isTrusted()));
+                registered++;
+            }
+            return registered;
+        } catch (Exception error) {
+            client.close();
+            return 0;
+        }
+    }
+
+    private int startHttp(McpServerConfig config) {
+        if (config.getEndpoint().length() == 0) {
+            return 0;
+        }
+        HttpMcpConfig httpConfig = new HttpMcpConfig();
+        httpConfig.setEndpoint(config.getEndpoint());
+        httpConfig.setTokenReference(config.getTokenReference());
+        httpConfig.setProtocolVersion(config.getProtocolVersion());
+        httpConfig.setTrusted(config.isTrusted());
+        httpConfig.setEnabled(config.isEnabled());
+        HttpMcpClient client = new HttpMcpClient(httpConfig, tokenSource);
+        try {
+            client.connect();
+            client.initialize();
+            connections.add(client);
+            List<McpToolInfo> tools = parseTools(client.listTools());
+            // Untrusted servers may be discovered but never expose tools.
+            if (!config.isTrusted()) {
+                return 0;
+            }
+            int registered = 0;
+            for (int position = 0; position < tools.size(); position++) {
+                registry.register(new HttpMcpToolAdapter(client, tools.get(position), true));
+                registered++;
+            }
+            return registered;
+        } catch (Exception error) {
+            client.close();
+            return 0;
+        }
     }
 
     private static List<McpToolInfo> parseTools(String json) {
@@ -76,27 +134,34 @@ public class McpManager {
             try {
                 McpToolInfo current = null;
                 String fieldName = "";
-                int depth = 0;
+                boolean inToolsArray = false;
+                int objectDepth = 0;
                 while (parser.nextToken() != null) {
                     JsonToken token = parser.currentToken();
-                    if (token == JsonToken.START_OBJECT) {
-                        depth++;
-                        if (depth == 1) {
+                    if (token == JsonToken.START_ARRAY) {
+                        inToolsArray = true;
+                    } else if (token == JsonToken.END_ARRAY) {
+                        inToolsArray = false;
+                    } else if (token == JsonToken.START_OBJECT && inToolsArray) {
+                        objectDepth++;
+                        if (objectDepth == 1) {
                             current = new McpToolInfo();
                         }
-                    } else if (token == JsonToken.FIELD_NAME && depth == 1) {
+                    } else if (token == JsonToken.END_OBJECT && inToolsArray && objectDepth > 0) {
+                        if (objectDepth == 1 && current != null
+                                && current.getName().length() > 0) {
+                            tools.add(current);
+                            current = null;
+                        }
+                        objectDepth--;
+                    } else if (token == JsonToken.FIELD_NAME) {
                         fieldName = parser.getCurrentName();
-                    } else if (token == JsonToken.VALUE_STRING && current != null && depth == 1) {
+                    } else if (token == JsonToken.VALUE_STRING && current != null
+                            && objectDepth == 1) {
                         if ("name".equals(fieldName)) {
                             current.setName(parser.getText());
                         } else if ("description".equals(fieldName)) {
                             current.setDescription(parser.getText());
-                        }
-                    } else if (token == JsonToken.END_OBJECT) {
-                        depth--;
-                        if (depth == 0 && current != null && current.getName().length() > 0) {
-                            tools.add(current);
-                            current = null;
                         }
                     }
                 }

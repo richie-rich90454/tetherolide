@@ -115,6 +115,12 @@ public final class McpJson {
             config.setArguments(value);
         } else if ("protocolVersion".equals(fieldName)) {
             config.setProtocolVersion(value);
+        } else if ("transport".equals(fieldName)) {
+            config.setTransport(value);
+        } else if ("endpoint".equals(fieldName)) {
+            config.setEndpoint(value);
+        } else if ("tokenReference".equals(fieldName)) {
+            config.setTokenReference(value);
         }
     }
 
