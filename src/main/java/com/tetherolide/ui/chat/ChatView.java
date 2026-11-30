@@ -98,6 +98,7 @@ public class ChatView {
     private final Label accountChip = Ui.chip("No account");
     private final Label modelChip = Ui.chip("No model");
     private final Label usageLabel = new Label("Tokens: 0");
+    private final Button savePresetButton = new Button("Save preset");
     private final Label streamingLabel = new Label("Streaming...");
     private final Button conversationsButton = new Button("Conversations");
     private final Button stopButton = new Button("Stop", AppIcons.create("stop"));
@@ -225,10 +226,9 @@ public class ChatView {
         bar.getChildren().add(accountBox);
         bar.getChildren().add(modelBox);
         bar.getChildren().add(presetBox);
-        Button savePreset = new Button("Save preset");
-        savePreset.getStyleClass().add("ghost-button");
-        savePreset.setOnAction(new SavePresetHandler());
-        bar.getChildren().add(savePreset);
+        savePresetButton.getStyleClass().add("ghost-button");
+        savePresetButton.setOnAction(new SavePresetHandler());
+        bar.getChildren().add(savePresetButton);
         bar.getChildren().add(attach);
         bar.getChildren().add(Ui.spacer());
         bar.getChildren().add(streamingLabel);
@@ -1257,6 +1257,13 @@ public class ChatView {
             if (sidebarVisible && rootPane.getDividerPositions().length > 0) {
                 savedDivider = rootPane.getDividerPositions()[0];
             }
+            boolean compact = width < 900;
+            presetBox.setVisible(!compact);
+            presetBox.setManaged(!compact);
+            savePresetButton.setVisible(!compact);
+            savePresetButton.setManaged(!compact);
+            usageLabel.setVisible(!compact);
+            usageLabel.setManaged(!compact);
             if (width < NARROW_WIDTH && sidebarVisible) {
                 hideSidebar();
             } else if (width >= NARROW_WIDTH && !sidebarVisible) {
