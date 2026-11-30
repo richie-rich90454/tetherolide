@@ -1,0 +1,64 @@
+Tetherolide distribution notices
+
+Tetherolide is licensed under the GNU General Public License, version 3
+only (GPL-3.0-only). The complete license text is in the LICENSE file at
+the root of this distribution.
+
+Third-party components
+
+H2 Database Engine 2.5.252 (runtime)
+    License elected for this distribution: MPL-2.0. The complete text is
+    in licenses/third-party/h2-2.5.252-LICENSE.txt. H2 is upstream dual
+    licensed under MPL-2.0 or EPL-1.0. The binary-distribution disclaimer
+    prescribed by the H2 project is reproduced verbatim below:
+
+        This software contains unmodified binary redistributions for
+        H2 database engine (https://h2database.com/),
+        which is dual licensed and available under the MPL 2.0
+        (Mozilla Public License) or under the EPL 1.0 (Eclipse Public License).
+        An original copy of the license agreement can be found at:
+        https://h2database.com/html/license.html
+
+    H2 is shipped unmodified. Final legal review of the MPL-2.0 election
+    and its compatibility with GPL-3.0-only has not been completed.
+
+OpenJFX 21.0.10 (runtime)
+    License: GNU General Public License version 2 with the Oracle
+    "Classpath" exception (SPDX: GPL-2.0-only WITH Classpath-exception-2.0).
+    The GPLv2 text and the "CLASSPATH" EXCEPTION TO THE GPL are in
+    licenses/third-party/openjfx-21.0.10-LICENSE.txt. Per-file copyright
+    and Classpath-exception designations in the shipped jars are preserved.
+    The licensing of the native components in each platform runtime has
+    not been verified. OpenJFX 21.0.10 is behind current security updates.
+
+Jackson Core 2.23.0 (runtime)
+    License: Apache License 2.0. The license text is in
+    licenses/third-party/jackson-core-2.23.0-LICENSE.txt, the attribution
+    and bundled-code notices in
+    licenses/third-party/jackson-core-2.23.0-NOTICE.txt, and the embedded
+    MIT, BSL-1.0 and BSD-2-Clause texts in
+    licenses/third-party/jackson-core-fastdoubleparser-LICENSE.txt,
+    licenses/third-party/jackson-core-fastdoubleparser-thirdparty-LICENSE.txt
+    and licenses/third-party/jackson-core-schubfach-LICENSE.txt. Jackson
+    is shipped unmodified.
+
+JUnit Jupiter 5.14.5 (test only)
+    License: Eclipse Public License 2.0 (EPL-2.0). JUnit is a test-scope
+    dependency and is not shipped in the runtime distribution. Its texts
+    are retained for reference in
+    licenses/third-party/junit-jupiter-5.14.5-LICENSE.txt and
+    licenses/third-party/junit-jupiter-5.14.5-LICENSE-notice.txt.
+
+Unresolved release gates
+
+    No vendor or build for a bundled JDK has been selected. The terms of
+    Temurin (Eclipse Adoptium) and Oracle JDK are not interchangeable; the
+    jlink output of the selected distribution must be audited and legally
+    reviewed before release.
+
+    Trademark clearance for the Tetherolide name and branding has not been
+    completed.
+
+This NOTICE records factual licensing information, not a legal opinion.
+Sources: the texts in licenses/third-party/ and the records in
+licenses/third-party/INVENTORY.md.
