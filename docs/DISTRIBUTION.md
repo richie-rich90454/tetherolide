@@ -2,7 +2,7 @@
 
 Status date: 2026-11-30 (this release run). Build machine facts rechecked during this run: Windows 11 x64, Oracle JDK 25.0.1 (`java -version`, `jpackage --version` both report 25.0.1), Maven 3.9.14 (`mvn -version`, home `C:\maven`, runtime `C:\Program Files\Java\jdk-25`), JavaFX 21.0.10 (staged jar names). No Maven profile flag was given, so the default profile was used.
 
-Source had changed again since the previous package, so everything was rebuilt from the current tree with `mvn clean`; no earlier artifact was reused. `target/dist` did not exist before this run, so no stale distribution directory needed manual removal; `mvn clean` and the packaging script each remove/recreate the directories they own. Only the Windows app-image described below was built and launched here. macOS and Linux were not built, executed, or verified; no support for them is claimed. No installer, signing, deployment, or publish action was performed.
+Source had changed again since the previous package, so everything was rebuilt from the current tree with `mvn clean`; no earlier artifact was reused. `target/dist` did not exist before this run, so no stale distribution directory needed manual removal; `mvn clean` and the packaging script each remove/recreate the directories they own. Only the Windows app-image described below was built and launched here. macOS and Linux were not built or executed in that earlier run; see the later section for a WSL2 `linux-x64` execution. No support for macOS or Linux ARM64 execution is claimed. No installer, signing, deployment, or publish action was performed.
 
 ## Commands executed
 
@@ -106,7 +106,7 @@ The script keys jars by file name (the app-image keeps them under `app/`), keys 
 
 - Installer types: no MSI/EXE installer, file associations, DMG/PKG, DEB, or RPM were produced. A script-based Windows installer with a Start Menu shortcut and uninstaller was added later (see below); it is not an MSI/EXE package. Installer-versus-app-image parity is unverified; the PARITY OK above compares app-image against classpath staging only.
 - macOS: no build, app-image, installer, runtime test, or notarization in that earlier run; see the "Additional release work" section for the later portable bundles. No macOS runtime verification was performed on this Windows host.
-- Linux: no build, app-image, installer, or runtime test in that earlier run; see the "Additional release work" section for the later portable bundles. No Linux runtime verification was performed on this Windows host.
+- Linux: no build, app-image, installer, or runtime test in that earlier run; see the "Additional release work" section for the later portable bundles. A later pass did execute the `linux-x64` bundle under WSL2 (see "Linux x64 runtime verification under WSL2"); no Linux ARM64 execution was performed.
 - Signing: no code signing and no signed release manifest; the app-image and executable are unsigned. Checksums were generated but not signed.
 - Bundled JDK vendor, OpenJFX security version, and trademark/legal clearance are open release gates recorded in `licenses/third-party/INVENTORY.md` and root `NOTICE`.
 - `runtime-17` is a jlink image from the installed Oracle JDK 25; application bytecode targets `--release 17`. A separate JDK 17 runtime image was not built in that earlier run; see the "Additional release work" section for the later Temurin 17 image.
@@ -192,4 +192,86 @@ Each bundle contains `runtime/`, `lib/` (app jar, `h2-2.5.252.jar`, `jackson-cor
 
 Static checks on the generated images: every `runtime/release` reports `JAVA_VERSION="17.0.21.1"` and includes all four `javafx.*` modules in `MODULES`; `runtime/bin/java` is an ELF x86-64 binary for `linux-x64`, an ELF AArch64 binary for `linux-aarch64`, a Mach-O x86-64 binary for `mac-x64`, and a Mach-O arm64 binary for `mac-aarch64`. JavaFX native libraries are present as module resources inside `runtime/lib/modules` (for example `libglass.so` / `libglass.dylib`). The launch scripts use LF line endings so they are not rejected by `/bin/sh`.
 
-None of these four runtimes was executed: this Windows host cannot run Linux or macOS binaries. Target-OS execution, GUI behavior, JavaFX native loading, permissions, codesigning, notarization, and packaging into DMG/PKG/DEB/RPM all remain to be done on the target operating systems.
+At the time of that packaging pass none of the four runtimes had been executed. A later pass executed the `linux-x64` bundle under WSL2 on this host (see "Linux x64 runtime verification under WSL2"); `linux-aarch64`, `mac-x64`, and `mac-aarch64` were not executed. Native macOS execution, GUI visual inspection, codesigning, notarization, and packaging into DMG/PKG/DEB/RPM remain to be done on the target operating systems.
+
+## Linux x64 runtime verification under WSL2 (2026-11-30)
+
+A genuine Linux x64 execution of `target/dist/linux-x64` was performed on this Windows 11 host through its WSL2 Ubuntu instance. Nothing was committed, published, signed, or notarized, and no Java, `pom.xml`, or other documentation file was changed by this verification pass.
+
+### Host and WSL path
+
+```
+wsl -d Ubuntu -- bash -lc 'uname -a'
+Linux laptop 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+
+wsl -d Ubuntu -- bash -lc 'command -v Xvfb; command -v xvfb-run; command -v setsid'
+/usr/bin/Xvfb
+/usr/bin/xvfb-run
+/usr/bin/setsid
+```
+
+`Xvfb`, `xvfb-run`, and `setsid` were already installed in Ubuntu; no `apt-get update` or `apt-get install` was run and no network access was needed. `DISPLAY` was reported as `:0`; `xvfb-run -a` selected its own free display.
+
+Windows-to-WSL path conversion (the exact form of the requested version command):
+
+```
+wsl -d Ubuntu -- bash -lc 'wslpath "C:\\Users\\rjian\\Desktop\\tetherolide\\target\\dist\\linux-x64" 2>&1; echo "EXIT=$?"'
+/mnt/c/Users/rjian/Desktop/tetherolide/target/dist/linux-x64
+EXIT=0
+```
+
+### 1. Runtime `java -version` from WSL
+
+```
+wsl -d Ubuntu -- bash -lc '/mnt/c/Users/rjian/Desktop/tetherolide/target/dist/linux-x64/runtime/bin/java -version 2>&1; echo "EXIT=$?"'
+```
+
+Exact output:
+
+```
+openjdk version "17.0.21.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode)
+EXIT=0
+```
+
+The bundle's `runtime/release` independently reports `JAVA_VERSION="17.0.21.1"` with `javafx.base`, `javafx.graphics`, `javafx.controls`, and `javafx.swing` in `MODULES`.
+
+### 2. GUI launch under a virtual display
+
+The core command (backgrounded with `setsid` so its process group could be bounded to 15 seconds, with stdout/stderr redirected to `/tmp/tetherolide-x64-verify-01.log` and `.err`):
+
+```
+xvfb-run -a /mnt/c/Users/rjian/Desktop/tetherolide/target/dist/linux-x64/launch.sh --data-dir=/tmp/tetherolide-x64-verify-01
+```
+
+The data directory did not exist before the launch and was created by the app. Exact captured evidence after a 15-second bound:
+
+```
+BUNDLE=/mnt/c/Users/rjian/Desktop/tetherolide/target/dist/linux-x64
+DATADIR=/tmp/tetherolide-x64-verify-01
+XVFB=/usr/bin/Xvfb
+XVFB_RUN=/usr/bin/xvfb-run
+SETSID=/usr/bin/setsid
+PID=412
+ALIVE_AT_15S=True
+JAVA_PROCS=1
+---STDERR_START---
+---STDERR_END---
+---STDOUT_START---
+---STDOUT_END---
+---DATADIR_START---
+backups/backup-1796032161665/database.sql 560 bytes
+backups/backup-1796032161665/manifest.txt 79 bytes
+tetherolide.mv.db 110592 bytes
+---DATADIR_END---
+CLEANUP_DONE
+```
+
+No missing native library, display error, exception, stack trace, or any stderr/stdout output occurred. The JavaFX native libraries loaded far enough for the app to reach database initialization and stay alive for the full bound. Cleanup sent `SIGTERM` to the process group followed by `SIGKILL`; a subsequent check reported `ORPHAN_LAUNCHERS=0` and `ORPHAN_XVFB=0`.
+
+### Scope of this verification
+
+- Verified: WSL2 x86_64 kernel, WSL path conversion, bundled `java -version`, process liveness for 15 seconds under `xvfb-run`, empty stdout/stderr, and creation of the SQLite database plus a backup in the supplied `--data-dir`.
+- Not verified: window rendering, the rendered window icon, any user interaction, provider calls, backup/restore behavior through the UI, graceful close through the UI, or a screenshot of the virtual display. Liveness plus database creation is the evidence; no visual confirmation was attempted.
+- Not verified on any platform: `linux-aarch64`, `mac-x64`, and `mac-aarch64` execution; native macOS execution; installers; signing; notarization. No claim of macOS or Linux ARM64 execution is made.
