@@ -31,6 +31,22 @@ OpenJFX 21.0.10 (runtime)
     The licensing of the native components in each platform runtime has
     not been verified. OpenJFX 21.0.10 is behind current security updates.
 
+Eclipse Temurin (Eclipse Adoptium) JDK runtime (selected, not yet bundled)
+    Vendor selected for the bundled runtime: Eclipse Temurin, produced by
+    the Eclipse Adoptium project. License: GNU General Public License
+    version 2 with the Classpath Exception (SPDX:
+    GPL-2.0-with-Classpath-Exception, currently
+    GPL-2.0-only WITH Classpath-exception-2.0). Adoptium also documents
+    GPL v2 with Assembly Exception for some OpenJDK code and Apache-2.0
+    for build infrastructure; the Eclipse Foundation Terms of Use apply
+    as applicable and grant no trademark rights. Official sources:
+    https://adoptium.net/about/, https://adoptium.net/docs/faq/,
+    https://adoptium.net/temurin/releases/ and
+    https://github.com/adoptium/temurin17-binaries. The selection record
+    and jlink audit are in licenses/third-party/BUNDLED_JDK.md. No
+    Temurin binary was downloaded or built here, so its verbatim legal
+    files must be captured from the rebuilt image.
+
 Jackson Core 2.23.0 (runtime)
     License: Apache License 2.0. The license text is in
     licenses/third-party/jackson-core-2.23.0-LICENSE.txt, the attribution
@@ -51,14 +67,23 @@ JUnit Jupiter 5.14.5 (test only)
 
 Unresolved release gates
 
-    No vendor or build for a bundled JDK has been selected. The terms of
-    Temurin (Eclipse Adoptium) and Oracle JDK are not interchangeable; the
-    jlink output of the selected distribution must be audited and legally
-    reviewed before release.
+    Temurin has been selected for the bundled JDK, but no Temurin runtime
+    has been built and no exact Temurin build or hash is pinned. The
+    runtime images currently in target/dist (runtime-17 and the app-image
+    copy) were built from Oracle JDK 25.0.1 under the Oracle No-Fee Terms
+    and Conditions; they are not Temurin and not JDK 17 runtimes, and must
+    not be distributed. Temurin and Oracle terms are not interchangeable.
+    The modules actually bundled, the file inventory and the notice
+    obligations are recorded in licenses/third-party/BUNDLED_JDK.md. A
+    Temurin rebuild, re-audit and professional legal review are required.
 
-    Trademark clearance for the Tetherolide name and branding has not been
+    Trademark clearance for the Tetherolide name and branding, and for any
+    use of Eclipse Temurin, Adoptium, Java or OpenJDK marks, has not been
     completed.
 
 This NOTICE records factual licensing information, not a legal opinion.
-Sources: the texts in licenses/third-party/ and the records in
-licenses/third-party/INVENTORY.md.
+Professional legal review and trademark clearance are human release gates
+that code cannot satisfy. Sources: the texts in licenses/third-party/,
+the records in licenses/third-party/INVENTORY.md, the jlink audit in
+licenses/third-party/BUNDLED_JDK.md, and the official vendor pages listed
+above.

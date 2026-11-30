@@ -1,6 +1,6 @@
 # Third-Party Dependency Inventory
 
-Compiled 2026-11-30 from the four exact artifacts in the local Maven cache and from official upstream sources. Versions agree with `pom.xml`. Verification used the published POMs, `*-sources.jar` file headers, and `META-INF` notices inside the shipped jars; Maven was not run to produce this inventory. No third-party code is modified.
+Compiled 2026-11-30 from the four exact Maven artifacts in the local cache, from official upstream sources, and from the built runtime images under `target/dist`. Dependency versions agree with `pom.xml`. Verification used the published POMs, `*-sources.jar` file headers, and `META-INF` notices inside the shipped jars; Maven was not run to produce this inventory. No third-party code is modified.
 
 ## Summary
 
@@ -8,6 +8,7 @@ Compiled 2026-11-30 from the four exact artifacts in the local Maven cache and f
 |---|---|---|---|---|---|
 | H2 Database Engine | 2.5.252 | runtime | `MPL-2.0` elected (upstream `MPL-2.0 OR EPL-1.0`) | https://github.com/h2database/h2database | Pending: legal review, MPL election and binary disclaimer implementation |
 | OpenJFX (javafx-controls / graphics / base) | 21.0.10 | runtime | `GPL-2.0-only WITH Classpath-exception-2.0` | https://github.com/openjdk/jfx | Pending: legal review and security-version review (see advisories) |
+| Eclipse Temurin (Adoptium) JDK runtime | selected; exact build not pinned | intended bundled runtime / build toolchain | `GPL-2.0-with-Classpath-Exception` (`GPL-2.0-only WITH Classpath-exception-2.0`); Adoptium/Eclipse terms as applicable | https://adoptium.net/about/ , https://adoptium.net/temurin/releases/ , https://github.com/adoptium/temurin17-binaries | Selected, not approved: current `target/dist` images are Oracle JDK 25.0.1 under Oracle NFTC; rebuild and legal review required. Audit in `licenses/third-party/BUNDLED_JDK.md` |
 | Jackson Core | 2.23.0 | runtime | `Apache-2.0` plus embedded `MIT`, `BSL-1.0`, `BSD-2-Clause` | https://github.com/FasterXML/jackson-core | Approved, conditional on preserving all shipped notices |
 | JUnit Jupiter | 5.14.5 | build/test only (`test` scope) | `EPL-2.0` | https://github.com/junit-team/junit-framework | Approved for test use; not shipped in runtime bundle |
 
@@ -25,7 +26,7 @@ Compiled 2026-11-30 from the four exact artifacts in the local Maven cache and f
 | `junit-jupiter-5.14.5-LICENSE.txt` | Eclipse Public License 2.0 | `META-INF/LICENSE.md` in `junit-jupiter-5.14.5.jar` |
 | `junit-jupiter-5.14.5-LICENSE-notice.md` | Subcomponent notice | `META-INF/LICENSE-notice.md` in the same jar |
 
-The Jackson and JUnit texts were copied byte-for-byte from the pinned jars; the H2 and OpenJFX texts were downloaded verbatim from the license steward and the official project repository. Nothing in these files was authored or altered locally.
+The Jackson and JUnit texts were copied byte-for-byte from the pinned jars; the H2 and OpenJFX texts were downloaded verbatim from the license steward and the official project repository. Nothing in these files was authored or altered locally. No Temurin license text is stored here yet: no Temurin binary was downloaded or built in this session, and the verbatim GPLv2+CE and copyright files must be captured from the rebuilt image under `legal/`. The local OpenJFX GPLv2 text is a reference copy only, not a substitute. See `licenses/third-party/BUNDLED_JDK.md`.
 
 ---
 
@@ -127,16 +128,21 @@ The page also directs distributors to place this in a `3rdparty_license.txt` alo
 
 ---
 
-## Bundled JDK licensing — unresolved release gate
+## Bundled JDK licensing — Temurin selected, artifact gap open
 
-FULL_PLAN.md sections 21.4 and 26 require the bundled Java runtime to be selected and reviewed before release. **No vendor has been selected in this inventory and no assumption is made.** Temurin (Eclipse Adoptium, GPLv2 with Classpath Exception plus the Adoptium licence terms for any bundled Extras) and Oracle JDK (different terms for commercial use and redistribution) are not interchangeable. The gate remains open:
+FULL_PLAN.md sections 21.4 and 26 require the bundled Java runtime to be selected and reviewed before release.
 
-1. Choose a redistributable OpenJDK distribution with documented licensing.
-2. Audit the actual files produced by `jlink` for that distribution, including any bundled native libraries and data files.
-3. Record the vendor, exact build, licence and the generated file list in this directory.
-4. Obtain legal review of those terms before distribution.
+**Vendor selected:** Eclipse Temurin (Eclipse Adoptium). The official sources were checked on 2026-11-30: Adoptium's About page (https://adoptium.net/about/) states that OpenJDK code is licensed under "GPL v2 with Classpath Exception (GPLv2+CE)" and "GPL v2 with Assembly Exception (GPLv2+Assembly)", with build scripts and infrastructure under Apache-2.0; its FAQ (https://adoptium.net/docs/faq/) states the binaries are provided at no cost "under the terms of the 'GNU General Public License, version 2 with the Classpath Exception'" and may be used, modified and shared as described in the licenses included in the download. Downloads are published at https://adoptium.net/temurin/releases/ and https://github.com/adoptium/temurin17-binaries, and consumed through the Adoptium API (https://api.adoptium.net) / `setup-java`, which is how CI installs the Temurin JDK 17 used for the verified smoke check. The Eclipse Foundation Terms of Use (https://www.eclipse.org/legal/termsofuse.php) apply to Adoptium's website and services as applicable and grant no trademark rights. Recorded SPDX: `GPL-2.0-with-Classpath-Exception` (deprecated form of `GPL-2.0-only WITH Classpath-exception-2.0`). This selection is not legal approval; the exact Temurin build and hash are not yet pinned.
 
-Until steps 1-4 are complete, bundled-JDK licensing is **unresolved** and is a release blocker.
+**Audit finding:** the runtime images that exist today (`target/dist/runtime-17` and its identical copy `target/dist/Tetherolide/runtime`) were built from **Oracle JDK 25.0.1 under the Oracle No-Fee Terms and Conditions**, not from Temurin and not as JDK 17 runtimes. Their `release` file declares `JAVA_VERSION="25.0.1"`; `legal/java.base/COPYRIGHT` is an Oracle copyright notice and `legal/java.base/LICENSE` is the Oracle NFTC. The 13 bundled JDK modules, all 56 `legal/` files and the full file inventory are recorded in `licenses/third-party/BUNDLED_JDK.md`. No macOS/Linux or other cross-target runtime exists. Do not distribute these images.
+
+The gate remains open until all of the following human actions are complete:
+
+1. Rebuild the runtime from the selected Temurin binary, pin the exact build and hash, and re-audit the generated `jlink` files including native libraries and data files.
+2. Record the new vendor, build, license text and file list in `licenses/third-party/BUNDLED_JDK.md`.
+3. Obtain professional legal review of those terms (and of Oracle NFTC if the present image is kept), including GPLv2+CE compatibility with this GPL-3.0-only application.
+
+Until these are complete, bundled-JDK licensing is **unresolved** and is a release blocker. No legal approval is claimed here.
 
 ## Asset provenance references
 
@@ -145,6 +151,7 @@ Until steps 1-4 are complete, bundled-JDK licensing is **unresolved** and is a r
 
 ## Not completed
 
-- Trademark clearance for the project name and branding is **not** completed (FULL_PLAN.md 21.6).
+- The bundled runtime has not been rebuilt from the selected Temurin binary; the images currently in `target/dist` are Oracle JDK 25.0.1 under Oracle NFTC.
+- Trademark clearance for the project name and branding, including any use of Eclipse Temurin, Adoptium, Java or OpenJDK marks, is **not** completed (FULL_PLAN.md 21.6).
 - Professional legal review of distribution, GPL-3.0/MPL-2.0 compatibility, OpenJFX native components and the bundled JDK is **not** completed.
 - This inventory is factual documentation, not a legal opinion, and does not by itself satisfy the Legal acceptance criteria in FULL_PLAN.md section 26.
