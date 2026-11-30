@@ -976,8 +976,12 @@ public class ChatView {
                 List<ChatMessage> history = state.getConversations()
                     .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
                 ContextBuilder builder = new ContextBuilder(state.getTokenizers(), modelId);
-                IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
-                String summary = summarizer.summaryFor(history, 256);
+                String summary = "";
+                if (history.size() > 12) {
+                    IncrementalSummarizer summarizer =
+                        new IncrementalSummarizer(builder.adapter(), 256);
+                    summary = summarizer.summaryFor(history, 256);
+                }
                 ContextRetriever retriever = new ContextRetriever(
                     new ContextRetriever.SearchServiceSource(state.getSearch()));
                 List<RetrievedItem> retrieved = retriever.retrieve(text, history);

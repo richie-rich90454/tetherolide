@@ -156,8 +156,11 @@ public class AgentExecutionTask implements Runnable {
                 // The plan skeleton is stable for the run; live status stays in messages.
                 workspaceInstruction += "\nPLAN\n" + plan.summary();
             }
-            IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
-            String summary = summarizer.summaryFor(messages, 256);
+            String summary = "";
+            if (messages.size() > 12) {
+                IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
+                summary = summarizer.summaryFor(messages, 256);
+            }
             ContextSnapshot context = builder.build(agentInstructions(),
                 workspaceInstruction, toolsJson, summary, null, messages,
                 budget.getMaxOutputTokens() * 4);
