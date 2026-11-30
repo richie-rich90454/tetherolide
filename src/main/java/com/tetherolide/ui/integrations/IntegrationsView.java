@@ -3,6 +3,8 @@ package com.tetherolide.ui.integrations;
 import com.tetherolide.app.AppState;
 import com.tetherolide.harness.CodexHarnessAdapter;
 import com.tetherolide.harness.HarnessDescriptor;
+import com.tetherolide.plugin.PluginDescriptor;
+import com.tetherolide.plugin.PluginManifest;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -41,6 +43,9 @@ public class IntegrationsView {
         inner.getChildren().add(new SectionCard("External harnesses",
             "Configuration is not verification: a registered adapter is not a live connection.",
             harnessContent()));
+        inner.getChildren().add(new SectionCard("Plugins",
+            "Loaded from local manifests; declared trust is not a security guarantee.",
+            pluginContent()));
         inner.getChildren().add(new SectionCard("Protocols and trust",
             "Know what runs on this machine before enabling anything.", trustContent()));
         Label workspace = new Label("Workspace: " + state.getWorkspace().toString());
@@ -105,13 +110,53 @@ public class IntegrationsView {
         return CodexHarnessAdapter.PINNED_INTERFACE.equals(descriptor.getVersion());
     }
 
+    private VBox pluginContent() {
+        VBox box = new VBox(8);
+        List<PluginDescriptor> descriptors = state.getPlugins().getDescriptors();
+        if (descriptors.isEmpty()) {
+            box.getChildren().add(new EmptyState("plugin", "No plugins discovered",
+                "Place a signed plugin manifest in the plugins directory to register one."));
+            return box;
+        }
+        for (int index = 0; index < descriptors.size(); index++) {
+            box.getChildren().add(pluginRow(descriptors.get(index)));
+        }
+        return box;
+    }
+
+    private VBox pluginRow(PluginDescriptor descriptor) {
+        PluginManifest manifest = descriptor.getManifest();
+        Label name = new Label(manifest.getName());
+        name.getStyleClass().add("list-title");
+        HBox badges = new HBox(6, Ui.chip("v" + manifest.getVersion()),
+            Ui.chip("transport: " + manifest.getTransport()),
+            Ui.chip(trustStatus(descriptor)));
+        Label detail = Ui.muted("Capabilities declared: " + manifest.getCapabilities().size()
+            + ". Manifest trust is a claim by the publisher, not a security guarantee.");
+        detail.getStyleClass().add("list-subtitle");
+        VBox row = new VBox(6, new HBox(8, name, Ui.spacer(), badges), detail);
+        row.getStyleClass().add("list-card");
+        return row;
+    }
+
+    private String trustStatus(PluginDescriptor descriptor) {
+        if (descriptor.getStatus() == PluginDescriptor.Status.UNTRUSTED) {
+            return "Untrusted";
+        }
+        if (descriptor.getStatus() == PluginDescriptor.Status.INTEGRITY_FAILED) {
+            return "Integrity failed";
+        }
+        return descriptor.getManifest().isTrusted() ? "Trusted" : "Not trusted";
+    }
+
     private VBox trustContent() {
         VBox box = new VBox(8);
         box.getChildren().add(Ui.muted(
             "MCP servers are local child processes reached over stdio JSON-RPC; "
             + "treat every server as trusted code."));
         box.getChildren().add(Ui.muted(
-            "Plugins are trusted code as well. Enable only sources you control or have reviewed."));
+            "Plugin trust is declared in the manifest, not verified: enable only sources "
+            + "you control or have reviewed."));
         box.getChildren().add(Ui.muted(
             "Codex App Server is experimental and pinned to a specific interface version."));
         box.getChildren().add(Ui.muted(

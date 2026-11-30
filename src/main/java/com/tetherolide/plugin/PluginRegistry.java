@@ -1,5 +1,9 @@
 package com.tetherolide.plugin;
 
+import com.tetherolide.plugin.transports.HttpPluginTransport;
+import com.tetherolide.plugin.transports.PluginTransport;
+import com.tetherolide.plugin.transports.WebSocketPluginTransport;
+import com.tetherolide.tool.ToolRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -17,10 +21,12 @@ public final class PluginRegistry {
 
     private static final long MAX_MANIFEST_BYTES = 1024L * 1024L;
     private static final long HANDSHAKE_MILLIS = 5000L;
+    private static final String TOOL_CAPABILITY = "tool:";
 
     private final Path directory;
     private final Map<String, PluginDescriptor> descriptors;
     private final Map<String, PluginProcess> running;
+    private final Map<String, PluginTransport> runningTransports;
 
     public PluginRegistry(Path directoryValue) {
         if (directoryValue == null) {
@@ -29,6 +35,7 @@ public final class PluginRegistry {
         this.directory = directoryValue;
         this.descriptors = new TreeMap<String, PluginDescriptor>();
         this.running = new HashMap<String, PluginProcess>();
+        this.runningTransports = new HashMap<String, PluginTransport>();
     }
 
     public Path getDirectory() {
@@ -117,17 +124,137 @@ public final class PluginRegistry {
         return process;
     }
 
+    /** Starts trusted plugins and exposes each declared tool through the native registry. */
+    public void registerTools(ToolRegistry registry) {
+        if (registry == null) {
+            return;
+        }
+        List<PluginDescriptor> available = getDescriptors();
+        for (int index = 0; index < available.size(); index++) {
+            PluginDescriptor descriptor = available.get(index);
+            if (!descriptor.isRunnable()) {
+                continue; // why: untrusted and integrity-failed plugins never start
+            }
+            PluginManifest manifest = descriptor.getManifest();
+            ArrayList<String> toolNames = toolNames(manifest);
+            if (toolNames.isEmpty()) {
+                continue;
+            }
+            if ("stdio".equals(manifest.getTransport())) {
+                registerStdioTools(registry, manifest, toolNames);
+            } else {
+                registerRemoteTools(registry, manifest, toolNames);
+            }
+        }
+    }
+
+    private void registerStdioTools(ToolRegistry registry, PluginManifest manifest,
+            ArrayList<String> toolNames) {
+        String id = manifest.getId();
+        PluginProcess process = running.get(id);
+        if (process == null || !process.isRunning()) {
+            try {
+                process = start(id);
+            } catch (IOException error) {
+                return; // why: a failed handshake must not expose tools
+            }
+        }
+        for (int index = 0; index < toolNames.size(); index++) {
+            registry.register(new PluginToolAdapter(manifest, process, toolNames.get(index)));
+        }
+    }
+
+    private void registerRemoteTools(ToolRegistry registry, PluginManifest manifest,
+            ArrayList<String> toolNames) {
+        String id = manifest.getId();
+        if (runningTransports.containsKey(id)) {
+            return; // why: connect once even if registration is repeated
+        }
+        if (!manifest.isTrusted()) {
+            return; // why: trust is checked before any transport connects
+        }
+        PluginTransport transport = null;
+        try {
+            transport = connectTransport(manifest);
+            if (transport == null) {
+                return;
+            }
+            String handshake = "{\"protocolVersion\":"
+                + PluginJson.quote(manifest.getProtocolVersion()) + ",\"pluginId\":"
+                + PluginJson.quote(id) + "}";
+            String result = transport.request("initialize", handshake, HANDSHAKE_MILLIS);
+            String reported = PluginJson.field(result, "protocolVersion");
+            if (reported.length() > 0 && !manifest.getProtocolVersion().equals(reported)) {
+                throw new IOException("Plugin '" + id + "' reported protocol version '"
+                    + reported + "'");
+            }
+        } catch (IOException error) {
+            if (transport != null) {
+                transport.close();
+            }
+            return; // why: a failed handshake must not expose tools
+        }
+        runningTransports.put(id, transport);
+        for (int index = 0; index < toolNames.size(); index++) {
+            registry.register(new PluginToolAdapter(manifest, transport, toolNames.get(index)));
+        }
+    }
+
+    private static PluginTransport connectTransport(PluginManifest manifest) throws IOException {
+        String endpoint = manifest.getEndpoint();
+        if ("http".equals(manifest.getTransport())) {
+            HttpPluginTransport transport = new HttpPluginTransport(endpoint);
+            transport.connect();
+            return transport;
+        }
+        if ("websocket".equals(manifest.getTransport())) {
+            WebSocketPluginTransport transport = new WebSocketPluginTransport(endpoint);
+            transport.connect();
+            return transport;
+        }
+        return null; // why: stdio uses a child process instead of a network transport
+    }
+
+    private static ArrayList<String> toolNames(PluginManifest manifest) {
+        ArrayList<String> names = new ArrayList<String>();
+        List<String> capabilities = manifest.getCapabilities();
+        for (int index = 0; index < capabilities.size(); index++) {
+            String capability = capabilities.get(index);
+            if (capability != null && capability.startsWith(TOOL_CAPABILITY)
+                    && capability.length() > TOOL_CAPABILITY.length()) {
+                String name = capability.substring(TOOL_CAPABILITY.length());
+                if (!names.contains(name)) {
+                    names.add(name);
+                }
+            }
+        }
+        return names;
+    }
+
     public boolean stop(String id) {
         PluginProcess process = running.remove(id);
-        if (process == null) {
+        PluginTransport transport = runningTransports.remove(id);
+        if (process == null && transport == null) {
             return false;
         }
-        process.close();
+        if (process != null) {
+            process.close();
+        }
+        if (transport != null) {
+            transport.close();
+        }
         return true;
     }
 
     public void stopAll() {
         ArrayList<String> ids = new ArrayList<String>(running.keySet());
+        ArrayList<String> transportIds = new ArrayList<String>(runningTransports.keySet());
+        for (int index = 0; index < transportIds.size(); index++) {
+            String id = transportIds.get(index);
+            if (!ids.contains(id)) {
+                ids.add(id);
+            }
+        }
         for (int index = 0; index < ids.size(); index++) {
             stop(ids.get(index));
         }

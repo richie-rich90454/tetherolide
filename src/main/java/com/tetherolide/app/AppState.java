@@ -106,7 +106,8 @@ public class AppState {
         this.permissions = new DefaultPermissionEngine(
             new AuditLog(dataDirectory.resolve("audit")));
         this.tools = buildTools(workspace);
-        this.mcp = new McpManager(dataDirectory.resolve("mcp-servers.json"), tools);
+        this.mcp = new McpManager(dataDirectory.resolve("mcp-servers.json"), tools,
+            new com.tetherolide.mcp.http.CredentialTokenSource(credentials));
         mcp.start();
         this.harnesses = new HarnessRegistry(
             settings.get("harness.codex.executable", ""),
@@ -126,10 +127,12 @@ public class AppState {
         this.plugins = new PluginRegistry(dataDirectory.resolve("plugins"));
         try {
             plugins.loadDirectory();
+            plugins.registerTools(tools);
         } catch (java.io.IOException error) {
             settings.put("plugin.load.error", error.getMessage());
         }
         this.executor = RuntimeProfile.detect().createExecutor();
+        diagnostics.setSources(new LocalDiagnosticsSources());
         this.theme = settings.get("theme", "dark");
     }
 
@@ -286,6 +289,98 @@ public class AppState {
 
         public void onSkipped(AgentRun run, String reason) {
             recoveryNotices.add("Skipped run " + run.getId() + ": " + reason);
+        }
+    }
+
+    private class LocalDiagnosticsSources
+            implements com.tetherolide.diagnostics.DiagnosticsSources {
+
+        public int activeStreamCount() {
+            return modelLab.activeCount();
+        }
+
+        public int providerAccountCount() {
+            return providers.listAccounts().size();
+        }
+
+        public int discoveredModelCount() {
+            List<com.tetherolide.domain.ProviderAccount> all = providers.listAccounts();
+            int total = 0;
+            for (int index = 0; index < all.size(); index++) {
+                total += providers.models(all.get(index).getId()).size();
+            }
+            return total;
+        }
+
+        public int pluginCount() {
+            return plugins.getDescriptors().size();
+        }
+
+        public int registeredToolCount() {
+            return tools.all().size();
+        }
+
+        public long storageBytes() {
+            return directorySize(dataDirectory);
+        }
+
+        public int schemaVersionCount() {
+            java.sql.Connection connection = null;
+            try {
+                connection = database.connection();
+                java.sql.Statement statement = connection.createStatement();
+                try {
+                    java.sql.ResultSet rows = statement.executeQuery(
+                        "SELECT COUNT(*) FROM schema_version");
+                    if (rows.next()) {
+                        return rows.getInt(1);
+                    }
+                } finally {
+                    statement.close();
+                }
+            } catch (Exception error) {
+                return 0;
+            } finally {
+                if (connection != null) {
+                    try {
+                        connection.close();
+                    } catch (Exception ignored) {
+                        diagnostics.recordError("Could not close a diagnostics connection");
+                    }
+                }
+            }
+            return 0;
+        }
+
+        private long directorySize(Path root) {
+            if (root == null || !java.nio.file.Files.isDirectory(root)) {
+                return 0L;
+            }
+            SizeVisitor visitor = new SizeVisitor();
+            try {
+                java.nio.file.Files.walkFileTree(root, visitor);
+            } catch (java.io.IOException error) {
+                return visitor.total();
+            }
+            return visitor.total();
+        }
+    }
+
+    private static class SizeVisitor extends java.nio.file.SimpleFileVisitor<Path> {
+
+        private long bytes;
+
+        @Override
+        public java.nio.file.FileVisitResult visitFile(Path file,
+                java.nio.file.attribute.BasicFileAttributes attributes) {
+            if (attributes.isRegularFile()) {
+                bytes += attributes.size();
+            }
+            return java.nio.file.FileVisitResult.CONTINUE;
+        }
+
+        long total() {
+            return bytes;
         }
     }
 

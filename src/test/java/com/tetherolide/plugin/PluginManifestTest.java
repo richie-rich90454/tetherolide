@@ -84,4 +84,39 @@ public class PluginManifestTest {
         String withoutTrust = json.replace(",\"trusted\":true", "");
         Assertions.assertFalse(PluginManifest.parse(withoutTrust).isTrusted());
     }
+
+    @Test
+    public void transportDefaultsToStdioWithEmptyEndpoint() throws Exception {
+        String json = PluginTestSupport.manifestJson("fixture", true, "java", "plugin.bin",
+            PluginTestSupport.zeroHash(), "[]", "[]");
+        PluginManifest manifest = PluginManifest.parse(json);
+        Assertions.assertEquals("stdio", manifest.getTransport());
+        Assertions.assertEquals("", manifest.getEndpoint());
+    }
+
+    @Test
+    public void transportAndEndpointAreParsed() throws Exception {
+        String json = PluginTestSupport.manifestJson("fixture", true, "java", "plugin.bin",
+            PluginTestSupport.zeroHash(), "[]", "[]");
+        String remote = json.substring(0, json.length() - 1)
+            + ",\"transport\":\"websocket\",\"endpoint\":\"wss://example.invalid/rpc\"}";
+        PluginManifest manifest = PluginManifest.parse(remote);
+        Assertions.assertEquals("websocket", manifest.getTransport());
+        Assertions.assertEquals("wss://example.invalid/rpc", manifest.getEndpoint());
+    }
+
+    @Test
+    public void unknownTransportIsRejected() throws Exception {
+        String json = PluginTestSupport.manifestJson("fixture", true, "java", "plugin.bin",
+            PluginTestSupport.zeroHash(), "[]", "[]");
+        String remote = json.substring(0, json.length() - 1)
+            + ",\"transport\":\"carrier-pigeon\"}";
+        try {
+            PluginManifest.parse(remote);
+            Assertions.fail("an unknown transport must be rejected");
+        } catch (IOException error) {
+            Assertions.assertTrue(error.getMessage().contains("Unsupported plugin transport"),
+                error.getMessage());
+        }
+    }
 }

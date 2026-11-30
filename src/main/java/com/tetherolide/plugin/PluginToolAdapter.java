@@ -1,5 +1,6 @@
 package com.tetherolide.plugin;
 
+import com.tetherolide.plugin.transports.PluginTransport;
 import com.tetherolide.tool.Tool;
 import com.tetherolide.tool.ToolResult;
 import java.io.IOException;
@@ -11,13 +12,20 @@ public final class PluginToolAdapter implements Tool {
     private static final long TIMEOUT_MILLIS = 30000L;
 
     private final PluginManifest manifest;
-    private final PluginProcess process;
+    private final PluginTransport transport;
     private final String toolName;
 
     public PluginToolAdapter(PluginManifest manifestValue, PluginProcess processValue,
             String toolNameValue) {
         this.manifest = manifestValue;
-        this.process = processValue;
+        this.transport = new ProcessTransport(processValue);
+        this.toolName = toolNameValue == null ? "" : toolNameValue;
+    }
+
+    public PluginToolAdapter(PluginManifest manifestValue, PluginTransport transportValue,
+            String toolNameValue) {
+        this.manifest = manifestValue;
+        this.transport = transportValue;
         this.toolName = toolNameValue == null ? "" : toolNameValue;
     }
 
@@ -43,15 +51,15 @@ public final class PluginToolAdapter implements Tool {
         if (!manifest.getPermissions().contains(TOOL_CAPABILITY + toolName)) {
             return ToolResult.failure("Plugin does not declare permission " + TOOL_CAPABILITY + toolName);
         }
-        if (process == null || !process.isRunning()) {
-            return ToolResult.failure("Plugin process is not running");
+        if (transport == null || !transport.isConnected()) {
+            return ToolResult.failure("Plugin is not connected");
         }
         String arguments = argumentsJson == null || argumentsJson.trim().length() == 0
             ? "{}" : argumentsJson;
         String parameters = "{\"name\":" + PluginJson.quote(toolName)
             + ",\"arguments\":" + arguments + "}";
         try {
-            String result = process.request("tools/call", parameters, TIMEOUT_MILLIS);
+            String result = transport.request("tools/call", parameters, TIMEOUT_MILLIS);
             String output = PluginJson.field(result, "output");
             if (output.length() == 0) {
                 output = result;
@@ -59,6 +67,44 @@ public final class PluginToolAdapter implements Tool {
             return ToolResult.success(output);
         } catch (IOException error) {
             return ToolResult.failure(error.getMessage());
+        }
+    }
+
+    /** Maps the stdio child process onto the shared transport contract. */
+    private static final class ProcessTransport implements PluginTransport {
+
+        private final PluginProcess process;
+
+        ProcessTransport(PluginProcess value) {
+            this.process = value;
+        }
+
+        public String request(String method, String paramsJson, long timeoutMillis)
+                throws IOException {
+            if (process == null) {
+                throw new IOException("Plugin process is not running");
+            }
+            return process.request(method, paramsJson, timeoutMillis);
+        }
+
+        public void notify(String method, String paramsJson) throws IOException {
+            // why: stdio notifications are unused by tool calls and have no id
+        }
+
+        public void cancel(String requestId) {
+            if (process != null) {
+                process.cancel();
+            }
+        }
+
+        public boolean isConnected() {
+            return process != null && process.isRunning();
+        }
+
+        public void close() {
+            if (process != null) {
+                process.close();
+            }
         }
     }
 }

@@ -27,6 +27,8 @@ public final class PluginManifest {
     private final String license;
     private final String integrity;
     private final boolean trusted;
+    private final String transport;
+    private final String endpoint;
 
     private PluginManifest(ManifestFields fields) {
         this.id = fields.id;
@@ -47,6 +49,8 @@ public final class PluginManifest {
         this.license = fields.license;
         this.integrity = fields.integrity;
         this.trusted = fields.trusted;
+        this.transport = fields.transport;
+        this.endpoint = fields.endpoint;
     }
 
     public String getId() {
@@ -103,6 +107,14 @@ public final class PluginManifest {
 
     public boolean isTrusted() {
         return trusted;
+    }
+
+    public String getTransport() {
+        return transport;
+    }
+
+    public String getEndpoint() {
+        return endpoint;
     }
 
     /** Parses and validates a manifest with Jackson Core streaming only. */
@@ -178,6 +190,10 @@ public final class PluginManifest {
             fields.license = value;
         } else if ("integrity".equals(name)) {
             fields.integrity = value;
+        } else if ("transport".equals(name)) {
+            fields.transport = value;
+        } else if ("endpoint".equals(name)) {
+            fields.endpoint = value;
         }
     }
 
@@ -216,6 +232,11 @@ public final class PluginManifest {
         if (!PluginIntegrity.isSha256Hex(fields.integrity)) {
             throw new IOException("Plugin integrity must be a 64-character SHA-256 hex digest");
         }
+        if (!"stdio".equals(fields.transport) && !"http".equals(fields.transport)
+                && !"websocket".equals(fields.transport)) {
+            throw new IOException("Unsupported plugin transport '" + fields.transport
+                + "'; expected stdio, http or websocket");
+        }
     }
 
     private static void require(String value, String fieldName) throws IOException {
@@ -240,5 +261,7 @@ public final class PluginManifest {
         public String license = "";
         public String integrity = "";
         public boolean trusted;
+        public String transport = "stdio";
+        public String endpoint = "";
     }
 }
