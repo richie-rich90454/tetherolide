@@ -20,5 +20,62 @@ a compatibility claim. Live credentials are not available in this environment.
 | Claude Code CLI | headless CLI | adapter implemented; no adapter-specific fixture test yet | not available | implemented, unverified live; tests pending |
 | ACP agents | JSON-RPC stdio | adapter family fixture: initialize, session, prompt, cancel | not available | adapter family fixture only |
 
+## Recorded local fixture results
+
+`ProviderCompatibilityMatrixTest` runs on every `mvn test`. It starts one local JDK HttpServer
+that serves generic OpenAI-compatible `/v1/models` and `/v1/chat/completions` (canned SSE),
+Anthropic `/v1/messages` (canned SSE), and Ollama `/api/tags` and `/api/chat` (canned NDJSON).
+For each profile in `src/main/resources/provider-profiles/profiles.json` it creates the adapter
+through `ProviderRouter.create`, points it at that fixture, and records discovery, one streaming
+completion, and the adapter's error path.
+
+| Profile id | Protocol | Discovery | Model count | Streaming chat | Error path |
+|---|---|---|---|---|---|
+| opencode-go | openai-compatible | PASS | 2 | PASS | PASS |
+| opencode-go-anthropic | anthropic | PASS | 2 | PASS | PASS |
+| openai | openai-compatible | PASS | 2 | PASS | PASS |
+| anthropic | anthropic | PASS | 2 | PASS | PASS |
+| google-gemini-openai | openai-compatible | PASS | 2 | PASS | PASS |
+| openrouter | openai-compatible | PASS | 2 | PASS | PASS |
+| deepseek | openai-compatible | PASS | 2 | PASS | PASS |
+| xai | openai-compatible | PASS | 2 | PASS | PASS |
+| mistral | openai-compatible | PASS | 2 | PASS | PASS |
+| perplexity | openai-compatible | PASS | 2 | PASS | PASS |
+| groq | openai-compatible | PASS | 2 | PASS | PASS |
+| together | openai-compatible | PASS | 2 | PASS | PASS |
+| fireworks | openai-compatible | PASS | 2 | PASS | PASS |
+| cerebras | openai-compatible | PASS | 2 | PASS | PASS |
+| sambanova | openai-compatible | PASS | 2 | PASS | PASS |
+| nvidia-nim | openai-compatible | PASS | 2 | PASS | PASS |
+| huggingface-inference | openai-compatible | PASS | 2 | PASS | PASS |
+| deepinfra | openai-compatible | PASS | 2 | PASS | PASS |
+| novita | openai-compatible | PASS | 2 | PASS | PASS |
+| siliconflow | openai-compatible | PASS | 2 | PASS | PASS |
+| nebius | openai-compatible | PASS | 2 | PASS | PASS |
+| hyperbolic | openai-compatible | PASS | 2 | PASS | PASS |
+| ai21 | openai-compatible | PASS | 2 | PASS | PASS |
+| zhipu | openai-compatible | PASS | 2 | PASS | PASS |
+| moonshot | openai-compatible | PASS | 2 | PASS | PASS |
+| minimax | openai-compatible | PASS | 2 | PASS | PASS |
+| volcengine-ark | openai-compatible | PASS | 2 | PASS | PASS |
+| 01-ai | openai-compatible | PASS | 2 | PASS | PASS |
+| localai | openai-compatible | PASS | 2 | PASS | PASS |
+| llama-cpp-server | openai-compatible | PASS | 2 | PASS | PASS |
+| lmstudio | openai-compatible | PASS | 2 | PASS | PASS |
+| vllm | openai-compatible | PASS | 2 | PASS | PASS |
+| ollama | ollama | PASS | 1 | PASS | PASS |
+| custom-openai-compatible | openai-compatible | PASS | 2 | PASS | PASS |
+
+PASS in this table means **adapter-family fixture PASS only**: the generic adapter for that
+profile's protocol read the canned model list, decoded a canned streaming response with text
+deltas, usage, and a done marker, and reported an error when the fixture returned HTTP 500.
+It does not mean **live provider tested**. No vendor endpoint was contacted, no live credential
+was used, and no vendor-specific authentication, request signing, error format, or payload
+quirk was exercised. Each profile's live behavior remains untested.
+
+The test also prints stable lines regenerated on every build, for example
+`[compat] anthropic | anthropic | discovery=PASS | chat=PASS`, followed by the error-path line
+`[compat] anthropic | error=PASS | models=2`.
+
 Unverified entries must not be described as supported integrations until live or deterministic
 protocol fixtures exist for their specific differences (authentication, signing, payload shape).
