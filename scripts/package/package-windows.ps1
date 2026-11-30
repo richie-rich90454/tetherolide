@@ -4,26 +4,72 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$jar = "target/tetherolide-0.1.0-SNAPSHOT.jar"
-if (-not (Test-Path $jar)) {
-    throw "Build the application first with ./mvnw package"
+
+$root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+$pom = Join-Path $root "pom.xml"
+if ([IO.Path]::IsPathRooted($OutputDirectory)) {
+    $out = [IO.Path]::GetFullPath($OutputDirectory)
+} else {
+    $out = [IO.Path]::GetFullPath((Join-Path $root $OutputDirectory))
 }
 
-New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-$jlinkOutput = Join-Path $OutputDirectory "runtime-$RuntimeProfile"
-jlink --add-modules java.base,java.desktop,java.logging,java.sql,java.net.http,jdk.crypto.ec --strip-debug --no-header-files --no-man-pages --compress=2 --output $jlinkOutput
+$jars = @(Get-ChildItem -Path (Join-Path $root "target") -Filter "tetherolide-*.jar" | Where-Object { $_.Name -notlike "*sources*" })
+if ($jars.Count -ne 1) {
+    throw "Expected exactly one tetherolide jar in target; found $($jars.Count). Build with: mvn -q clean package -DskipTests"
+}
+$jar = $jars[0]
+
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+# jpackage bundles every file in --input, so stage only the app jar and its runtime dependencies.
+$stage = Join-Path $out "staging-$RuntimeProfile"
+if (Test-Path $stage) {
+    Remove-Item -Recurse -Force $stage
+}
+New-Item -ItemType Directory -Force -Path $stage | Out-Null
+Copy-Item -LiteralPath $jar.FullName -Destination $stage
+
+& mvn -q -f $pom org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies "-DincludeScope=runtime" "-DoutputDirectory=$stage"
+if ($LASTEXITCODE -ne 0) {
+    throw "Maven dependency staging failed"
+}
+
+$jlinkOutput = Join-Path $out "runtime-$RuntimeProfile"
+if (Test-Path $jlinkOutput) {
+    Remove-Item -Recurse -Force $jlinkOutput
+}
+$modules = "java.base,java.desktop,java.logging,java.sql,java.net.http,java.management,java.xml,java.security.sasl,jdk.crypto.ec,jdk.unsupported"
+& jlink --add-modules $modules --strip-debug --no-header-files --no-man-pages --compress=zip-6 --output $jlinkOutput
 if ($LASTEXITCODE -ne 0) {
     throw "jlink failed"
 }
 
-jpackage --type app-image --name Tetherolide --app-version 0.1.0 `
-    --input target --main-jar (Split-Path $jar -Leaf) `
+$imageDir = Join-Path $out "Tetherolide"
+if (Test-Path $imageDir) {
+    Remove-Item -Recurse -Force $imageDir
+}
+& jpackage --type app-image --name Tetherolide --app-version 0.1.0 `
+    --input $stage --main-jar $jar.Name `
     --main-class com.tetherolide.bootstrap.Launcher `
-    --runtime $jlinkOutput --dest $OutputDirectory --java-options "-Dfile.encoding=UTF-8"
+    --runtime-image $jlinkOutput --dest $out --java-options "-Dfile.encoding=UTF-8"
 if ($LASTEXITCODE -ne 0) {
     throw "jpackage failed"
 }
 
-Get-ChildItem -Path $jar | Get-FileHash -Algorithm SHA256 |
-    ForEach-Object { "$($_.Hash)  $($_.Path)" } |
-    Out-File -FilePath (Join-Path $OutputDirectory "SHA256SUMS.txt") -Encoding utf8
+$exe = Join-Path $imageDir "Tetherolide.exe"
+if (-not (Test-Path $exe)) {
+    throw "jpackage did not produce $exe"
+}
+
+$lines = @()
+foreach ($file in @($jar.FullName) + @(Get-ChildItem -Path $stage -Filter "*.jar" | ForEach-Object { $_.FullName }) + @($exe)) {
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+    $relative = $file.Substring($root.Length).TrimStart('\', '/').Replace('\', '/')
+    $lines += "$hash  $relative"
+}
+$lines | Out-File -FilePath (Join-Path $out "SHA256SUMS.txt") -Encoding utf8
+
+Write-Host "Runtime: $jlinkOutput"
+Write-Host "App image: $imageDir"
+Write-Host "Executable: $exe"
+Write-Host "Checksums: $(Join-Path $out 'SHA256SUMS.txt')"
