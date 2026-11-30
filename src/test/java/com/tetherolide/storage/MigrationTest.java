@@ -40,7 +40,7 @@ public final class MigrationTest {
             try {
                 ResultSet result = history.executeQuery();
                 Assertions.assertTrue(result.next());
-                Assertions.assertEquals(2, result.getInt(1));
+                Assertions.assertEquals(3, result.getInt(1));
             } finally {
                 history.close();
             }
@@ -52,6 +52,18 @@ public final class MigrationTest {
                 Assertions.assertEquals(0, result.getInt(1));
             } finally {
                 tables.close();
+            }
+            PreparedStatement description = JdbcSupport.prepare(connection,
+                    "SELECT description FROM projects WHERE 1 = 0");
+            try {
+                ResultSet result = description.executeQuery();
+                try {
+                    Assertions.assertFalse(result.next());
+                } finally {
+                    result.close();
+                }
+            } finally {
+                description.close();
             }
         } finally {
             connection.close();

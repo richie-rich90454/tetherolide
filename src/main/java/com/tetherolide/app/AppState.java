@@ -31,6 +31,7 @@ import com.tetherolide.storage.AttachmentStore;
 import com.tetherolide.storage.BackupService;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
+import com.tetherolide.storage.ProjectRepository;
 import com.tetherolide.storage.SettingRepository;
 import com.tetherolide.tool.DeleteFileTool;
 import com.tetherolide.tool.GitTool;
@@ -57,6 +58,7 @@ public class AppState {
     private final Database database;
     private final SettingRepository settings;
     private final ConversationRepository conversationRepository;
+    private final ProjectRepository projects;
     private final AccountRepository accountRepository;
     private final AttachmentStore attachments;
     private final AgentRepository agentStore;
@@ -89,6 +91,7 @@ public class AppState {
         database.migrate();
         this.settings = new SettingRepository(database);
         this.conversationRepository = new ConversationRepository(database);
+        this.projects = new ProjectRepository(database);
         this.accountRepository = new AccountRepository(database);
         this.attachments = new AttachmentStore(dataDirectory.resolve("attachments"), database);
         this.agentStore = new AgentRepository(database);
@@ -170,6 +173,10 @@ public class AppState {
 
     public SettingRepository getSettings() {
         return settings;
+    }
+
+    public ProjectRepository getProjects() {
+        return projects;
     }
 
     public AttachmentStore getAttachments() {

@@ -1,5 +1,6 @@
 package com.tetherolide.app;
 
+import com.tetherolide.domain.Project;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.storage.Database;
 import java.nio.file.Files;
@@ -21,6 +22,12 @@ public class AppStateTest {
             Assertions.assertTrue(state.getTools().find("run_command") != null);
             Assertions.assertTrue(state.getTools().find("git") != null);
             Assertions.assertTrue(state.getDiagnostics().sample().isDatabaseHealthy());
+            Assertions.assertNotNull(state.getProjects());
+            Project project = new Project();
+            project.setName("Wired project");
+            state.getProjects().save(project);
+            Assertions.assertEquals("Wired project",
+                state.getProjects().find(project.getId()).getName());
             ProviderAccount account = state.getProviders().addAccount("custom-test",
                 "Local fixture", "http://127.0.0.1:9/v1", "not-a-real-key");
             Assertions.assertEquals("Local fixture",

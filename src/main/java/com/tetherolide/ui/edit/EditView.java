@@ -8,6 +8,7 @@ import com.tetherolide.app.AppState;
 import com.tetherolide.domain.AgentEvent;
 import com.tetherolide.domain.AgentRun;
 import com.tetherolide.domain.ModelDescriptor;
+import com.tetherolide.domain.Project;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.policy.PermissionRequest;
 import com.tetherolide.ui.components.EmptyState;
@@ -34,6 +35,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -43,6 +45,7 @@ import java.io.File;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -51,6 +54,7 @@ import java.util.concurrent.TimeUnit;
 public class EditView {
 
     private static final int MAX_EVENTS = 500;
+    private static final int PROJECT_PAGE_SIZE = 100;
     private static final int APPROVAL_WAIT_SECONDS = 120;
     private static final double COMPACT_WIDTH = 900;
 
@@ -58,6 +62,8 @@ public class EditView {
     private final TextField workspace = new TextField();
     private final TextArea task = new TextArea();
     private final ComboBox<String> modelBox = new ComboBox<String>();
+    private final ComboBox<Project> projectBox = new ComboBox<Project>();
+    private final ObservableList<Project> projectItems = FXCollections.observableArrayList();
     private final TextField iterations = new TextField();
     private final TextField timeout = new TextField();
     private final TextField toolCalls = new TextField();
@@ -102,6 +108,10 @@ public class EditView {
         approvalCard = createApprovalCard();
         setApprovalPending(false);
         refreshModels();
+        projectBox.setItems(projectItems);
+        projectBox.getSelectionModel().selectedItemProperty().addListener(
+            new ProjectSelectionListener());
+        reloadProjects();
     }
 
     public Parent root() {
@@ -139,6 +149,19 @@ public class EditView {
     private SectionCard createHeaderCard() {
         VBox body = new VBox(12);
 
+        HBox projectBar = new HBox(8);
+        projectBox.setMinWidth(160);
+        HBox.setHgrow(projectBox, Priority.SOMETIMES);
+        projectBar.getChildren().add(Ui.muted("Project"));
+        projectBar.getChildren().add(projectBox);
+        projectBar.getChildren().add(Ui.button("New", "ghost-button", new NewProjectHandler()));
+        projectBar.getChildren().add(Ui.button("From workspace", "ghost-button",
+            new NewFromWorkspaceHandler()));
+        projectBar.getChildren().add(Ui.button("Rename", "ghost-button",
+            new RenameProjectHandler()));
+        projectBar.getChildren().add(Ui.button("Delete", "danger-button",
+            new DeleteProjectHandler()));
+
         HBox workspaceBar = new HBox(8);
         workspaceBar.getStyleClass().add("workspace-bar");
         workspace.setMinWidth(0);
@@ -161,6 +184,7 @@ public class EditView {
         statusRow.getChildren().add(Ui.muted("Status"));
         statusRow.getChildren().add(status);
 
+        body.getChildren().add(projectBar);
         body.getChildren().add(workspaceBar);
         body.getChildren().add(controls);
         body.getChildren().add(statusRow);
@@ -256,6 +280,39 @@ public class EditView {
         if (ids.size() > 0) {
             modelBox.getSelectionModel().select(0);
         }
+    }
+
+    private void reloadProjects() {
+        this.submitTask(new LoadProjectsTask());
+    }
+
+    private void submitTask(Runnable task) {
+        try {
+            state.getExecutor().submit(task);
+        } catch (RuntimeException error) {
+            setStatus("Busy; try again: " + error.getMessage());
+        }
+    }
+
+    // shortcut: a cancelled or blank name leaves the project unchanged.
+    private String askName(String title, String initial) {
+        TextInputDialog dialog = new TextInputDialog(initial);
+        dialog.setTitle(title);
+        dialog.setHeaderText(null);
+        dialog.setContentText("Name:");
+        Optional<String> answer = dialog.showAndWait();
+        if (!answer.isPresent()) {
+            return null;
+        }
+        String value = answer.get().trim();
+        return value.length() == 0 ? null : value;
+    }
+
+    private void saveProject(String name, String rootPath) {
+        Project project = new Project();
+        project.setName(name);
+        project.setRootPath(rootPath);
+        this.submitTask(new SaveProjectTask(project));
     }
 
     private void run() {
@@ -375,6 +432,167 @@ public class EditView {
             if (chosen != null) {
                 workspace.setText(chosen.getAbsolutePath());
             }
+        }
+    }
+
+    private class ProjectSelectionListener implements ChangeListener<Project> {
+        public void changed(ObservableValue<? extends Project> source,
+                            Project oldValue, Project newValue) {
+            if (newValue != null && newValue.getRootPath() != null
+                    && newValue.getRootPath().length() > 0) {
+                workspace.setText(newValue.getRootPath());
+            }
+        }
+    }
+
+    private class NewProjectHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            DirectoryChooser chooser = new DirectoryChooser();
+            chooser.setTitle("Choose project folder");
+            String current = workspace.getText();
+            if (current != null && current.length() > 0) {
+                File folder = new File(current);
+                if (folder.isDirectory()) {
+                    chooser.setInitialDirectory(folder);
+                }
+            }
+            File chosen = chooser.showDialog(
+                workspace.getScene() == null ? null : workspace.getScene().getWindow());
+            if (chosen == null) {
+                return;
+            }
+            String name = askName("New project", chosen.getName());
+            if (name != null) {
+                workspace.setText(chosen.getAbsolutePath());
+                saveProject(name, chosen.getAbsolutePath());
+            }
+        }
+    }
+
+    private class NewFromWorkspaceHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String root = workspace.getText();
+            if (root == null || root.trim().length() == 0) {
+                setStatus("Choose a workspace folder first");
+                return;
+            }
+            String name = askName("Project from workspace", new File(root).getName());
+            if (name != null) {
+                saveProject(name, root);
+            }
+        }
+    }
+
+    private class RenameProjectHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Project selected = projectBox.getSelectionModel().getSelectedItem();
+            if (selected == null) {
+                setStatus("Select a project to rename");
+                return;
+            }
+            String name = askName("Rename project", selected.getName());
+            if (name != null) {
+                submitTask(new RenameProjectTask(selected.getId(), name));
+            }
+        }
+    }
+
+    private class DeleteProjectHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Project selected = projectBox.getSelectionModel().getSelectedItem();
+            if (selected == null) {
+                setStatus("Select a project to delete");
+                return;
+            }
+            submitTask(new DeleteProjectTask(selected.getId()));
+        }
+    }
+
+    private class LoadProjectsTask implements Runnable {
+        public void run() {
+            try {
+                final List<Project> loaded = state.getProjects().list(PROJECT_PAGE_SIZE, 0);
+                Platform.runLater(new ShowProjects(loaded));
+            } catch (RuntimeException error) {
+                Platform.runLater(new SetStatus("Could not load projects: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class ShowProjects implements Runnable {
+        private final List<Project> loaded;
+
+        ShowProjects(List<Project> value) {
+            this.loaded = value;
+        }
+
+        public void run() {
+            projectItems.clear();
+            for (int index = 0; index < loaded.size(); index++) {
+                projectItems.add(loaded.get(index));
+            }
+            if (projectItems.size() > 0) {
+                projectBox.getSelectionModel().select(0);
+            }
+        }
+    }
+
+    private class SaveProjectTask implements Runnable {
+        private final Project project;
+
+        SaveProjectTask(Project value) {
+            this.project = value;
+        }
+
+        public void run() {
+            try {
+                state.getProjects().save(project);
+                Platform.runLater(new ReloadProjects());
+            } catch (RuntimeException error) {
+                Platform.runLater(new SetStatus("Could not save project: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class RenameProjectTask implements Runnable {
+        private final UUID id;
+        private final String name;
+
+        RenameProjectTask(UUID idValue, String nameValue) {
+            this.id = idValue;
+            this.name = nameValue;
+        }
+
+        public void run() {
+            try {
+                state.getProjects().rename(id, name);
+                Platform.runLater(new ReloadProjects());
+            } catch (RuntimeException error) {
+                Platform.runLater(new SetStatus("Could not rename project: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class DeleteProjectTask implements Runnable {
+        private final UUID id;
+
+        DeleteProjectTask(UUID idValue) {
+            this.id = idValue;
+        }
+
+        public void run() {
+            try {
+                state.getProjects().delete(id);
+                Platform.runLater(new ReloadProjects());
+            } catch (RuntimeException error) {
+                Platform.runLater(new SetStatus("Could not delete project: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class ReloadProjects implements Runnable {
+        public void run() {
+            reloadProjects();
         }
     }
 
