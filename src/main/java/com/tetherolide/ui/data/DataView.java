@@ -1,6 +1,7 @@
 package com.tetherolide.ui.data;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.storage.AttachmentStore;
 import com.tetherolide.storage.BackupService;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
@@ -15,7 +16,9 @@ import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.scene.control.Label;
@@ -26,6 +29,7 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import java.io.File;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -51,6 +55,7 @@ public class DataView {
     private final Label backupStatus = Ui.muted("");
     private final Label verifyStatus = Ui.muted("");
     private final Label restoreStatus = Ui.muted("");
+    private final Label cleanupStatus = Ui.muted("");
     private final Label lastBackupValue = new Label("None yet");
     private final VBox backupResult = new VBox(8);
 
@@ -66,6 +71,8 @@ public class DataView {
         "Choose target folder", "subtle-button", new ChooseRestoreTargetHandler());
     private final Button restoreButton = Ui.button(
         "Restore", "danger-button", new RestoreHandler());
+    private final Button cleanupButton = Ui.button(
+        "Cleanup unreferenced attachments", "subtle-button", new CleanupHandler());
 
     private volatile Path destinationDirectory;
     private volatile Path verifyDirectory;
@@ -172,6 +179,11 @@ public class DataView {
         box.getChildren().add(Ui.muted(
             "Attachments are listed by relative path, so a verified backup can be "
             + "moved to another machine and checked again there."));
+        box.getChildren().add(Ui.muted(
+            "Cleanup permanently removes attachments that no message references. "
+            + "A 24-hour grace period keeps newer files in case a message is still being written."));
+        box.getChildren().add(cleanupButton);
+        box.getChildren().add(cleanupStatus);
         return box;
     }
 
@@ -344,6 +356,27 @@ public class DataView {
         }
     }
 
+    private class CleanupHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+            alert.setTitle("Cleanup unreferenced attachments");
+            alert.setHeaderText("Delete unreferenced attachments?");
+            alert.setContentText("Attachments with no message reference and older than 24 hours "
+                + "are permanently deleted. This cannot be undone.");
+            alert.initOwner(window());
+            Optional<ButtonType> answer = alert.showAndWait();
+            if (answer == null || answer.get() != ButtonType.OK) {
+                return;
+            }
+            cleanupButton.setDisable(true);
+            cleanupStatus.setText("Removing unreferenced attachments...");
+            if (!submit(new CleanupTask(state.getAttachments(), new CleanupPosted()),
+                    cleanupStatus)) {
+                cleanupButton.setDisable(false);
+            }
+        }
+    }
+
     private class ConfirmationListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source, String oldText,
                             String newText) {
@@ -351,6 +384,42 @@ public class DataView {
             restoreButton.setDisable(restoreRunning || !confirmed);
             if (!confirmed && !restoreRunning) {
                 restoreStatus.setText("");
+            }
+        }
+    }
+
+    /** Receives the cleanup outcome; an empty error message means success. */
+    interface CleanupResult {
+        void complete(String errorMessage);
+    }
+
+    /** Runs the store cleanup off the FX thread and reports one named result. */
+    static final class CleanupTask implements Runnable {
+        private final AttachmentStore attachments;
+        private final CleanupResult result;
+
+        CleanupTask(AttachmentStore storeValue, CleanupResult resultValue) {
+            this.attachments = storeValue;
+            this.result = resultValue;
+        }
+
+        public void run() {
+            try {
+                this.attachments.deleteUnreferenced();
+                this.result.complete("");
+            } catch (Exception error) {
+                String message = error.getMessage();
+                this.result.complete(message == null ? error.toString() : message);
+            }
+        }
+    }
+
+    private class CleanupPosted implements CleanupResult {
+        public void complete(String errorMessage) {
+            if (errorMessage.length() == 0) {
+                Platform.runLater(new CleanupSucceeded());
+            } else {
+                Platform.runLater(new CleanupFailed(errorMessage));
             }
         }
     }
@@ -483,6 +552,26 @@ public class DataView {
             restoreButton.setDisable(!CONFIRM_WORD.equals(confirmField.getText()));
             chooseRestoreTargetButton.setDisable(false);
             restoreStatus.setText("Restore failed: " + message);
+        }
+    }
+
+    private class CleanupSucceeded implements Runnable {
+        public void run() {
+            cleanupButton.setDisable(false);
+            cleanupStatus.setText("Cleanup complete. Unreferenced attachments older than 24 hours were removed.");
+        }
+    }
+
+    private class CleanupFailed implements Runnable {
+        private final String message;
+
+        CleanupFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            cleanupButton.setDisable(false);
+            cleanupStatus.setText("Cleanup failed: " + message);
         }
     }
 }

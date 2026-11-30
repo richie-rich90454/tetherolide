@@ -21,6 +21,16 @@ class FocusSupportTest {
     }
 
     @Test
+    void installReturnsDisposerForFocusListener() {
+        VBox node = new VBox();
+        FocusDisposer disposer = FocusSupport.install(node, "Send button");
+        assertNotNull(disposer);
+        assertFalse(disposer.isDisposed());
+        disposer.dispose();
+        assertTrue(disposer.isDisposed());
+    }
+
+    @Test
     void listenerTogglesFocusVisibleStyle() {
         VBox node = new VBox();
         FocusVisibilityListener listener = new FocusVisibilityListener(node);

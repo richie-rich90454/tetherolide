@@ -11,11 +11,12 @@ public final class FocusSupport {
     private FocusSupport() {
     }
 
-    public static void install(Node node, String accessibleName) {
+    public static FocusDisposer install(Node node, String accessibleName) {
         node.setAccessibleText(accessibleName);
         if (!node.getStyleClass().contains(FOCUS_BORDER_STYLE)) {
             node.getStyleClass().add(FOCUS_BORDER_STYLE);
         }
+        return track(node);
     }
 
     public static FocusDisposer track(Node node) {

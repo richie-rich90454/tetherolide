@@ -1,6 +1,9 @@
 package com.tetherolide.ui.shell;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.ui.accessibility.AccessibleActions;
+import com.tetherolide.ui.accessibility.FocusDisposer;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.agents.AgentsView;
 import com.tetherolide.ui.chat.ChatView;
 import com.tetherolide.ui.components.AppIcons;
@@ -17,18 +20,23 @@ import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Codex-style shell: icon rail, contextual header, and one cached content surface. */
@@ -66,8 +74,10 @@ public class MainShell {
     private final Label environment = new Label("Chat");
     private final Label subtitle = new Label(SUBTITLES[0]);
     private final ToggleGroup navigationGroup = new ToggleGroup();
+    private final List<FocusDisposer> focusDisposers = new ArrayList<FocusDisposer>();
     private String currentView = "Chat";
     private ChatView chatView;
+    private ToggleButton chatButton;
 
     public MainShell(AppState stateValue) {
         this.state = stateValue;
@@ -107,6 +117,7 @@ public class MainShell {
         rail.getStyleClass().add("rail");
         select("Chat");
         root.widthProperty().addListener(new ResponsiveListener());
+        root.sceneProperty().addListener(new SceneRemovalListener());
     }
 
     private Parent header() {
@@ -130,8 +141,13 @@ public class MainShell {
         local.setTooltip(new Tooltip("Runtime " + runtime.getJvmVersion() + " ("
             + runtime.getJvmVendor() + "), " + runtime.getProcessorCount()
             + " processors, JavaFX " + runtime.getJavafxPlatform()));
-        javafx.scene.control.Button theme = Ui.iconButton("theme", "Toggle light and dark theme",
+        Button theme = Ui.iconButton("theme", "Toggle light and dark theme",
             "ghost-button", new ThemeHandler());
+        // Filters consume Enter/Space and Escape so the button's own behavior cannot fire twice.
+        theme.addEventFilter(KeyEvent.KEY_PRESSED,
+            AccessibleActions.activate(new ThemeActivator(theme)));
+        theme.addEventFilter(KeyEvent.KEY_PRESSED,
+            AccessibleActions.cancel(new ReturnFocusToChat()));
         HBox header = new HBox(16, brand, titles, Ui.spacer(), local, theme);
         header.getStyleClass().add("top-bar");
         header.setAlignment(Pos.CENTER_LEFT);
@@ -151,6 +167,10 @@ public class MainShell {
             button.setUserData(NAMES[index]);
             button.setToggleGroup(navigationGroup);
             button.setPrefSize(48, 44);
+            focusDisposers.add(FocusSupport.install(button, NAMES[index] + " environment"));
+            if (index == 0) {
+                chatButton = button;
+            }
             rail.getChildren().add(button);
         }
         navigationGroup.selectedToggleProperty().addListener(new RailSelectionListener());
@@ -177,6 +197,7 @@ public class MainShell {
         if (name == null) {
             return;
         }
+        // Rail buttons outlive view swaps, so their focus listeners stay registered.
         currentView = name;
         environment.setText(name);
         int index = indexOf(name);
@@ -264,6 +285,26 @@ public class MainShell {
         }
     }
 
+    private class ThemeActivator implements Runnable {
+        private final Button themeButton;
+
+        ThemeActivator(Button target) {
+            this.themeButton = target;
+        }
+
+        public void run() {
+            themeButton.fire();
+        }
+    }
+
+    private class ReturnFocusToChat implements Runnable {
+        public void run() {
+            if (chatButton != null) {
+                chatButton.requestFocus();
+            }
+        }
+    }
+
     private class ResponsiveListener implements ChangeListener<Number> {
         public void changed(ObservableValue<? extends Number> source, Number oldValue,
                             Number newValue) {
@@ -271,6 +312,18 @@ public class MainShell {
             rail.setPrefWidth(width < 720 ? 56 : 64);
             subtitle.setVisible(width >= 860);
             subtitle.setManaged(width >= 860);
+        }
+    }
+
+    private class SceneRemovalListener implements ChangeListener<Scene> {
+        public void changed(ObservableValue<? extends Scene> source, Scene oldScene,
+                            Scene newScene) {
+            if (oldScene != null && newScene == null) {
+                for (int index = 0; index < focusDisposers.size(); index++) {
+                    focusDisposers.get(index).dispose();
+                }
+                focusDisposers.clear();
+            }
         }
     }
 }

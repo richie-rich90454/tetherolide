@@ -2,6 +2,7 @@ package com.tetherolide.storage;
 
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
+import java.text.Normalizer;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -216,10 +217,11 @@ public final class ConversationRepository {
                     writer.touchConversation(message);
                     writer.removePostings(documentId);
                     writer.mergeDocument(message, documentId);
-                    List<String> terms = this.tokens(message.getText());
+                    List<IndexTerm> terms = this.indexTokens(message.getText());
                     for (int termIndex = 0; termIndex < terms.size(); termIndex++) {
-                        byte[] termId = writer.termId(terms.get(termIndex));
-                        writer.addPosting(termId, documentId);
+                        byte[] termId = writer.termId(terms.get(termIndex).getTerm());
+                        writer.addPosting(termId, documentId,
+                            terms.get(termIndex).getPosition());
                     }
                 }
                 writer.execute();
@@ -410,9 +412,9 @@ public final class ConversationRepository {
             document.close();
         }
 
-        List<String> terms = this.tokens(message.getText());
+        List<IndexTerm> terms = this.indexTokens(message.getText());
         for (int index = 0; index < terms.size(); index++) {
-            String term = terms.get(index);
+            String term = terms.get(index).getTerm();
             byte[] termId = null;
             PreparedStatement lookup = JdbcSupport.prepare(connection,
                     "SELECT id FROM search_terms WHERE term = ?");
@@ -439,10 +441,11 @@ public final class ConversationRepository {
             }
             PreparedStatement posting = JdbcSupport.prepare(connection,
                     "MERGE INTO search_postings (term_id, document_id, position) "
-                    + "KEY(term_id, document_id, position) VALUES (?, ?, 0)");
+                    + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
             try {
                 posting.setBytes(1, termId);
                 posting.setBytes(2, documentId);
+                posting.setInt(3, terms.get(index).getPosition());
                 posting.executeUpdate();
             } finally {
                 posting.close();
@@ -474,19 +477,16 @@ public final class ConversationRepository {
 
     private List<String> tokens(String text) {
         ArrayList<String> terms = new ArrayList<String>();
-        if (text == null) {
-            return terms;
-        }
+        String normalized = normalize(text);
         Set<String> unique = new HashSet<String>();
-        String lower = text.toLowerCase(Locale.ROOT);
         int start = -1;
-        for (int index = 0; index <= lower.length(); index++) {
-            boolean wordCharacter = index < lower.length()
-                    && Character.isLetterOrDigit(lower.charAt(index));
+        for (int index = 0; index <= normalized.length(); index++) {
+            boolean wordCharacter = index < normalized.length()
+                    && Character.isLetterOrDigit(normalized.charAt(index));
             if (wordCharacter && start < 0) {
                 start = index;
             } else if (!wordCharacter && start >= 0) {
-                String term = lower.substring(start, index);
+                String term = normalized.substring(start, index);
                 if (term.length() >= 2 && !unique.contains(term)) {
                     unique.add(term);
                     terms.add(term);
@@ -495,6 +495,65 @@ public final class ConversationRepository {
             }
         }
         return terms;
+    }
+
+    /** Folds accents and case so indexed terms and query terms use the same alphabet. */
+    private String normalize(String value) {
+        if (value == null) {
+            return "";
+        }
+        String decomposed = Normalizer.normalize(value, Normalizer.Form.NFKD);
+        StringBuilder builder = new StringBuilder(decomposed.length());
+        for (int index = 0; index < decomposed.length(); index++) {
+            char current = decomposed.charAt(index);
+            int type = Character.getType(current);
+            if (type != Character.NON_SPACING_MARK && type != Character.COMBINING_SPACING_MARK
+                    && type != Character.ENCLOSING_MARK) {
+                builder.append(current);
+            }
+        }
+        return builder.toString().toLowerCase(Locale.ROOT);
+    }
+
+    /** One posting per token occurrence; the position supports phrase queries and TF scoring. */
+    private List<IndexTerm> indexTokens(String text) {
+        ArrayList<IndexTerm> spans = new ArrayList<IndexTerm>();
+        String normalized = normalize(text);
+        int start = -1;
+        int position = 0;
+        for (int index = 0; index <= normalized.length(); index++) {
+            boolean wordCharacter = index < normalized.length()
+                    && Character.isLetterOrDigit(normalized.charAt(index));
+            if (wordCharacter && start < 0) {
+                start = index;
+            } else if (!wordCharacter && start >= 0) {
+                String term = normalized.substring(start, index);
+                if (term.length() > 0) {
+                    spans.add(new IndexTerm(term, position++));
+                }
+                start = -1;
+            }
+        }
+        return spans;
+    }
+
+    private static class IndexTerm {
+
+        private final String term;
+        private final int position;
+
+        IndexTerm(String termValue, int positionValue) {
+            this.term = termValue;
+            this.position = positionValue;
+        }
+
+        String getTerm() {
+            return term;
+        }
+
+        int getPosition() {
+            return position;
+        }
     }
 
     private void executeWithId(Connection connection, String sql, UUID id) throws SQLException {
@@ -596,7 +655,7 @@ public final class ConversationRepository {
                     "INSERT INTO search_terms (id, term) VALUES (?, ?)");
             this.postingMerge = JdbcSupport.prepare(connection,
                     "MERGE INTO search_postings (term_id, document_id, position) "
-                    + "KEY(term_id, document_id, position) VALUES (?, ?, 0)");
+                    + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
             this.termIds = new HashMap<String, byte[]>();
         }
 
@@ -655,9 +714,10 @@ public final class ConversationRepository {
             return found;
         }
 
-        void addPosting(byte[] termId, byte[] documentId) throws SQLException {
+        void addPosting(byte[] termId, byte[] documentId, int position) throws SQLException {
             this.postingMerge.setBytes(1, termId);
             this.postingMerge.setBytes(2, documentId);
+            this.postingMerge.setInt(3, position);
             this.postingMerge.addBatch();
         }
 
