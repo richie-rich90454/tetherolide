@@ -62,9 +62,6 @@ public class HttpMcpClient implements McpConnection {
         return connected;
     }
 
-    public String getLastError() {
-        return lastError;
-    }
 
     public void connect() throws IOException {
         if (!config.isEnabled()) {

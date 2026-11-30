@@ -1,6 +1,6 @@
 # Implementation Status
 
-Last recorded full-suite run: 2026-11-30, Windows, JDK 25.0.1 — 327 tests, 0 failures, 0 errors, 6 assumption skips (4 live-provider, 1 read-only-directory, 1 gated budget probe). Measured by the principal; see `TEST_RESULTS.md`.
+Last recorded full-suite run: 2026-11-30, Windows, JDK 25.0.1 — 333 tests, 0 failures, 0 errors, 6 assumption skips (4 live-provider, 1 read-only-directory, 1 gated budget probe). Measured by the principal; see `TEST_RESULTS.md`.
 
 Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verification pending" means the implementation exists but is not claimed as verified.
 
@@ -25,14 +25,15 @@ Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verifi
 | Diagnostics sources and bounded error history | VERIFIED | `diagnostics`, `ui/diagnostics/DiagnosticsView` | `DiagnosticsTest` (4 tests) | credential-bearing errors are rejected; `recentErrors()` returns a copy; the view samples off-thread and applies on the FX thread |
 | Recovery notices on startup | VERIFIED | `app/AppState`, `ui/agents/AgentsView`, `agent/AgentCoordinator` | `AppStateRecoveryTest` (1), `AgentCoordinatorRecoveryTest` (4) | notices are rendered in `AgentsView` with no dedicated UI test; interrupted runs are cancelled, never auto-resumed |
 | JavaFX shell, design system, responsive views | VERIFIED | `ui`, `styles` | visual checks at 640/900/1280/1440 px | no macOS/Linux runtime check |
+| UI accessibility helpers | VERIFIED | `ui/accessibility`, `ui/shell/MainShell`, `ui/settings/SettingsView` | `ShortcutsTest`, `AccessibleActionsTest`, `FocusSupportTest` | accessible names, visible focus state and disposers are wired into rail buttons and theme actions; no screen-reader run |
 | FX-thread blocking I/O removal and bounded buffers/queues | VERIFIED | `provider/ProviderHttp`, `ui/chat`, `ui/data`, `ui/library`, `ui/providers`, `ui/settings` | `ChatStreamCapTest`, `ProviderHttpBoundTest` (3 tests) | bounds tested; no JFR evidence of freeze-free behavior |
 | MCP HTTP + stdio | VERIFIED | `mcp`, `mcp/http`, `app/McpManager` | 16 tests | no sticky `Mcp-Session-Id` handling for HTTP |
 | ACP and Codex harness adapters | VERIFIED (local fixtures) | `harness` | `HarnessProtocolTest`, `HarnessRegistryTest` | Codex interface is experimental and version-pinned; not live-verified |
 | OpenCode and Claude Code harness adapters | VERIFIED (local fixtures) | `harness` | `OpenCodeHarnessAdapterTest` (4), `ClaudeCodeHarnessAdapterTest` (5) | local HTTP/CLI fixtures only; not live-verified |
-| Plugins: manifests, integrity, tools and transports | VERIFIED | `plugin`, `plugin/transports`, `app/AppState` | 40 tests | manifest-declared tools only, no runtime `tools/list`; no token reference for remote plugin endpoints; failed starts skipped silently; registration is startup-only; trust is manifest-declared and hash-checked, not signed |
-| Knowledge, search, model lab, presets | VERIFIED | `knowledge`, `search`, `lab`, `ui/library`, `ui/models` | 24 tests | lab history is in-memory |
+| Plugins: manifests, integrity, tools and transports | VERIFIED | `plugin`, `plugin/transports`, `app/AppState` | 40 tests | manifest-declared tools only, no runtime `tools/list`; manifest `tokenReference` values resolve through `AppState`'s `CredentialTokenSource` into HTTP/WebSocket transports; failed starts skipped silently; registration is startup-only; trust is manifest-declared and hash-checked, not signed |
+| Knowledge, search, model lab, presets | VERIFIED | `knowledge`, `search`, `conversation/advanced/ConversationIndexer`, `storage/ConversationRepository`, `lab`, `ui/library`, `ui/models` | 24 tests; `SearchServiceTest` (9 tests) | lab history is in-memory; the live indexer folds accents/case with NFKD and stores token positions, so phrase, TF-IDF and diacritic tests pass without `IndexUpdater` |
 | Conversation export, branching, flags | VERIFIED | `conversation/advanced` | 11 tests | imported messages are indexed on import and branch |
-| Data management environment | IMPLEMENTED | `ui/data` | UI + off-thread I/O changes | restore writes a verified backup into a separate folder |
+| Data management environment | VERIFIED | `ui/data/DataView`, `storage/AttachmentStore` | UI + off-thread I/O changes, `AttachmentStoreTest` | restore writes a verified backup into a separate folder; unreferenced-attachment cleanup is wired into `DataView` and runs off-thread with a confirmation and status result |
 | Runtime platform profiles | VERIFIED | `platform` | 11 tests | virtual threads opt-in and bounded; JavaFX 25 profile is compile-only |
 | SVG assets and provenance | VERIFIED (structural) | `resources/icons`, `licenses/assets/SVG_CATALOG.md` | all 12 catalogued categories / 119 files, including the new `agent-tools`, `file-formats` and `mcp-integrations` | abstract marks only; trademark clearance is still a release gate |
 | Windows jlink runtime and app-image | VERIFIED (build) | `target/dist/Tetherolide` | rebuilt 2026-11-30 | installer, signing and installed-vs-portable parity not verified |
@@ -45,4 +46,4 @@ Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verifi
 | JDK vendor selection (Temurin vs Oracle) | BLOCKED | `licenses/third-party/INVENTORY.md`, `docs/LICENSING.md` | none | vendor and build not selected; jlink output must be audited before release |
 | Legal sign-off (JDK, H2, OpenJFX, fonts, assets, trademarks) | BLOCKED | `licenses`, `NOTICE` | none | recorded legal review required before release |
 
-External harness results are from local fixtures, not live provider or harness accounts. The 327-test result is from the principal's `mvn test` run; this documentation update did not re-run Maven.
+External harness results are from local fixtures, not live provider or harness accounts. The 333-test result is from the principal's `mvn test` run; this documentation update did not re-run Maven.

@@ -54,9 +54,6 @@ public final class HttpPluginTransport implements PluginTransport {
         this.tokenReference = reference == null ? "" : reference;
     }
 
-    public String getLastError() {
-        return lastError;
-    }
 
     public long getConnectTimeoutMillis() {
         return connectTimeoutMillis;

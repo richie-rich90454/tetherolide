@@ -50,9 +50,6 @@ public final class WebSocketPluginTransport implements PluginTransport {
         this.tokenReference = reference == null ? "" : reference;
     }
 
-    public String getLastError() {
-        return lastError;
-    }
 
     public long getConnectTimeoutMillis() {
         return connectTimeoutMillis;

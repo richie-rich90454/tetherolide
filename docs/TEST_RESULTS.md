@@ -4,11 +4,11 @@ Last recorded full-suite run: 2026-11-30, Windows 11 (build 10.0.26200), Oracle 
 
 ```text
 mvn test
-Tests run: 327, Failures: 0, Errors: 0, Skipped: 6
+Tests run: 333, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-No total-time figure was recorded for this run. Surefire counts skipped tests in `Tests run`: **327 is the full ordinary-suite count and includes every ordinary deterministic test**, with zero failures and zero errors. Summarization/retrieval, diagnostics, recovery notices, plugins, HTTP MCP and the expanded SVG catalog are present in this tree and are covered wherever a JUnit test exists; SVG provenance and distribution notices are checked structurally, not by JUnit assertions.
+No total-time figure was recorded for this run. Surefire counts skipped tests in `Tests run`: **333 is the full ordinary-suite count and includes every ordinary deterministic test**, with zero failures and zero errors. Summarization/retrieval, diagnostics, recovery notices, plugins, HTTP MCP and the expanded SVG catalog are present in this tree and are covered wherever a JUnit test exists; SVG provenance and distribution notices are checked structurally, not by JUnit assertions.
 
 ## The six skips
 
@@ -28,7 +28,7 @@ No credential value is printed or written to reports by the live-provider gate.
 Two gated probes exist, but only one belongs to `mvn test`:
 
 - `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does.
-- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 327 nor in the six skips.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 333 nor in the six skips.
 
 Neither probe's heap threshold was measured in this run.
 
@@ -46,7 +46,7 @@ Neither probe's heap threshold was measured in this run.
 | Chat prompt persistence and regeneration through real conversation branches | pass — `ConversationPersistenceTest`, `ConversationBrancherTest` |
 | JavaFX-thread I/O offloading and bounded stream buffers/queues (`ChatStreamCapTest`, `ProviderHttpBoundTest`) | pass — 3 tests |
 | Context budgeting, token estimators and adapters, cache accounting, summarization, retrieval | pass — 46 tests (21 context incl. 9 summarization/retrieval, 23 token, 2 cache) |
-| Indexed search, knowledge library, model comparison, prompt presets | pass — 24 tests |
+| Indexed search, knowledge library, model comparison, prompt presets | pass — 24 tests; `SearchServiceTest` (9 tests) exercises the live indexer directly, including `diacriticsAndCaseDoNotAffectMatching`, `rankingUsesTermFrequencyAndInverseDocumentFrequency` and `quotedPhrasesRequireAdjacentTermsInOrder` |
 | MCP stdio and HTTP/SSE protocol fixtures, untrusted tool denial | pass — 16 tests |
 | ACP and Codex adapters against local JSON-RPC fixtures | pass — Codex experimental and version-pinned |
 | OpenCode HTTP and Claude Code CLI adapters against local fixtures | pass — 9 tests |
@@ -61,6 +61,10 @@ Neither probe's heap threshold was measured in this run.
 | Complexity, database and memory benchmarks | pass — 4 benchmarks; the gated budget probe skipped here |
 | SVG assets and provenance | present and catalogued — 12 categories / 119 files in `licenses/assets/SVG_CATALOG.md`; structural/provenance check, not a JUnit assertion |
 | Distribution notices and parity script | staged and script-verified 2026-11-30; see `docs/DISTRIBUTION.md`; not a JUnit assertion |
+
+### Search indexer tests
+
+The live `ConversationRepository` indexer, not a deleted `IndexUpdater`, now backs the search assertions: it normalizes with NFKD so accents and case fold to the same alphabet, and writes one positional posting per token occurrence. `SearchServiceTest` therefore covers diacritic-insensitive matching (`Café` matches `cafe`), TF-IDF ranking across documents, and quoted-phrase adjacency in order. Reindexing an edited message removes stale postings (`incrementalUpdateRemovesStalePostings`).
 
 ## Runtime and packaging checks on Windows
 

@@ -66,9 +66,6 @@ public final class PluginProcess implements PluginLineListener {
         return exitCode;
     }
 
-    public String getLastError() {
-        return lastError;
-    }
 
     public String getStderrTail() {
         return stderrReader == null ? "" : stderrReader.tailText();

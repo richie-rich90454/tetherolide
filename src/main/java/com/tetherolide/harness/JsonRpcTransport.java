@@ -52,9 +52,6 @@ public class JsonRpcTransport {
         return connected;
     }
 
-    public String getLastError() {
-        return lastError;
-    }
 
     public void connect() throws IOException {
         ProcessBuilder builder = new ProcessBuilder(command);

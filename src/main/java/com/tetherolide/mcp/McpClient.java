@@ -35,10 +35,6 @@ public class McpClient implements McpConnection {
         return connected;
     }
 
-    public String getLastError() {
-        return lastError;
-    }
-
     public void connect() throws IOException {
         ArrayList<String> command = new ArrayList<String>();
         command.add(config.getCommand());

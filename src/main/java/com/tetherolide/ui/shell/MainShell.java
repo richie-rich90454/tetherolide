@@ -96,10 +96,6 @@ public class MainShell {
         }
     }
 
-    public String currentEnvironment() {
-        return currentView;
-    }
-
     public void newChat() {
         show("Chat");
         if (chatView != null) {
