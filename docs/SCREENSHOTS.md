@@ -1,0 +1,75 @@
+# Screenshots
+
+All images in this directory are real JavaFX offscreen snapshots of Tetherolide running with a
+temporary data directory. No provider credentials, user accounts, or personal data are present.
+No GUI interaction, mouse input, or keyboard input is used to produce them.
+
+Regenerate everything from the repository root:
+
+```text
+powershell -NoProfile -File scripts/screenshots/capture.ps1
+```
+
+The script rebuilds the Maven classpath, compiles `scripts/screenshots/Capture.java`, starts the
+application with a fresh temporary data directory, waits for each scene to settle, snapshots it
+with `Scene.snapshot`, and verifies that every PNG has the expected dimensions and signature.
+It exits nonzero if any image is missing or invalid.
+
+## Inventory
+
+| File | Environment | Dimensions |
+|---|---|---|
+| `chat-dark-1440.png` | Chat, dark theme | 1440 x 900 |
+| `edit-dark-1440.png` | Edit workbench | 1440 x 900 |
+| `agents-dark-1440.png` | Agent center | 1440 x 900 |
+| `models-dark-1440.png` | Model laboratory | 1440 x 900 |
+| `library-dark-1440.png` | Knowledge library | 1440 x 900 |
+| `providers-dark-1440.png` | Provider center | 1440 x 900 |
+| `integrations-dark-1440.png` | Tools and integrations | 1440 x 900 |
+| `usage-dark-1440.png` | Usage and cache accounting | 1440 x 900 |
+| `data-dark-1440.png` | Data management | 1440 x 900 |
+| `diagnostics-dark-1440.png` | Diagnostics | 1440 x 900 |
+| `settings-dark-1440.png` | Settings | 1440 x 900 |
+| `chat-light-1440.png` | Chat, light theme | 1440 x 900 |
+| `chat-narrow-700.png` | Chat with collapsed sidebar | 700 x 620 |
+| `favicon-preview.png` | Rendered application mark | 256 x 256 |
+
+## Chat
+
+![Chat in the dark theme](screenshots/chat-dark-1440.png)
+
+![Chat in the light theme](screenshots/chat-light-1440.png)
+
+![Chat at a narrow window width](screenshots/chat-narrow-700.png)
+
+## Edit and agents
+
+![Edit workbench](screenshots/edit-dark-1440.png)
+
+![Agent center](screenshots/agents-dark-1440.png)
+
+## Models and knowledge
+
+![Model laboratory](screenshots/models-dark-1440.png)
+
+![Knowledge library](screenshots/library-dark-1440.png)
+
+## Providers and integrations
+
+![Provider center](screenshots/providers-dark-1440.png)
+
+![Tools and integrations](screenshots/integrations-dark-1440.png)
+
+## Usage, data, diagnostics and settings
+
+![Usage](screenshots/usage-dark-1440.png)
+
+![Data management](screenshots/data-dark-1440.png)
+
+![Diagnostics](screenshots/diagnostics-dark-1440.png)
+
+![Settings](screenshots/settings-dark-1440.png)
+
+## Brand
+
+![Rendered favicon mark](screenshots/favicon-preview.png)

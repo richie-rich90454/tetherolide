@@ -1,0 +1,223 @@
+import com.tetherolide.app.AppState;
+import com.tetherolide.ui.components.AppBrand;
+import com.tetherolide.ui.shell.MainShell;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.application.Platform;
+import javafx.embed.swing.SwingFXUtils;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
+import javafx.scene.Scene;
+import javafx.scene.image.Image;
+import javafx.scene.image.WritableImage;
+import javafx.util.Duration;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import javax.imageio.ImageIO;
+
+/** Offscreen capture of real JavaFX environments; no Stage is shown and no input is sent. */
+public final class Capture {
+
+    private Capture() {
+    }
+
+    public static void main(String[] args) {
+        String output = "docs/screenshots";
+        if (args.length > 0) {
+            output = args[0];
+        }
+        Platform.startup(new Startup(Paths.get(output)));
+    }
+
+    private static class Startup implements Runnable {
+        private final Path output;
+
+        Startup(Path value) {
+            this.output = value;
+        }
+
+        public void run() {
+            Path data = null;
+            try {
+                Files.createDirectories(output);
+                data = Files.createTempDirectory("tetherolide-shots-");
+                AppState state = AppState.create(data);
+                new Session(output, state, data).begin();
+            } catch (Throwable error) {
+                System.err.println("CAPTURE FAILED: " + error);
+                error.printStackTrace(System.err);
+                if (data != null) {
+                    Session.deleteTree(data);
+                }
+                Platform.exit();
+            }
+        }
+    }
+
+    private static class Session {
+        private static final int SETTLE_MILLIS = 400;
+
+        private final Path output;
+        private final AppState state;
+        private final Path data;
+        private final Shot[] shots;
+        private int index;
+
+        Session(Path outputDir, AppState stateValue, Path dataDir) {
+            this.output = outputDir;
+            this.state = stateValue;
+            this.data = dataDir;
+            this.shots = buildShots();
+        }
+
+        void begin() {
+            capture();
+        }
+
+        private void capture() {
+            if (index >= shots.length) {
+                finish();
+                return;
+            }
+            Shot shot = shots[index];
+            if (shot.iconOnly) {
+                write(AppBrand.icon(256), shot.file);
+                index++;
+                capture();
+                return;
+            }
+            MainShell shell = new MainShell(state);
+            shell.show(shot.environment);
+            Scene scene = new Scene(shell.root(), shot.width, shot.height);
+            scene.getStylesheets().add(Capture.class.getResource("/styles/app.css")
+                .toExternalForm());
+            if (shot.light) {
+                scene.getStylesheets().add(Capture.class.getResource("/styles/light.css")
+                    .toExternalForm());
+            }
+            Timeline timeline = new Timeline(new KeyFrame(
+                Duration.millis(SETTLE_MILLIS), new SettleAction(this, shot, scene)));
+            timeline.play();
+        }
+
+        void write(Image image, String fileName) {
+            try {
+                File target = output.resolve(fileName).toFile();
+                BufferedImage buffered = SwingFXUtils.fromFXImage(image, null);
+                if (!ImageIO.write(buffered, "png", target)) {
+                    throw new IOException("No PNG writer is available");
+                }
+                System.out.println("CAPTURED " + fileName + " "
+                    + (int) image.getWidth() + "x" + (int) image.getHeight()
+                    + " " + target.length() + " bytes");
+            } catch (IOException error) {
+                System.err.println("WRITE FAILED " + fileName + ": " + error);
+            }
+        }
+
+        void advance() {
+            index++;
+            capture();
+        }
+
+        private void finish() {
+            state.close();
+            deleteTree(data);
+            Platform.exit();
+        }
+
+        static void deleteTree(Path root) {
+            try {
+                Files.walkFileTree(root, new DeleteVisitor());
+            } catch (IOException error) {
+                System.err.println("Could not remove " + root + ": " + error);
+            }
+        }
+
+        private static Shot[] buildShots() {
+            Shot[] values = new Shot[14];
+            int at = 0;
+            values[at++] = new Shot("chat-dark-1440.png", "Chat", 1440, 900, false, false);
+            values[at++] = new Shot("edit-dark-1440.png", "Edit", 1440, 900, false, false);
+            values[at++] = new Shot("agents-dark-1440.png", "Agents", 1440, 900, false, false);
+            values[at++] = new Shot("models-dark-1440.png", "Models", 1440, 900, false, false);
+            values[at++] = new Shot("library-dark-1440.png", "Library", 1440, 900, false, false);
+            values[at++] = new Shot("providers-dark-1440.png", "Providers", 1440, 900, false, false);
+            values[at++] = new Shot("integrations-dark-1440.png", "Integrations",
+                1440, 900, false, false);
+            values[at++] = new Shot("usage-dark-1440.png", "Usage", 1440, 900, false, false);
+            values[at++] = new Shot("data-dark-1440.png", "Data", 1440, 900, false, false);
+            values[at++] = new Shot("diagnostics-dark-1440.png", "Diagnostics",
+                1440, 900, false, false);
+            values[at++] = new Shot("settings-dark-1440.png", "Settings", 1440, 900, false, false);
+            values[at++] = new Shot("chat-light-1440.png", "Chat", 1440, 900, true, false);
+            values[at++] = new Shot("chat-narrow-700.png", "Chat", 700, 620, false, false);
+            values[at] = new Shot("favicon-preview.png", "", 256, 256, false, true);
+            return values;
+        }
+
+        private static class DeleteVisitor extends SimpleFileVisitor<Path> {
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
+                    throws IOException {
+                Files.delete(file);
+                return FileVisitResult.CONTINUE;
+            }
+
+            public FileVisitResult postVisitDirectory(Path directory, IOException error)
+                    throws IOException {
+                Files.delete(directory);
+                return FileVisitResult.CONTINUE;
+            }
+        }
+    }
+
+    private static class SettleAction implements EventHandler<ActionEvent> {
+        private final Session session;
+        private final Shot shot;
+        private final Scene scene;
+
+        SettleAction(Session value, Shot item, Scene valueScene) {
+            this.session = value;
+            this.shot = item;
+            this.scene = valueScene;
+        }
+
+        public void handle(ActionEvent event) {
+            try {
+                WritableImage image = scene.snapshot(null);
+                session.write(image, shot.file);
+                session.advance();
+            } catch (Throwable error) {
+                System.err.println("SNAPSHOT FAILED " + shot.file + ": " + error);
+                error.printStackTrace(System.err);
+                Platform.exit();
+            }
+        }
+    }
+
+    private static class Shot {
+        final String file;
+        final String environment;
+        final int width;
+        final int height;
+        final boolean light;
+        final boolean iconOnly;
+
+        Shot(String fileName, String environmentName, int wide, int high,
+                boolean lightTheme, boolean icon) {
+            this.file = fileName;
+            this.environment = environmentName;
+            this.width = wide;
+            this.height = high;
+            this.light = lightTheme;
+            this.iconOnly = icon;
+        }
+    }
+}
