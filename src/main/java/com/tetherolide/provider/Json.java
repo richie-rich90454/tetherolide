@@ -73,7 +73,7 @@ public final class Json {
             }
             JsonToken token = parser.nextToken();
             while (token != null && token != JsonToken.END_OBJECT) {
-                String name = parser.getCurrentName();
+                String name = parser.currentName();
                 JsonToken valueToken = parser.nextToken();
                 result.put(name, readValue(parser, valueToken));
                 token = parser.nextToken();

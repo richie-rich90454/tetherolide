@@ -80,7 +80,7 @@ public final class PromptPresetStore {
         PromptPreset preset = new PromptPreset();
         JsonToken token = parser.nextToken();
         while (token != null && token != JsonToken.END_OBJECT) {
-            String field = parser.getCurrentName();
+            String field = parser.currentName();
             JsonToken value = parser.nextToken();
             if ("id".equals(field) && value == JsonToken.VALUE_STRING) {
                 preset.setId(parser.getText());

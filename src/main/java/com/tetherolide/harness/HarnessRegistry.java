@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Registry of optional external execution engines; the native engine is separate. */
-public class HarnessRegistry {
+public final class HarnessRegistry {
 
     private final Map<String, HarnessAdapter> adapters = new HashMap<String, HarnessAdapter>();
 

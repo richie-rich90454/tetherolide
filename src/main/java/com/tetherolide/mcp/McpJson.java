@@ -43,7 +43,7 @@ public final class McpJson {
             JsonParser parser = new JsonFactory().createParser(json);
             try {
                 while (parser.nextToken() != null) {
-                    if (parser.currentToken() == JsonToken.FIELD_NAME && key.equals(parser.getCurrentName())) {
+                    if (parser.currentToken() == JsonToken.FIELD_NAME && key.equals(parser.currentName())) {
                         JsonToken value = parser.nextToken();
                         if (value == JsonToken.VALUE_STRING) {
                             return parser.getText();
@@ -83,7 +83,7 @@ public final class McpJson {
                     if (token == JsonToken.START_OBJECT) {
                         current = new McpServerConfig();
                     } else if (token == JsonToken.FIELD_NAME) {
-                        fieldName = parser.getCurrentName();
+                        fieldName = parser.currentName();
                     } else if (token == JsonToken.VALUE_STRING && current != null) {
                         apply(current, fieldName, parser.getText());
                     } else if (token == JsonToken.VALUE_TRUE && current != null) {

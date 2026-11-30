@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.tetherolide.mcp.McpClient;
 import com.tetherolide.mcp.McpConnection;
 import com.tetherolide.mcp.McpJson;
+import com.tetherolide.policy.ErrorText;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -357,7 +358,8 @@ public class HttpMcpClient implements McpConnection {
             return null;
         }
         if (hasTopLevelField(json, "error")) {
-            throw new IOException("MCP error: " + McpClient.extractRaw(json, "error"));
+            throw new IOException("MCP error: "
+                    + ErrorText.safe(McpClient.extractRaw(json, "error"), "server error"));
         }
         if (!hasTopLevelField(json, "result")) {
             return null;
@@ -377,7 +379,7 @@ public class HttpMcpClient implements McpConnection {
                     } else if (token == JsonToken.END_OBJECT || token == JsonToken.END_ARRAY) {
                         depth--;
                     } else if (token == JsonToken.FIELD_NAME && depth == 1
-                            && key.equals(parser.getCurrentName())) {
+                            && key.equals(parser.currentName())) {
                         return true;
                     }
                 }

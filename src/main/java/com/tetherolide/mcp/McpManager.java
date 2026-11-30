@@ -155,7 +155,7 @@ public class McpManager {
                         }
                         objectDepth--;
                     } else if (token == JsonToken.FIELD_NAME) {
-                        fieldName = parser.getCurrentName();
+                        fieldName = parser.currentName();
                     } else if (token == JsonToken.VALUE_STRING && current != null
                             && objectDepth == 1) {
                         if ("name".equals(fieldName)) {

@@ -68,7 +68,7 @@ public final class ProviderProfiles {
         ProviderDescriptor profile = new ProviderDescriptor();
         JsonToken token = parser.nextToken();
         while (token != null && token != JsonToken.END_OBJECT) {
-            String name = parser.getCurrentName();
+            String name = parser.currentName();
             JsonToken value = parser.nextToken();
             if ("id".equals(name)) {
                 profile.setId(readText(parser, value));
