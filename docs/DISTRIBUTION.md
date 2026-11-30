@@ -1,95 +1,115 @@
 # Distribution
 
-Status date: 2026-11-30. Build machine: Windows 11 x64, Oracle JDK 25.0.1, Maven 3.9.14, JavaFX 21.0.10 (default Maven profile).
+Status date: 2026-11-30. Build machine facts checked during this release run: Windows 11 x64, Oracle JDK 25.0.1 (`java -version`, `jpackage --version`), Maven 3.9.14 (`mvn -version`), JavaFX 21.0.10 (staged jar names). Maven used `C:\maven` and JDK `C:\Program Files\Java\jdk-25`; no Maven profile flag was given, so the default profile was used.
 
-Only the Windows app-image distribution described below was built on this machine; an earlier build of it was also executed here, but the current rebuild was not re-launched. macOS and Linux distributions were not built, executed, or verified here; no support for them is claimed. No installer, signing, or release action was performed.
+Only the Windows app-image described below was built and launched here. The app-image was rebuilt from the current source tree; no earlier artifact was reused. macOS and Linux were not built, executed, or verified; no support for them is claimed. No installer, signing, deployment, or publish action was performed.
 
 ## Commands executed
 
+Run from `C:\Users\rjian\Desktop\tetherolide`, in this order:
+
 ```
-cd C:\Users\rjian\Desktop\tetherolide
 mvn -q clean package -DskipTests
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/package-windows.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/copy-notices.ps1 -DistributionRoot target/dist
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/copy-notices.ps1 -DistributionRoot target/dist/Tetherolide
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/copy-notices.ps1 -DistributionRoot target/dist/staging-17
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/verify-parity.ps1 -FirstRoot target/dist/Tetherolide -SecondRoot target/dist/staging-17
 ```
 
-The first invocation of the script failed before these fixes were applied: JDK 25 renamed `jpackage --runtime` to `--runtime-image`, the input directory was the unstaged `target` tree, runtime dependencies were not bundled, and checksum generation used a .NET API unavailable in Windows PowerShell 5.1. The script was corrected and the commands above then completed with exit code 0. `jlink` succeeded with the module list in the script; no missing-module iteration was needed.
+All six commands exited 0. `package-windows.ps1` does not call `copy-notices.ps1`; notices were added in the three separate runs above (top-level distribution root, app-image root, and staging root).
 
 ## Artifacts
 
 | Artifact | Path |
 | --- | --- |
-| Application jar (classpath build) | `C:\Users\rjian\Desktop\tetherolide\target\tetherolide-0.1.0-SNAPSHOT.jar` |
+| Application jar | `C:\Users\rjian\Desktop\tetherolide\target\tetherolide-0.1.0-SNAPSHOT.jar` |
 | jlink runtime image | `C:\Users\rjian\Desktop\tetherolide\target\dist\runtime-17` |
 | jpackage app-image | `C:\Users\rjian\Desktop\tetherolide\target\dist\Tetherolide` |
 | Executable | `C:\Users\rjian\Desktop\tetherolide\target\dist\Tetherolide\Tetherolide.exe` |
 | Dependency staging directory | `C:\Users\rjian\Desktop\tetherolide\target\dist\staging-17` |
 | Checksums | `C:\Users\rjian\Desktop\tetherolide\target\dist\SHA256SUMS.txt` |
 
-The app-image `app` directory contains `Tetherolide.cfg` with `app.mainclass=com.tetherolide.bootstrap.Launcher` and nine jars on `app.classpath`: the application jar, `h2-2.5.252.jar`, `jackson-core-2.23.0.jar`, and `javafx-base/graphics/controls-21.0.10.jar` plus their `-win.jar` native/classes counterparts. The jlink module list is `java.base,java.desktop,java.logging,java.sql,java.net.http,java.management,java.xml,java.security.sasl,jdk.crypto.ec,jdk.unsupported`.
+`app\Tetherolide.cfg` sets `app.mainclass=com.tetherolide.bootstrap.Launcher`, `java-options=-Dfile.encoding=UTF-8`, and nine `app.classpath` entries: the application jar, `h2-2.5.252.jar`, `jackson-core-2.23.0.jar`, `javafx-base/graphics/controls-21.0.10.jar` and their `-win.jar` counterparts. The jlink module list is the one hard-coded in `package-windows.ps1`: `java.base,java.desktop,java.logging,java.sql,java.net.http,java.management,java.xml,java.security.sasl,jdk.crypto.ec,jdk.unsupported`.
 
-Key SHA-256 values for the current rebuild (full jar list in `SHA256SUMS.txt`):
+## SHA-256 hashes
+
+Full generated list (`SHA256SUMS.txt`, produced by the packaging script before notices were staged, so it covers the app jar, eight dependency jars, and the executable only):
 
 ```
-16632A5D5E0DF45724B1E042710238922AAF4DECC266FB78AE89DEC253C47B93  target/tetherolide-0.1.0-SNAPSHOT.jar
-16632A5D5E0DF45724B1E042710238922AAF4DECC266FB78AE89DEC253C47B93  target/dist/Tetherolide/app/tetherolide-0.1.0-SNAPSHOT.jar
-16632A5D5E0DF45724B1E042710238922AAF4DECC266FB78AE89DEC253C47B93  target/dist/staging-17/tetherolide-0.1.0-SNAPSHOT.jar
-2297ADD3DA3522F2F4C185C48362B94C1C9802F6B427CF0A53812E981708DFD5  target/dist/Tetherolide/NOTICE
-2297ADD3DA3522F2F4C185C48362B94C1C9802F6B427CF0A53812E981708DFD5  target/dist/staging-17/NOTICE
+E7F3429D4004FB8FA849DB4C38727A77B33F5FEE609D76604B2C92BB76195339  target/tetherolide-0.1.0-SNAPSHOT.jar
+90B11DC413DA82070EF15FC943282C1408E6FFD34FA68998335FEA8603B5FF20  target/dist/staging-17/h2-2.5.252.jar
+449798BEB4C4EC26DE9CC25B39CA2198036883FB905CA968CBEF7136D19A25D9  target/dist/staging-17/jackson-core-2.23.0.jar
+527C8088E1BF106A73BA3005A512B656CC9F49E12E0186D16268DFB181141332  target/dist/staging-17/javafx-base-21.0.10-win.jar
+0E079524684192C5F420E864CDA2F94F0CE1F6BB8A2ACB67DF351BF717C46EF7  target/dist/staging-17/javafx-base-21.0.10.jar
+3ED969AEF4232E57AA12E574227C93287A7D75954EC5A53FE08ED747242659D2  target/dist/staging-17/javafx-controls-21.0.10-win.jar
+B11DA19ECB6EA4B65F4630C9B8739E8EE1073D0120B38F745F66683C272A9F7A  target/dist/staging-17/javafx-controls-21.0.10.jar
+9A2F35F836453F710EBC7F5E2A8D0D3BC08CEDEA9FA4B2FE8D0A178B51080A4E  target/dist/staging-17/javafx-graphics-21.0.10-win.jar
+B4B6DCF6765EFC9B6096DF54A6C6330B50D10D57468FE6F0B9A44B79651D55D0  target/dist/staging-17/javafx-graphics-21.0.10.jar
+E7F3429D4004FB8FA849DB4C38727A77B33F5FEE609D76604B2C92BB76195339  target/dist/staging-17/tetherolide-0.1.0-SNAPSHOT.jar
 2CF7372FB736A34CC3BD918D2B0413C988D656707AC80843EAED8F7605FA0480  target/dist/Tetherolide/Tetherolide.exe
 ```
 
-The jar hash differs from the earlier snapshot recorded here because Java sources changed and the artifacts were rebuilt during release work; the executable hash is unchanged.
-
-## Verified
-
-Launch check used the temporary data directory `C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-verify-64fe4efd8fdd437e8205e7482bd66481`:
+Additional hashes computed directly:
 
 ```
-Start-Process -FilePath 'C:\Users\rjian\Desktop\tetherolide\target\dist\Tetherolide\Tetherolide.exe' `
-  -ArgumentList '--data-dir=C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-verify-64fe4efd8fdd437e8205e7482bd66481' `
-  -RedirectStandardOutput ... -RedirectStandardError ... -PassThru
+E7F3429D4004FB8FA849DB4C38727A77B33F5FEE609D76604B2C92BB76195339  target/dist/Tetherolide/app/tetherolide-0.1.0-SNAPSHOT.jar
+F0D0632BB1C2F2DC370795C3C76263ADE158443885D593BC40B844835CE89C65  target/dist/SHA256SUMS.txt
+2297ADD3DA3522F2F4C185C48362B94C1C9802F6B427CF0A53812E981708DFD5  NOTICE (in target/dist, app-image and staging-17)
+3972DC9744F6499F0F9B2DBF76696F2AE7AD8AF9B23DDE66D6AF86C9DFB36986  LICENSE (in target/dist, app-image and staging-17)
 ```
 
-- Process (PID 52744) was still alive at the check within 15 seconds; it was then closed with `CloseMainWindow()` and exited.
-- Stderr contained no exception or fatal error. It contained a JavaFX "classes were loaded from 'unnamed module'" notice and JDK 25 restricted-native-access warnings for `java.lang.System::load` from `javafx-graphics-21.0.10-win.jar`.
-- The specified data directory was used: it received `tetherolide.mv.db` and two files under `backups\`, showing that the packaged app reached database initialization rather than only starting the launcher.
+The application jar hash differs from the value recorded in the previous version of this document because the source tree changed and everything was rebuilt with `clean package`.
 
-Feature-parity check (evidence, not an assumption):
+## Notice staging and window icon asset
 
-- `jar tf` on `target\tetherolide-0.1.0-SNAPSHOT.jar` and on the same-named jar inside the app-image: 564 entries each, `Compare-Object` difference count 0 (current rebuild; the earlier build had 527).
-- Resource entries matching migrations, SVG icons, `provider-profiles/profiles.json`, `styles/app.css` and `styles/light.css`: 63 each, difference count 0.
-- SHA-256 of the app jar in both locations is identical (value above).
-- Jar names in `staging-17` and in the app-image `app` directory: 9 each, difference count 0.
+`copy-notices.ps1` reported `Staged 15 notice files` for each of the three roots: `LICENSE`, `NOTICE`, and 13 files under `licenses/**`. Presence, the two hashes above, and the 13-file count were rechecked in `target/dist`, `target/dist/Tetherolide`, and `target/dist/staging-17`. The app-image also contains JDK-generated `LICENSE` files under `runtime/legal/`; those are runtime files, not the project notice set.
 
-## Notice staging and cross-distribution parity
+`jar tf` on `target\tetherolide-0.1.0-SNAPSHOT.jar` showed the icon asset `icons/interface/favicon.svg` and `com/tetherolide/ui/components/AppBrand.class`; the jar has 654 entries total. Per `AppBrand.java`, the JavaFX window icon is drawn from vector shapes at runtime and is intended to match `favicon.svg`; the SVG is present in the jar, but no visual comparison of the rendered window icon was performed.
 
-`target/dist` did not exist at the start of this release work, so the artifacts were rebuilt with `mvn -q package -DskipTests` and `scripts/package/package-windows.ps1`; both exited 0. The launch check above was performed on the earlier build and was not repeated after the rebuild.
+## Launch evidence (current app-image)
 
-Notices were staged into both distribution roots with `scripts/package/copy-notices.ps1` (exit 0 for each root). Each root received 15 files: `LICENSE`, `NOTICE`, and 13 files under `licenses/**`. The app-image also contains JDK-generated `LICENSE` files under `runtime/legal/`; those are runtime files, not the project notice set.
-
-Parity was checked with `scripts/package/verify-parity.ps1`:
+Executed:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/verify-parity.ps1 `
-  -FirstRoot target/dist/Tetherolide -SecondRoot target/dist/staging-17
+$exe = 'C:\Users\rjian\Desktop\tetherolide\target\dist\Tetherolide\Tetherolide.exe'
+$dataDir = 'C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-release-c126ffbd3edb4eae855189e5e8121258'
+$p = Start-Process -FilePath $exe -ArgumentList "--data-dir=$dataDir" `
+  -RedirectStandardOutput <temp stdout log> -RedirectStandardError <temp stderr log> -PassThru
 ```
 
-Exit code 0. Output: `Tracked files: 24 vs 24`, `Jars compared: 9`, `PARITY OK: file names, jar entry counts, and SHA-256 of jars and NOTICE match.` The script compares jar names by file name (the app-image keeps them under `app/`), compares `NOTICE`/`LICENSE` and `licenses/**` by relative path, and ignores the generated `runtime/` tree. Jar entry counts on both sides: `h2-2.5.252.jar` 1073, `jackson-core-2.23.0.jar` 286, `javafx-base-21.0.10.jar` 2, `javafx-base-21.0.10-win.jar` 694, `javafx-controls-21.0.10.jar` 2, `javafx-controls-21.0.10-win.jar` 1538, `javafx-graphics-21.0.10.jar` 2, `javafx-graphics-21.0.10-win.jar` 3343, `tetherolide-0.1.0-SNAPSHOT.jar` 564.
+- PID 34192 was still alive when checked at the end of the bounded 15-second wait (`ALIVE_AT_BOUND=True`; no exit code because it had not exited).
+- Stdout log was empty. Stderr had no exception, stack trace, or fatal error; it contained the JavaFX "classes were loaded from 'unnamed module'" notice, JDK warnings about `java.lang.System::load` and `sun.misc.Unsafe::allocateMemory` from `javafx-graphics-21.0.10-win.jar`, and the related native-access/deprecation notices.
+- The specified `--data-dir` was used: it received `tetherolide.mv.db` (110592 bytes) and `backups\backup-1796026461597\database.sql` (560 bytes) plus `manifest.txt` (79 bytes), so the packaged app reached database initialization.
+- Shutdown was not graceful: `CloseMainWindow()` did not terminate the process within its 10-second wait, so `Stop-Process -Force` was used; final exit code was -1. Window closing behavior through the UI was therefore not verified.
 
-A negative check against two temporary roots with a changed `NOTICE` and a jar with one extra entry exited 1 and reported `SHA-256 mismatch: sample.jar`, `jar entry count mismatch: sample.jar (3 vs 4)` and `SHA-256 mismatch: NOTICE`.
+## Parity result
 
-Root `NOTICE` records the project's GPL-3.0-only notice, H2's verbatim binary-distribution disclaimer, and pointers to the OpenJFX, Jackson and JUnit texts in `licenses/third-party/`. It also states that no bundled JDK vendor has been selected and trademark clearance is pending; those remain release gates, not resolved items.
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/verify-parity.ps1 -FirstRoot target/dist/Tetherolide -SecondRoot target/dist/staging-17
+```
+
+Exit code 0. Exact output:
+
+```
+First root:    C:\Users\rjian\Desktop\tetherolide\target\dist\Tetherolide
+Second root:   C:\Users\rjian\Desktop\tetherolide\target\dist\staging-17
+Tracked files: 24 vs 24
+Jars compared: 9
+PARITY OK: file names, jar entry counts, and SHA-256 of jars and NOTICE match.
+```
+
+The script keys jars by file name (the app-image keeps them under `app/`), keys `NOTICE`/`LICENSE`/`licenses/**` by relative path, and ignores the generated `runtime/` tree. Jar entry counts in the app-image: `h2-2.5.252.jar` 1073, `jackson-core-2.23.0.jar` 286, `javafx-base-21.0.10.jar` 2, `javafx-base-21.0.10-win.jar` 694, `javafx-controls-21.0.10.jar` 2, `javafx-controls-21.0.10-win.jar` 1538, `javafx-graphics-21.0.10.jar` 2, `javafx-graphics-21.0.10-win.jar` 3343, `tetherolide-0.1.0-SNAPSHOT.jar` 654.
 
 ## Not verified / limitations
 
-- Installer types: no MSI/EXE installer, shortcuts, uninstaller, or file associations were produced; only the jpackage app-image and its jlink runtime. DMG/PKG, DEB and RPM were not produced either. Portable-to-installer parity is therefore **not** verified; the parity result above covers app-image versus classpath staging only.
-- macOS: no build, app-image, installer, or runtime test on macOS; no notarization performed; no support claimed.
-- Linux: no build, app-image, installer, or runtime test on Linux; no support claimed.
-- Signing: no code signing or signed release manifest was performed. The app-image and executable are unsigned.
-- Notice staging is a separate step: `scripts/package/package-windows.ps1` does not invoke `scripts/package/copy-notices.ps1`. Re-running the packaging script alone would omit `NOTICE` and `licenses/**` from a fresh distribution root.
-- Bundled JDK vendor, OpenJFX security version, and trademark/legal clearance remain open release gates recorded in `licenses/third-party/INVENTORY.md` and root `NOTICE`.
-- The `runtime-17` directory is a jlink image built from the installed JDK 25; application bytecode is `--release 17`. A separate JDK 17 runtime image was not built or tested, so "Java 17 runtime verified" is not claimed.
-- The Maven `javafx25` profile was not packaged or launched here; the script stages dependencies from the default Maven profile. Running the script after building with `-P javafx25` would need matching dependency staging.
-- Only process liveness, stderr, and data-directory creation were checked. Window rendering, user interactions, provider calls, backup/restore, and migration behavior were not exercised through the packaged executable.
-- Checksums were generated; signed release manifests were not.
-- Other agents were modifying Java sources and `pom.xml` concurrently. The hashes above describe the jar produced by the build command at the time it ran; a later rebuild invalidates them.
+- Installer types: no MSI/EXE installer, shortcuts, uninstaller, file associations, DMG/PKG, DEB, or RPM were produced. Installer-versus-app-image parity is unverified; the PARITY OK above compares app-image against classpath staging only.
+- macOS: no build, app-image, installer, runtime test, or notarization; no support claimed.
+- Linux: no build, app-image, installer, or runtime test; no support claimed.
+- Signing: no code signing and no signed release manifest; the app-image and executable are unsigned. Checksums were generated but not signed.
+- Bundled JDK vendor, OpenJFX security version, and trademark/legal clearance are open release gates recorded in `licenses/third-party/INVENTORY.md` and root `NOTICE`.
+- `runtime-17` is a jlink image from the installed Oracle JDK 25; application bytecode targets `--release 17`. A separate JDK 17 runtime image was not built, so "Java 17 runtime verified" is not claimed.
+- The Maven `javafx25` profile was not built, packaged, or launched; the script stages dependencies from the default profile.
+- Launch verification covered process liveness, stdout/stderr, and data-directory files only. Window rendering, the window icon's rendered appearance, user interactions, provider calls, backup/restore, migration behavior, and graceful window close were not exercised.
+- The negative-control test of `verify-parity.ps1` described in the previous version of this document was not re-run here.
+- Other agents were modifying Java sources and `pom.xml` concurrently. The hashes above describe the artifacts produced by the build command at the time it ran; any later rebuild invalidates them.
