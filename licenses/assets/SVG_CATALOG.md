@@ -10,7 +10,8 @@ None of them is a reproduction, tracing, or adaptation of a real company logo, p
 logo, programming-language logo, developer-tool logo, or operating-system logo. They are
 not official brand assets and must not be presented as such.
 
-- Filenames are deliberately neutral (`provider-01`, `model-01`, `language-01`, and so on)
+- Filenames are deliberately neutral (`provider-01`, `model-01`, `language-01`, `format-01`,
+  `agent-tool-01`, `mcp-01`, `nav-01`, `status-01`, `action-01`, `setting-01`, and so on)
   and carry no brand names. No endorsement or affiliation is implied.
 - If an official brand mark is ever required, it must be obtained from the owner's
   published brand guidelines and must pass **brand-guideline review and trademark
@@ -117,10 +118,119 @@ so no browser or raster asset is required at runtime.
 | `icons/platforms/platform-04.svg` | Operating system / platform (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
 | `icons/platforms/platform-05.svg` | Operating system / platform (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
 
+## File formats (10)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/file-formats/format-01.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-02.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-03.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-04.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-05.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-06.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-07.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-08.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-09.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/file-formats/format-10.svg` | File format / document mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+
+## Agent tools (10)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/agent-tools/agent-tool-01.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-02.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-03.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-04.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-05.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-06.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-07.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-08.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-09.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/agent-tools/agent-tool-10.svg` | Agent tool / autonomy mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+
+## MCP integrations (8)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/mcp-integrations/mcp-01.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/mcp-integrations/mcp-02.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/mcp-integrations/mcp-03.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/mcp-integrations/mcp-04.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/mcp-integrations/mcp-05.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/mcp-integrations/mcp-06.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/mcp-integrations/mcp-07.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/mcp-integrations/mcp-08.svg` | MCP integration / connector mark (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+
+## Navigation (10)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/navigation/nav-01.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-02.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-03.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-04.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-05.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-06.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-07.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-08.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-09.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/navigation/nav-10.svg` | Navigation control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+
+## Status (10)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/status/status-01.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-02.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-03.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-04.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-05.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-06.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-07.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-08.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-09.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/status/status-10.svg` | Status indicator (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+
+## Actions (12)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/actions/action-01.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-02.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-03.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-04.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-05.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-06.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-07.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-08.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-09.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-10.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-11.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/actions/action-12.svg` | Action control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+
+## Settings (10)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/settings/setting-01.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-02.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-03.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-04.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-05.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-06.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-07.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-08.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-09.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+| `icons/settings/setting-10.svg` | Settings control (abstract) | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | No third-party trademark claims; abstract mark only, not an official brand asset |
+
 ## Scope
 
-This catalog covers exactly 49 files: 12 providers, 10 models, 12 languages, 10 tools,
-and 5 platforms. The interface icon set remains recorded in `licenses/assets/MANIFEST.md`.
-The additional categories listed in FULL_PLAN section 18 (file formats, agent tools,
-MCP integrations, navigation, status, actions, settings) are outside the scope of this
-library and are not covered here.
+This catalog covers 119 files in total: 12 providers, 10 models, 12 languages, 10 tools,
+5 platforms, 10 file formats, 10 agent tools, 8 MCP integrations, 10 navigation controls,
+10 status indicators, 12 actions, and 10 settings controls. These are the twelve categories
+required by FULL_PLAN section 18.1. The interface icon set remains recorded in
+`licenses/assets/MANIFEST.md` and is not duplicated here.
+
+All entries above, including the seven categories added for the section 18.1 gap, are
+abstract geometric marks. They require **brand-guideline review and trademark clearance**
+before being presented as any real product's or vendor's brand asset.

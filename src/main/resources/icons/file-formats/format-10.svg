@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- source=original, license=GPL-3.0-only, version=1.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#5b8dd6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 3h8l4 4v14H6z"/>
+  <polyline points="14,3 14,7 18,7"/>
+  <line x1="6" y1="19" x2="18" y2="19"/>
+  <rect x="8" y="15" width="2" height="4"/>
+  <rect x="12" y="12" width="2" height="7"/>
+  <rect x="16" y="14" width="2" height="5"/></svg>
