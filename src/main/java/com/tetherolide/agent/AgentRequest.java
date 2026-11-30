@@ -5,6 +5,7 @@ import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.policy.PermissionEngine;
 import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.tool.ToolRegistry;
+import com.tetherolide.token.adapters.TokenizerRegistry;
 import java.util.UUID;
 
 /** Everything the native engine needs for one bounded execution. */
@@ -19,6 +20,7 @@ public class AgentRequest {
     private PermissionEngine permissions;
     private ApprovalHandler approvals;
     private AgentBudget budget;
+    private TokenizerRegistry tokenizers;
     private UUID parentRunId;
     private AgentRun resumeRun;
 
@@ -92,6 +94,14 @@ public class AgentRequest {
 
     public void setBudget(AgentBudget value) {
         this.budget = value;
+    }
+
+    public TokenizerRegistry getTokenizers() {
+        return tokenizers;
+    }
+
+    public void setTokenizers(TokenizerRegistry value) {
+        this.tokenizers = value;
     }
 
     public UUID getParentRunId() {

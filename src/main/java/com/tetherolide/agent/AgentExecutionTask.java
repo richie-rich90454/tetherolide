@@ -135,7 +135,9 @@ public class AgentExecutionTask implements Runnable {
                 return;
             }
             String toolsJson = toolSchemas();
-            ContextBuilder builder = new ContextBuilder();
+            ContextBuilder builder = request.getTokenizers() == null
+                ? new ContextBuilder()
+                : new ContextBuilder(request.getTokenizers(), request.getModelId());
             ContextSnapshot context = builder.build(agentInstructions(),
                 "Workspace: " + safe(request.getWorkspace()), toolsJson, messages,
                 budget.getMaxOutputTokens() * 4);

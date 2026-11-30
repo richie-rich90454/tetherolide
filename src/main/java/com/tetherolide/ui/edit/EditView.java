@@ -289,6 +289,7 @@ public class EditView {
         request.setModelId(model);
         request.setAdapter(state.getProviders().adapter(account));
         request.setTools(state.getTools());
+        request.setTokenizers(state.getTokenizers());
         request.setPermissions(state.getPermissions());
         request.setApprovals(approvals);
         request.setBudget(budget);

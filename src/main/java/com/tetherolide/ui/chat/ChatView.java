@@ -947,7 +947,7 @@ public class ChatView {
                     removeLastAssistant(trimmed);
                     history = trimmed;
                 }
-                ContextBuilder builder = new ContextBuilder();
+                ContextBuilder builder = new ContextBuilder(state.getTokenizers(), modelId);
                 ContextSnapshot context = builder.build(request.getSystemInstruction(), "", "",
                     history, 32000);
                 request.setSystemInstruction(context.getPrefix());
