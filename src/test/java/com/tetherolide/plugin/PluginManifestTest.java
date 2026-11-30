@@ -106,6 +106,17 @@ public class PluginManifestTest {
     }
 
     @Test
+    public void tokenReferenceIsOptionalAndParsedWhenDeclared() throws Exception {
+        String json = PluginTestSupport.manifestJson("fixture", true, "java", "plugin.bin",
+            PluginTestSupport.zeroHash(), "[]", "[]");
+        Assertions.assertEquals("", PluginManifest.parse(json).getTokenReference());
+        String withToken = json.substring(0, json.length() - 1)
+            + ",\"tokenReference\":\"plugin/main\"}";
+        Assertions.assertEquals("plugin/main",
+            PluginManifest.parse(withToken).getTokenReference());
+    }
+
+    @Test
     public void unknownTransportIsRejected() throws Exception {
         String json = PluginTestSupport.manifestJson("fixture", true, "java", "plugin.bin",
             PluginTestSupport.zeroHash(), "[]", "[]");

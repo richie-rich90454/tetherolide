@@ -32,10 +32,6 @@ public class ToolResult {
         return ok;
     }
 
-    public void setOk(boolean value) {
-        this.ok = value;
-    }
-
     public String getOutput() {
         return output;
     }

@@ -77,9 +77,6 @@ public class PermissionRule {
     public String getCommandPattern() {
         return commandPattern;
     }
-    public void setCommandPattern(String value) {
-        this.commandPattern = value;
-    }
 
     public int getPriority() {
         return priority;

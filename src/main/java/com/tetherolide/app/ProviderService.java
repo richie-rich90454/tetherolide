@@ -56,10 +56,6 @@ public class ProviderService {
         return result;
     }
 
-    public ProviderDescriptor profile(String id) {
-        return profiles.get(id);
-    }
-
     public void setFallbackEnabled(boolean value) {
         this.fallbackEnabled = value;
     }

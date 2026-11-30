@@ -200,10 +200,6 @@ public class SubagentManager {
         return executor.getQueue().size();
     }
 
-    public int pendingCount() {
-        return pending.size();
-    }
-
     public void shutdown() {
         cancelAll();
         executor.shutdown();

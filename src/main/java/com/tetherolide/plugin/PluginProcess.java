@@ -70,10 +70,6 @@ public final class PluginProcess implements PluginLineListener {
         return lastError;
     }
 
-    public String getStdoutTail() {
-        return stdoutReader == null ? "" : stdoutReader.tailText();
-    }
-
     public String getStderrTail() {
         return stderrReader == null ? "" : stderrReader.tailText();
     }

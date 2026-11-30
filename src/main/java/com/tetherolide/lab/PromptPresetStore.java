@@ -27,10 +27,6 @@ public final class PromptPresetStore {
         this.path = filePath;
     }
 
-    public Path path() {
-        return this.path;
-    }
-
     public List<PromptPreset> load() throws IOException {
         ArrayList<PromptPreset> presets = new ArrayList<PromptPreset>();
         if (!Files.exists(this.path)) {

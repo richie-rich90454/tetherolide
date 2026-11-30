@@ -66,18 +66,6 @@ public class HttpMcpClient implements McpConnection {
         return lastError;
     }
 
-    public int getConnectTimeoutSeconds() {
-        return connectTimeoutSeconds;
-    }
-
-    public void setConnectTimeoutSeconds(int value) {
-        this.connectTimeoutSeconds = value;
-    }
-
-    public int getLastRequestId() {
-        return lastRequestId;
-    }
-
     public void connect() throws IOException {
         if (!config.isEnabled()) {
             throw new IOException("HTTP MCP server is disabled");
@@ -122,14 +110,6 @@ public class HttpMcpClient implements McpConnection {
         }
         String params = "{\"name\":" + McpJson.quote(name) + ",\"arguments\":" + arguments + "}";
         return request("tools/call", params, DEFAULT_REQUEST_TIMEOUT_SECONDS);
-    }
-
-    public String listResources() throws IOException {
-        return request("resources/list", "{}", DEFAULT_REQUEST_TIMEOUT_SECONDS);
-    }
-
-    public String listPrompts() throws IOException {
-        return request("prompts/list", "{}", DEFAULT_REQUEST_TIMEOUT_SECONDS);
     }
 
     public String request(String method, String paramsJson, int timeoutSeconds) throws IOException {

@@ -106,8 +106,9 @@ public class AppState {
         this.permissions = new DefaultPermissionEngine(
             new AuditLog(dataDirectory.resolve("audit")));
         this.tools = buildTools(workspace);
-        this.mcp = new McpManager(dataDirectory.resolve("mcp-servers.json"), tools,
-            new com.tetherolide.mcp.http.CredentialTokenSource(credentials));
+        com.tetherolide.mcp.http.CredentialTokenSource tokenSource =
+            new com.tetherolide.mcp.http.CredentialTokenSource(credentials);
+        this.mcp = new McpManager(dataDirectory.resolve("mcp-servers.json"), tools, tokenSource);
         mcp.start();
         this.harnesses = new HarnessRegistry(
             settings.get("harness.codex.executable", ""),
@@ -125,6 +126,7 @@ public class AppState {
         this.promptPresets = new PromptPresetStore(dataDirectory.resolve("prompt-presets.json"));
         this.tokenizers = new TokenizerRegistry(null);
         this.plugins = new PluginRegistry(dataDirectory.resolve("plugins"));
+        plugins.setTokenSource(tokenSource);
         try {
             plugins.loadDirectory();
             plugins.registerTools(tools);
@@ -196,10 +198,6 @@ public class AppState {
 
     public ToolRegistry getTools() {
         return tools;
-    }
-
-    public McpManager getMcp() {
-        return mcp;
     }
 
     public HarnessRegistry getHarnesses() {

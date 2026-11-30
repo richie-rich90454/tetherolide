@@ -1,5 +1,6 @@
 package com.tetherolide.plugin;
 
+import com.tetherolide.mcp.http.TokenSource;
 import com.tetherolide.plugin.transports.HttpPluginTransport;
 import com.tetherolide.plugin.transports.PluginTransport;
 import com.tetherolide.plugin.transports.WebSocketPluginTransport;
@@ -27,6 +28,7 @@ public final class PluginRegistry {
     private final Map<String, PluginDescriptor> descriptors;
     private final Map<String, PluginProcess> running;
     private final Map<String, PluginTransport> runningTransports;
+    private TokenSource tokenSource;
 
     public PluginRegistry(Path directoryValue) {
         if (directoryValue == null) {
@@ -38,8 +40,9 @@ public final class PluginRegistry {
         this.runningTransports = new HashMap<String, PluginTransport>();
     }
 
-    public Path getDirectory() {
-        return directory;
+    /** Supplies the credential resolver used by manifests that declare a token reference. */
+    public void setTokenSource(TokenSource sourceValue) {
+        this.tokenSource = sourceValue;
     }
 
     /** Reads every *.json manifest once; only trusted, intact plugins become runnable. */
@@ -200,15 +203,30 @@ public final class PluginRegistry {
         }
     }
 
-    private static PluginTransport connectTransport(PluginManifest manifest) throws IOException {
+    private PluginTransport connectTransport(PluginManifest manifest) throws IOException {
+        // why: trust is re-checked at the network boundary before any socket is opened
+        if (!manifest.isTrusted()) {
+            throw new IOException("Plugin '" + manifest.getId() + "' is untrusted; no transport connected");
+        }
         String endpoint = manifest.getEndpoint();
+        String reference = manifest.getTokenReference();
         if ("http".equals(manifest.getTransport())) {
-            HttpPluginTransport transport = new HttpPluginTransport(endpoint);
+            HttpPluginTransport transport;
+            if (reference.length() > 0) {
+                transport = new HttpPluginTransport(endpoint, tokenSource, reference);
+            } else {
+                transport = new HttpPluginTransport(endpoint);
+            }
             transport.connect();
             return transport;
         }
         if ("websocket".equals(manifest.getTransport())) {
-            WebSocketPluginTransport transport = new WebSocketPluginTransport(endpoint);
+            WebSocketPluginTransport transport;
+            if (reference.length() > 0) {
+                transport = new WebSocketPluginTransport(endpoint, tokenSource, reference);
+            } else {
+                transport = new WebSocketPluginTransport(endpoint);
+            }
             transport.connect();
             return transport;
         }

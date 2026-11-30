@@ -29,6 +29,7 @@ public final class PluginManifest {
     private final boolean trusted;
     private final String transport;
     private final String endpoint;
+    private final String tokenReference;
 
     private PluginManifest(ManifestFields fields) {
         this.id = fields.id;
@@ -51,6 +52,7 @@ public final class PluginManifest {
         this.trusted = fields.trusted;
         this.transport = fields.transport;
         this.endpoint = fields.endpoint;
+        this.tokenReference = fields.tokenReference;
     }
 
     public String getId() {
@@ -115,6 +117,10 @@ public final class PluginManifest {
 
     public String getEndpoint() {
         return endpoint;
+    }
+
+    public String getTokenReference() {
+        return tokenReference;
     }
 
     /** Parses and validates a manifest with Jackson Core streaming only. */
@@ -194,6 +200,8 @@ public final class PluginManifest {
             fields.transport = value;
         } else if ("endpoint".equals(name)) {
             fields.endpoint = value;
+        } else if ("tokenReference".equals(name)) {
+            fields.tokenReference = value;
         }
     }
 
@@ -263,5 +271,6 @@ public final class PluginManifest {
         public boolean trusted;
         public String transport = "stdio";
         public String endpoint = "";
+        public String tokenReference = "";
     }
 }

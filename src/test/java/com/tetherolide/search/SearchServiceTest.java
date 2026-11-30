@@ -17,7 +17,6 @@ public final class SearchServiceTest {
     private Path directory;
     private Database database;
     private ConversationRepository conversations;
-    private IndexUpdater updater;
     private SearchService search;
 
     @BeforeEach
@@ -26,7 +25,6 @@ public final class SearchServiceTest {
         this.database = new Database(this.directory);
         this.database.migrate();
         this.conversations = new ConversationRepository(this.database);
-        this.updater = new IndexUpdater(this.database);
         this.search = new SearchService(this.database);
     }
 
@@ -165,7 +163,7 @@ public final class SearchServiceTest {
         Assertions.assertEquals(1, this.search.search(query).size());
 
         message.setText("alpha gamma");
-        this.updater.reindex(message);
+        this.conversations.indexMessage(message);
 
         query.setText("alpha");
         Assertions.assertEquals(1, this.search.search(query).size());
@@ -245,7 +243,7 @@ public final class SearchServiceTest {
         message.setText(text);
         message.setCreatedAt(createdAt);
         this.conversations.appendMessage(message);
-        this.updater.reindex(message);
+        this.conversations.indexMessage(message);
         return message;
     }
 }

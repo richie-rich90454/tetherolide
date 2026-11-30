@@ -39,16 +39,6 @@ public class AgentPlan {
         return steps;
     }
 
-    public void setSteps(List<PlanStep> values) {
-        this.steps = new ArrayList<PlanStep>();
-        if (values == null) {
-            return;
-        }
-        for (int index = 0; index < values.size(); index++) {
-            this.steps.add(values.get(index));
-        }
-    }
-
     public PlanStep find(String id) {
         for (int index = 0; index < steps.size(); index++) {
             if (id != null && id.equals(steps.get(index).getId())) {

@@ -43,15 +43,7 @@ public class RuntimeInfo {
         return javafxPlatform;
     }
 
-    public long getMaxHeapBytes() {
-        return maxHeapBytes;
-    }
-
     public int getProcessorCount() {
         return processorCount;
-    }
-
-    public String getOsName() {
-        return osName;
     }
 }

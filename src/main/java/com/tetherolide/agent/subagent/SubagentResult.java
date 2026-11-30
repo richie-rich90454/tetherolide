@@ -13,10 +13,6 @@ public class SubagentResult {
     private String error;
     private UUID checkpointId;
 
-    public UUID getChildRunId() {
-        return childRunId;
-    }
-
     public void setChildRunId(UUID value) {
         this.childRunId = value;
     }
