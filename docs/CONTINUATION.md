@@ -15,6 +15,7 @@ Newly verified since the last docs pass:
 - Per-profile compatibility matrix — `ProviderCompatibilityMatrixTest` runs for every profile in `profiles.json` against a local fixture (discovery, streaming completion, error path); results in `PROVIDER_COMPATIBILITY.md`. Adapter-family fixture PASS only, not live-provider verification.
 - Cached process RSS — `CachedRssProbe` and `PlatformRssSource` report process RSS on Windows via a bounded cached PowerShell probe and on Linux via `/proc`, with `RssProbeTest` (5 tests) covering cache reuse, 10-second expiry, invalid-reading rejection/retry and `WorkingSet64` parsing.
 - JFR and heap measurements — executed and recorded in `PERFORMANCE_RESULTS.md` (20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed, packaged `-Xmx96m` run). A revised 384 MiB RSS target is proposed in `DECISIONS.md`; FULL_PLAN is unchanged.
+- 100,000-message / 20 MiB memory budget (VERIFIED) — `mvn -q test -Dtest=MemoryBudgetProbe -Dtetherolide.stress.memory=true` passes: heap 5.7459 MiB before history, 6.2856 MiB after inserting 100,000 indexed messages through `ConversationRepository.appendMessages` and loading one 100-row page (GC after load, page discarded), delta 0.5397 MiB against a 20.0 MiB budget. Enabled in `scripts/development/ci-benchmarks.ps1`, a named step in `.github/workflows/ci.yml` (`PERFORMANCE_RESULTS.md`).
 - Distribution — portable bundles for `linux-x64`, `linux-aarch64`, `mac-x64` and `mac-aarch64`, a genuine Temurin JDK 17 jlink image, and a scripted Windows installer whose install/uninstall and `-VerifyOnly` paths were checked (`docs/DISTRIBUTION.md`). `linux-x64` was launched under WSL2 with 15-second liveness and database creation as evidence.
 - JDK vendor — Temurin selected and the bundled runtime audited in `licenses/third-party/BUNDLED_JDK.md` (selection and audit only, not legal approval).
 
@@ -22,7 +23,7 @@ Statuses are in `IMPLEMENTATION_STATUS.md`.
 
 ## In progress / not yet verified
 
-1. FULL_PLAN 16.6 memory targets — JFR and the gated budget probe are recorded, but warm idle heap at or below 96 MiB, warm idle RSS at or below 180 MiB and at most 20 MiB extra for 100,000 messages are not verified under controlled warm steady-state conditions. The proposed 384 MiB RSS revision in `DECISIONS.md` awaits release review. Verify by: controlled warm-idle measurement plus `scripts/development/check-budget.ps1`, recorded in `PERFORMANCE_RESULTS.md`.
+1. FULL_PLAN 16.6 memory targets — warm idle heap at or below 96 MiB and warm idle RSS at or below 180 MiB are not verified under controlled warm steady-state conditions; the at-most-20-MiB-extra-for-100,000-messages target is now VERIFIED (delta 0.5397 MiB vs 20.0 MiB budget, gated `MemoryBudgetProbe`). The proposed 384 MiB RSS revision in `DECISIONS.md` awaits release review. Verify the remaining targets by: controlled warm-idle measurement, recorded in `PERFORMANCE_RESULTS.md`.
 2. Sticky-session support for HTTP MCP (`Mcp-Session-Id`) — not implemented. Verify by: a fixture that returns a session id and requires it on follow-up requests.
 3. Plugin gaps — runtime `tools/list`, visible notices for failed starts and re-registration after startup. (Token references for remote endpoints are closed.) Verify by: integration tests against a fixture plugin exercising each remaining case.
 4. macOS and Linux GUI execution — portable bundles exist and `linux-x64` had a liveness run under WSL2, but no GUI rendering, visual check or user interaction was performed on any non-Windows host, and the three other targets were not executed. Verify by: native target-host launches and a visual check.
@@ -52,7 +53,7 @@ These cannot be closed in this environment and require people or external system
 1. Obtain and record legal sign-off, complete trademark clearance, pin the exact Temurin build/hash, then rebuild the bundled runtime from Temurin and re-audit it. Only then produce signed installers and run portable/installed parity checks.
 2. Run the credentialed live-provider tests and record provider-specific results in `PROVIDER_COMPATIBILITY.md`.
 3. Set up native macOS/Linux (including ARM64) hosts for GUI launch and visual checks; no cross-platform GUI claim until they pass.
-4. Confirm FULL_PLAN 16.6 targets under controlled warm steady-state conditions, or accept the `DECISIONS.md` proposal through release review without changing FULL_PLAN.md.
+4. Confirm the remaining FULL_PLAN 16.6 targets (warm idle heap at or below 96 MiB and idle RSS at or below 180 MiB) under controlled warm steady-state conditions, or accept the `DECISIONS.md` RSS proposal through release review without changing FULL_PLAN.md. The 20 MiB / 100,000-message target is already verified.
 5. Close the HTTP MCP sticky-session and remaining plugin gaps only if they are implemented; otherwise keep them disclosed in `KNOWN_LIMITATIONS.md`.
 
 ## Active branches

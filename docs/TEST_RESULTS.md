@@ -30,7 +30,26 @@ Two gated probes exist, but only one belongs to `mvn test`:
 - `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It was run separately with that flag and passed; see `PERFORMANCE_RESULTS.md`.
 - `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 339 nor in the six skips.
 
-Neither probe's heap threshold was measured in this run; the separate gated run is recorded in `PERFORMANCE_RESULTS.md`.
+Neither probe's heap threshold was measured in the ordinary 339-test run; the separate gated runs
+are recorded below and in `PERFORMANCE_RESULTS.md`.
+
+## Gated memory-budget probe (CI benchmark)
+
+The 339-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
+default include patterns, so plain `mvn test` neither discovers nor skips it. It is gated by
+`-Dtetherolide.stress.memory=true` and enabled by `scripts/development/ci-benchmarks.ps1`, which
+`.github/workflows/ci.yml` calls as a named step. Exact command and result:
+
+```text
+mvn -q test -Dtest=MemoryBudgetProbe -Dtetherolide.stress.memory=true
+BUILD SUCCESS
+```
+
+The probe inserts 100,000 indexed messages through `ConversationRepository.appendMessages`, loads
+one 100-row page, runs GC after the load and discards the page before reading heap. It asserts the
+20 MiB budget: heap 5.7459 MiB before history, 6.2856 MiB after, delta 0.5397 MiB against a
+20.0 MiB ceiling. This is a gated CI-benchmark assertion, not part of the ordinary suite; details
+in `PERFORMANCE_RESULTS.md`.
 
 ## Coverage by area
 
@@ -61,7 +80,7 @@ Neither probe's heap threshold was measured in this run; the separate gated run 
 | UI accessibility and shortcuts | pass — 12 tests |
 | AP CSA syntax enforcement across main, test, and example sources | pass — 1 test |
 | Stress, restart recovery, failure injection and bounded concurrency | pass |
-| Complexity, database and memory benchmarks | pass — 4 benchmarks; the gated budget probe skipped here |
+| Complexity, database and memory benchmarks | pass — 4 benchmarks; `BudgetProbeTest` skipped here (gated); `MemoryBudgetProbe` not discovered (gated, CI benchmark above) |
 | SVG assets and provenance | present and catalogued — 12 categories / 119 files in `licenses/assets/SVG_CATALOG.md`; structural/provenance check, not a JUnit assertion |
 | Distribution notices and parity script | staged and script-verified 2026-11-30; see `docs/DISTRIBUTION.md`; not a JUnit assertion |
 
@@ -76,7 +95,7 @@ The live `ConversationRepository` indexer, not a deleted `IndexUpdater`, now bac
 | JDK 25.0.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
 | Temurin JRE 17.0.21.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
 | jlink runtime and jpackage app-image under `target/dist/Tetherolide` | rebuilt from the current source tree on Windows 2026-11-30; notices staged and `verify-parity.ps1` exited 0 (see `docs/DISTRIBUTION.md`) |
-| JFR, heap and budget probes | executed and recorded in `PERFORMANCE_RESULTS.md`: 20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed (delta 0.0407 MiB against 64 MiB), packaged `-Xmx96m` run. FULL_PLAN targets remain unclaimed; proposed RSS revision in `DECISIONS.md`. |
+| JFR, heap and budget probes | executed and recorded in `PERFORMANCE_RESULTS.md`: 20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed (delta 0.0407 MiB against 64 MiB), gated `MemoryBudgetProbe` passed (delta 0.5397 MiB against 20 MiB for 100,000 messages), packaged `-Xmx96m` run. The 100k/20 MiB target is VERIFIED; warm-idle heap/RSS targets remain unclaimed; proposed RSS revision in `DECISIONS.md`. |
 | Cross-target bundles, Temurin JDK 17 image, scripted Windows installer | four portable bundles (linux-x64, linux-aarch64, mac-x64, mac-aarch64), a genuine Temurin JDK 17 jlink image and a scripted install/uninstall were produced and checked 2026-11-30; see `docs/DISTRIBUTION.md`. Not JUnit assertions. |
 
 ## Outstanding verification

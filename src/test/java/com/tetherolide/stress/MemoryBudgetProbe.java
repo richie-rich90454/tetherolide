@@ -4,22 +4,20 @@ import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
-import java.nio.ByteBuffer;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
-/** Optional heap probe for one page loaded from a large stored history. */
+/** Verifies the 20 MiB budget for 100,000 stored messages with only a small page loaded. */
 public class MemoryBudgetProbe {
 
     private static final int STORED_MESSAGES = 100000;
+    private static final int CHUNK_SIZE = 5000;
     private static final int PAGE_SIZE = 100;
+    private static final long BUDGET_BYTES = 20L * 1024L * 1024L;
     private static final String ENABLE_PROPERTY = "tetherolide.stress.memory";
 
     @Test
@@ -35,25 +33,28 @@ public class MemoryBudgetProbe {
             ConversationRepository repository = new ConversationRepository(database);
             Conversation conversation = new Conversation();
             repository.save(conversation);
-            UUID conversationId = conversation.getId();
-            insertMessages(database, conversationId);
 
-            Runtime runtime = Runtime.getRuntime();
-            runtime.gc();
-            long before = runtime.totalMemory() - runtime.freeMemory();
-            List<ChatMessage> page = repository.messages(conversationId, PAGE_SIZE, 0);
-            long after = runtime.totalMemory() - runtime.freeMemory();
+            long baseline = settledHeap();
+            insertMessages(repository, conversation.getId());
 
-            System.out.println("[memory] heap before page load: " + mb(before) + " MiB");
-            System.out.println("[memory] heap after page load: " + mb(after) + " MiB");
-            System.out.println("[memory] measured delta: " + mb(after - before) + " MiB");
-            System.out.println("[memory] page size: " + page.size() + " of "
-                + STORED_MESSAGES + " stored messages");
-
+            List<ChatMessage> page = repository.messages(conversation.getId(), PAGE_SIZE, 0);
             Assertions.assertEquals(PAGE_SIZE, page.size());
-            Assertions.assertTrue(page.size() < STORED_MESSAGES);
             Assertions.assertEquals(STORED_MESSAGES - PAGE_SIZE + 1, page.get(0).getSequence());
             Assertions.assertEquals(STORED_MESSAGES, page.get(page.size() - 1).getSequence());
+            page.clear();
+
+            long after = settledHeap();
+            long delta = after - baseline;
+            System.out.println("[memory] heap before history: " + mb(baseline) + " MiB");
+            System.out.println("[memory] heap after 100000 indexed messages and one page: "
+                + mb(after) + " MiB");
+            System.out.println("[memory] measured history delta: " + mb(delta) + " MiB");
+            System.out.println("[memory] budget: " + mb(BUDGET_BYTES) + " MiB");
+            System.out.println("[memory] page size: " + PAGE_SIZE + " of "
+                + STORED_MESSAGES + " stored messages");
+
+            Assertions.assertTrue(delta <= BUDGET_BYTES,
+                "History memory " + mb(delta) + " MiB exceeds the 20 MiB budget");
         } finally {
             if (database != null) {
                 database.close();
@@ -62,45 +63,35 @@ public class MemoryBudgetProbe {
         }
     }
 
-    private static void insertMessages(Database database, UUID conversationId) throws SQLException {
-        Connection connection = database.connection();
-        try {
-            connection.setAutoCommit(false);
-            PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO messages (id, conversation_id, sequence_no, parent_message_id, "
-                + "role, text, content_version, content_json, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            try {
-                for (int index = 0; index < STORED_MESSAGES; index++) {
-                    statement.setBytes(1, bytes(UUID.randomUUID()));
-                    statement.setBytes(2, bytes(conversationId));
-                    statement.setLong(3, index + 1);
-                    statement.setBytes(4, null);
-                    statement.setString(5, "user");
-                    statement.setString(6, "payload marker " + index);
-                    statement.setInt(7, 1);
-                    statement.setString(8, "{}");
-                    statement.setLong(9, 1000L + index);
-                    statement.addBatch();
-                    if (index % 1000 == 999) {
-                        statement.executeBatch();
-                    }
-                }
-                statement.executeBatch();
-            } finally {
-                statement.close();
+    private static void insertMessages(ConversationRepository repository,
+                                       java.util.UUID conversationId) {
+        int inserted = 0;
+        while (inserted < STORED_MESSAGES) {
+            int count = Math.min(CHUNK_SIZE, STORED_MESSAGES - inserted);
+            ArrayList<ChatMessage> chunk = new ArrayList<ChatMessage>(count);
+            for (int index = 0; index < count; index++) {
+                ChatMessage message = new ChatMessage();
+                message.setConversationId(conversationId);
+                message.setRole("user");
+                message.setText("payload marker " + (inserted + index));
+                message.setCreatedAt(1000L + inserted + index);
+                chunk.add(message);
             }
-            connection.commit();
-        } finally {
-            connection.close();
+            int saved = repository.appendMessages(chunk);
+            Assertions.assertEquals(count, saved);
+            inserted += saved;
+            chunk.clear();
         }
+        Assertions.assertEquals(STORED_MESSAGES, inserted);
     }
 
-    private static byte[] bytes(UUID id) {
-        ByteBuffer buffer = ByteBuffer.allocate(16);
-        buffer.putLong(id.getMostSignificantBits());
-        buffer.putLong(id.getLeastSignificantBits());
-        return buffer.array();
+    private static long settledHeap() throws InterruptedException {
+        Runtime runtime = Runtime.getRuntime();
+        for (int attempt = 0; attempt < 3; attempt++) {
+            runtime.gc();
+            Thread.sleep(50L);
+        }
+        return runtime.totalMemory() - runtime.freeMemory();
     }
 
     private static double mb(long byteCount) {

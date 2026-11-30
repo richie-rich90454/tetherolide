@@ -87,8 +87,29 @@ whole window; this is a liveness and GC observation, not the 96 MiB idle-heap ta
 
 The gated test passed (`exit=0`): 2,000 corpus rows, page size 100, heap before page
 5.6875 MiB, after page 5.7282 MiB, delta 0.0407 MiB against a 64 MiB ceiling. This is a
-controlled-JVM probe of one page load, not a full verification of the FULL_PLAN
-"100,000 stored messages at or below 20 MiB" budget.
+controlled-JVM probe of one page load; the 100,000-message budget is verified separately below.
+
+### Memory-budget probe: 100,000 indexed messages (VERIFIED)
+
+Exact command:
+
+```text
+mvn -q test -Dtest=MemoryBudgetProbe -Dtetherolide.stress.memory=true
+```
+
+The gated `com.tetherolide.stress.MemoryBudgetProbe` passed and asserts the 20 MiB budget.
+Method: real indexed insertion of 100,000 messages through `ConversationRepository.appendMessages`,
+a 100-row page load, GC after the load, and the page discarded before the final heap reading.
+
+| Fact | Measured |
+|---|---|
+| Heap before history | 5.7459 MiB |
+| Heap after 100,000 indexed messages + one 100-row page load | 6.2856 MiB |
+| Retained delta | 0.5397 MiB |
+| Budget asserted | 20.0 MiB |
+
+The test is enabled in `scripts/development/ci-benchmarks.ps1`, which `.github/workflows/ci.yml`
+calls as a named CI step.
 
 ### Packaged runtime under -Xmx96m (15 s)
 
@@ -124,10 +145,10 @@ the same metric as JFR's `ResidentSetSize`, so the RSS target is not verified he
 
 ### Unverified FULL_PLAN targets
 
-The provisional targets in `FULL_PLAN.md` section 16.6 remain unclaimed: warm idle heap at or
-below 96 MiB and warm idle RSS at or below 180 MiB were not measured under controlled warm
-steady-state conditions, and at most 20 MiB extra for 100,000 stored messages was not measured
-at all (the passing probe used 2,000 rows and a different 64 MiB ceiling). The 20 s JFR run
+Of the provisional targets in `FULL_PLAN.md` section 16.6, warm idle heap at or below 96 MiB
+and warm idle RSS at or below 180 MiB remain unclaimed: they were not measured under controlled
+warm steady-state conditions. The at-most-20-MiB-extra-for-100,000-messages target is VERIFIED
+by the memory-budget probe above (delta 0.5397 MiB against a 20.0 MiB budget). The 20 s JFR run
 measured RSS around 336 MB and the packaged run measured about 277.5 MiB working set with a
 default-heap GUI; both are above the RSS target but neither is a like-for-like idle test.
 Per-stream buffering (256 KiB), zero unbounded queues/caches, and no full-history loading were
@@ -147,5 +168,5 @@ and G1**, supported by the measured 382 MiB peak. This is a target proposal with
 retrospective claim of success; it is recorded in `docs/DECISIONS.md` for release review. No
 arbitrary JVM flags were added to force the old figure. The 96 MiB heap target is supported by
 the packaged `-Xmx96m` run (14.5 MiB used of 25 MiB committed after 15 s), but warm steady-state
-confirmation is still outstanding. The 20 MiB-per-100,000-message target remains unmeasured and
-is not revised here.
+confirmation is still outstanding. The 20 MiB-per-100,000-message target is VERIFIED by the
+memory-budget probe above and is not revised.
