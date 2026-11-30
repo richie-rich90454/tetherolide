@@ -7,6 +7,8 @@ import com.tetherolide.conversation.advanced.ConversationBrancher;
 import com.tetherolide.conversation.advanced.ConversationExporter;
 import com.tetherolide.conversation.advanced.ConversationFlags;
 import com.tetherolide.diagnostics.Diagnostics;
+import com.tetherolide.domain.AgentRun;
+import com.tetherolide.domain.Checkpoint;
 import com.tetherolide.domain.Ids;
 import com.tetherolide.harness.HarnessRegistry;
 import com.tetherolide.knowledge.KnowledgeRepository;
@@ -44,6 +46,8 @@ import com.tetherolide.tool.WriteFileTool;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Composition root: owns every long-lived service and its lifecycle. */
 public class AppState {
@@ -73,6 +77,7 @@ public class AppState {
     private final TokenizerRegistry tokenizers;
     private final PluginRegistry plugins;
     private final TaskExecutor executor;
+    private final List<String> recoveryNotices = new ArrayList<String>();
     private String theme = "dark";
 
     private AppState(Path dataDirectoryValue) throws Exception {
@@ -106,6 +111,8 @@ public class AppState {
             settings.get("harness.claude.executable", ""),
             settings.get("harness.acp.executable", ""));
         this.agents = new AgentCoordinator(agentStore, cacheMetrics);
+        // Mark state and record events only; startup must never wait on a model call.
+        this.agents.recoverInterruptedRuns(new RecoveryNoticeHandler());
         this.conversations = new ConversationService(conversationRepository);
         this.diagnostics = new Diagnostics(database, agents, cacheMetrics);
         this.knowledge = new KnowledgeService(new KnowledgeRepository(database));
@@ -241,6 +248,10 @@ public class AppState {
         return agents;
     }
 
+    public List<String> getRecoveryNotices() {
+        return new ArrayList<String>(recoveryNotices);
+    }
+
     public ConversationService getConversations() {
         return conversations;
     }
@@ -256,6 +267,19 @@ public class AppState {
     public void setTheme(String value) {
         this.theme = value;
         settings.put("theme", value);
+    }
+
+    private class RecoveryNoticeHandler implements AgentCoordinator.RecoveryHandler {
+
+        public void onRecovered(AgentRun run, Checkpoint checkpoint) {
+            long sequence = checkpoint == null ? 0L : checkpoint.getSequence();
+            recoveryNotices.add("Recovered run " + run.getId() + " at checkpoint "
+                + sequence + "; paused for manual resume.");
+        }
+
+        public void onSkipped(AgentRun run, String reason) {
+            recoveryNotices.add("Skipped run " + run.getId() + ": " + reason);
+        }
     }
 
     public void close() {

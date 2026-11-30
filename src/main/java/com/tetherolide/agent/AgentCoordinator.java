@@ -1,9 +1,11 @@
 package com.tetherolide.agent;
 
 import com.tetherolide.cache.CacheMetrics;
+import com.tetherolide.domain.AgentEvent;
 import com.tetherolide.domain.AgentRun;
 import com.tetherolide.domain.AgentState;
 import com.tetherolide.domain.AgentStore;
+import com.tetherolide.domain.Checkpoint;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -87,5 +89,105 @@ public class AgentCoordinator {
 
     public void shutdown() {
         executor.shutdownNow();
+    }
+
+    /** Named callback for reporting startup recovery decisions. */
+    public interface RecoveryHandler {
+
+        void onRecovered(AgentRun run, Checkpoint checkpoint);
+
+        void onSkipped(AgentRun run, String reason);
+    }
+
+    /** Marks interrupted runs and reports them; never executes a run. */
+    public void recoverInterruptedRuns(RecoveryHandler handler) {
+        if (handler == null) {
+            return;
+        }
+        List<AgentRun> runs = store.loadResumableRuns();
+        for (int index = 0; index < runs.size(); index++) {
+            AgentRun run = runs.get(index);
+            if (!isInterrupted(run.getState())) {
+                continue;
+            }
+            Checkpoint checkpoint = store.loadLatestCheckpoint(run.getId());
+            String reason = uncertainReason(checkpoint);
+            if (reason == null) {
+                pauseForRecovery(run, checkpoint);
+                handler.onRecovered(run, checkpoint);
+            } else {
+                cancelForRecovery(run, checkpoint, reason);
+                handler.onSkipped(run, reason);
+            }
+        }
+    }
+
+    private boolean isInterrupted(AgentState state) {
+        return state == AgentState.EXECUTING || state == AgentState.WAITING_FOR_MODEL
+            || state == AgentState.WAITING_FOR_APPROVAL || state == AgentState.PLANNING
+            || state == AgentState.PAUSED;
+    }
+
+    private String uncertainReason(Checkpoint checkpoint) {
+        if (checkpoint == null) {
+            return null;
+        }
+        String stateJson = checkpoint.getStateJson();
+        if (stateJson == null) {
+            stateJson = "";
+        }
+        String staging = AgentJson.field(stateJson, "staging");
+        if (!"tool".equals(staging)) {
+            return null;
+        }
+        // A staged tool batch may have run; startup cannot confirm its outcome.
+        return "Interrupted after staging non-idempotent tool work at checkpoint "
+            + checkpoint.getSequence() + " (idempotency key "
+            + checkpoint.getIdempotencyKey() + ")";
+    }
+
+    private void pauseForRecovery(AgentRun run, Checkpoint checkpoint) {
+        if (run.getState() != AgentState.PAUSED) {
+            run.setState(AgentState.PAUSED);
+            run.setUpdatedAt(System.currentTimeMillis());
+            store.saveRun(run);
+        }
+        appendRecoveryEvent(run, "recovery_notice", checkpoint, "");
+    }
+
+    private void cancelForRecovery(AgentRun run, Checkpoint checkpoint, String reason) {
+        run.setState(AgentState.CANCELLED);
+        run.setUpdatedAt(System.currentTimeMillis());
+        store.saveRun(run);
+        appendRecoveryEvent(run, "recovery_skipped", checkpoint, reason);
+    }
+
+    private void appendRecoveryEvent(AgentRun run, String type, Checkpoint checkpoint,
+                                     String reason) {
+        long sequence = checkpoint == null ? 0L : checkpoint.getSequence();
+        AgentEvent event = new AgentEvent();
+        event.setRunId(run.getId());
+        event.setEventType(type);
+        StringBuilder payload = new StringBuilder("{\"run\":");
+        payload.append(quote(run.getId().toString()));
+        payload.append(",\"checkpoint\":").append(sequence);
+        if (reason.length() > 0) {
+            payload.append(",\"reason\":").append(quote(reason));
+        }
+        event.setPayloadJson(payload.append('}').toString());
+        store.appendEvent(event);
+    }
+
+    private static String quote(String value) {
+        StringBuilder text = new StringBuilder("\"");
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            if (current == '"' || current == '\\') {
+                text.append('\\').append(current);
+            } else {
+                text.append(current);
+            }
+        }
+        return text.append('"').toString();
     }
 }
