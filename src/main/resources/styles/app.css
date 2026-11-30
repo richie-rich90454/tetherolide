@@ -578,8 +578,9 @@
     -fx-border-radius: 6;
 }
 
+/* Marker class only; the border appears through .focus-visible when focused. */
 .focus-border {
-    -fx-border-color: -t-border;
+    -fx-border-color: transparent;
     -fx-border-width: 1;
 }
 
