@@ -13,6 +13,7 @@ final class StubHandler implements HttpHandler {
 
     String modelsJson = "{}";
     String responseBody = "";
+    int status = 200;
     boolean chunked;
     int delayMillis;
     int initialDelayMillis;
@@ -34,7 +35,7 @@ final class StubHandler implements HttpHandler {
             pause(initialDelayMillis);
         }
         byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
-        exchange.sendResponseHeaders(200, chunked ? 0 : bytes.length);
+        exchange.sendResponseHeaders(this.status, chunked ? 0 : bytes.length);
         OutputStream output = exchange.getResponseBody();
         try {
             if (chunked) {

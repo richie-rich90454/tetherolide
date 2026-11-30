@@ -83,8 +83,7 @@ public final class AnthropicAdapter implements ProviderAdapter {
         HttpResponse<InputStream> response = ProviderHttp.send(request);
         try {
             if (response.statusCode() >= 400) {
-                throw new IOException("HTTP " + response.statusCode() + ": "
-                        + ProviderHttp.limitedText(response.body(), 8192));
+                throw ProviderHttp.httpError(response.statusCode());
             }
             return ModelFactory.fromArray(ProviderHttp.limitedText(response.body(), 32 * 1024 * 1024),
                     descriptor, account);
@@ -167,7 +166,8 @@ public final class AnthropicAdapter implements ProviderAdapter {
             }
             String type = event.getType();
             if ("error".equals(type)) {
-                throw new IOException("Anthropic stream error: " + data);
+                // Why: an adversarial provider can echo credentials into a stream event.
+                throw new IOException("Anthropic stream error");
             }
             Map<String, String> root = Json.object(data);
             if ("message_start".equals(type)) {
@@ -388,12 +388,11 @@ public final class AnthropicAdapter implements ProviderAdapter {
                         .POST(HttpRequest.BodyPublishers.ofString(requestBody(request),
                                 StandardCharsets.UTF_8));
                 HttpResponse<InputStream> response = ProviderHttp.send(builder.build());
-                if (response.statusCode() >= 400) {
-                    throw new IOException("HTTP " + response.statusCode() + ": "
-                            + ProviderHttp.limitedText(response.body(), 8192));
-                }
                 InputStream stream = response.body();
                 try {
+                    if (response.statusCode() >= 400) {
+                        throw ProviderHttp.httpError(response.statusCode());
+                    }
                     if (request.isStreaming()) {
                         finishReason = decodeSse(stream, handle, listener);
                     } else {

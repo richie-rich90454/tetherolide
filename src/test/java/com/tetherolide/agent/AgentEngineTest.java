@@ -48,6 +48,13 @@ public class AgentEngineTest {
     }
 
     @Test
+    public void checkpointIterationIsReadFromNumericJson() {
+        String stateJson = "{\"iteration\":2,\"staging\":\"tool\"}";
+        Assertions.assertEquals(2, AgentJson.number(stateJson, "iteration"));
+        Assertions.assertEquals(-1, AgentJson.number("{\"staging\":\"tool\"}", "iteration"));
+    }
+
+    @Test
     public void agentExecutesAnApprovedToolAndCompletes() {
         MemoryAgentStore store = new MemoryAgentStore();
         SimpleToolRegistry tools = new SimpleToolRegistry();

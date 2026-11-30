@@ -37,6 +37,34 @@ public final class AgentJson {
         return calls;
     }
 
+    /** Reads an unquoted numeric field; returns -1 when absent or malformed. */
+    public static int number(String text, String key) {
+        int position = findField(text, key, 0);
+        if (position < 0) {
+            return -1;
+        }
+        int colon = text.indexOf(':', position + key.length() + 2);
+        if (colon < 0) {
+            return -1;
+        }
+        int index = colon + 1;
+        while (index < text.length() && Character.isWhitespace(text.charAt(index))) {
+            index++;
+        }
+        int start = index;
+        while (index < text.length() && Character.isDigit(text.charAt(index))) {
+            index++;
+        }
+        if (start == index) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(text.substring(start, index));
+        } catch (NumberFormatException error) {
+            return -1;
+        }
+    }
+
     public static String field(String text, String key) {
         int position = findField(text, key, 0);
         if (position < 0) {
@@ -50,6 +78,9 @@ public final class AgentJson {
     }
 
     private static int findField(String text, String key, int from) {
+        if (text == null || key == null) {
+            return -1;
+        }
         String needle = "\"" + key + "\"";
         return text.indexOf(needle, from);
     }

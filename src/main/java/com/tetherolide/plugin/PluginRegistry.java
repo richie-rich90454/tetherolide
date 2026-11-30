@@ -322,6 +322,15 @@ public final class PluginRegistry {
             throw new IOException("Plugin entrypoint is not a regular file: "
                 + manifest.getEntrypoint());
         }
+        try {
+            if (!resolved.toRealPath().startsWith(base.toRealPath())) {
+                throw new IOException("Plugin entrypoint escapes its directory: "
+                    + manifest.getEntrypoint());
+            }
+        } catch (IOException error) {
+            throw new IOException("Plugin entrypoint escapes its directory: "
+                + manifest.getEntrypoint(), error);
+        }
         return resolved;
     }
 }

@@ -39,13 +39,13 @@ public final class AuditLog {
         this.previousHash = GENESIS;
         this.sequence = 0L;
         List<String> existing = readLines();
-        for (int index = 0; index < existing.size(); index++) {
-            AuditLine line = parseLine(existing.get(index));
-            if (line == null || !line.sequence.equals(String.valueOf(index + 1))) {
-                throw new IOException("existing audit log is not a valid hash chain");
-            }
-            this.previousHash = line.hash;
-            this.sequence = index + 1L;
+        if (!verifyChain(existing)) {
+            throw new IOException("existing audit log is not a valid hash chain");
+        }
+        if (!existing.isEmpty()) {
+            AuditLine last = parseLine(existing.get(existing.size() - 1));
+            this.previousHash = last.hash;
+            this.sequence = existing.size();
         }
     }
 
@@ -76,7 +76,10 @@ public final class AuditLog {
     }
 
     public synchronized boolean verify() {
-        List<String> lines = readLines();
+        return verifyChain(readLines());
+    }
+
+    private static boolean verifyChain(List<String> lines) {
         String expectedPrevious = GENESIS;
         for (int index = 0; index < lines.size(); index++) {
             AuditLine line = parseLine(lines.get(index));

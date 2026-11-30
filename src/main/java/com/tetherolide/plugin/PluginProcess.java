@@ -1,5 +1,6 @@
 package com.tetherolide.plugin;
 
+import com.tetherolide.policy.ErrorText;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
@@ -237,7 +238,8 @@ public final class PluginProcess implements PluginLineListener {
             if (message.length() == 0) {
                 message = error;
             }
-            future.completeExceptionally(new IOException("Plugin error: " + message));
+            future.completeExceptionally(new IOException("Plugin error: "
+                    + ErrorText.safe(message, "server error")));
         } else {
             future.complete(PluginJson.extractRaw(line, "result"));
         }

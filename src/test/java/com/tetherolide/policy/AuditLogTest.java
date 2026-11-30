@@ -10,6 +10,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Hash-chain verification, tamper detection and secret exclusion. */
@@ -34,6 +35,16 @@ public class AuditLogTest {
     }
 
     @Test
+    public void reopeningTamperedLogIsRejected() throws Exception {
+        AuditLog log = new AuditLog(this.directory);
+        log.append(sampleRequest(), new PermissionDecision(PermissionOutcome.ALLOW, "allowed read"));
+        List<String> lines = log.readAll();
+        lines.set(0, lines.get(0).replace("ALLOW", "DENY"));
+        Files.write(this.directory.resolve(AuditLog.DEFAULT_FILE_NAME), lines, StandardCharsets.UTF_8);
+        assertThrows(java.io.IOException.class, new Reopen(this.directory));
+    }
+
+    @Test
     public void appendDoesNotWriteSecretsOrArguments() throws Exception {
         AuditLog log = new AuditLog(this.directory);
         PermissionRequest request = sampleRequest();
@@ -46,6 +57,21 @@ public class AuditLogTest {
         assertFalse(line.contains("private.txt"), line);
         assertFalse(line.contains("example.test"), line);
         assertTrue(log.verify());
+    }
+
+    /** Named callback used because lambdas are prohibited by the project style. */
+    private static final class Reopen implements org.junit.jupiter.api.function.Executable {
+
+        private final Path directory;
+
+        Reopen(Path value) {
+            this.directory = value;
+        }
+
+        @Override
+        public void execute() throws Exception {
+            new AuditLog(this.directory);
+        }
     }
 
     private PermissionRequest sampleRequest() {

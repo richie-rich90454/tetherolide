@@ -1,5 +1,6 @@
 package com.tetherolide.mcp;
 
+import com.tetherolide.policy.ErrorText;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -123,8 +124,8 @@ public class McpClient implements McpConnection {
                         CompletableFuture<String> future = pending.remove(id);
                         if (future != null) {
                             if (line.indexOf("\"error\"") >= 0) {
-                                future.completeExceptionally(new IOException(
-                                    "MCP error: " + extractRaw(line, "error")));
+                                future.completeExceptionally(new IOException("MCP error: "
+                                    + ErrorText.safe(extractRaw(line, "error"), "server error")));
                             } else {
                                 future.complete(extractRaw(line, "result"));
                             }

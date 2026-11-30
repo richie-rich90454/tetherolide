@@ -1,6 +1,7 @@
 package com.tetherolide.plugin.transports;
 
 import com.tetherolide.mcp.http.TokenSource;
+import com.tetherolide.policy.ErrorText;
 import com.tetherolide.plugin.PluginJson;
 import java.io.IOException;
 import java.net.URI;
@@ -218,7 +219,8 @@ public final class WebSocketPluginTransport implements PluginTransport {
             if (messageText.length() == 0) {
                 messageText = error;
             }
-            future.completeExceptionally(new IOException("Plugin error: " + messageText));
+            future.completeExceptionally(new IOException("Plugin error: "
+                    + ErrorText.safe(messageText, "server error")));
             return;
         }
         String result = PluginJson.extractRaw(message, "result");
@@ -292,7 +294,7 @@ public final class WebSocketPluginTransport implements PluginTransport {
 
         public void onError(WebSocket webSocket, Throwable error) {
             String detail = error.getMessage();
-            owner.lastError = detail == null ? "Plugin WebSocket error" : detail;
+            owner.lastError = ErrorText.safe(detail, "Plugin WebSocket error");
         }
     }
 }

@@ -6,12 +6,12 @@ import java.util.List;
 import java.util.Locale;
 
 /** Unicode-aware normalization and term tokenization shared by indexing and search. */
-final class SearchTokenizer {
+public final class SearchTokenizer {
 
     private SearchTokenizer() {
     }
 
-    static String normalize(String value) {
+    public static String normalize(String value) {
         if (value == null) {
             return "";
         }
@@ -30,7 +30,7 @@ final class SearchTokenizer {
         return builder.toString().toLowerCase(Locale.ROOT);
     }
 
-    static List<TokenSpan> spans(String text) {
+    public static List<TokenSpan> spans(String text) {
         ArrayList<TokenSpan> spans = new ArrayList<TokenSpan>();
         if (text == null) {
             return spans;
@@ -52,7 +52,7 @@ final class SearchTokenizer {
         return spans;
     }
 
-    static ArrayList<String> terms(String text) {
+    public static ArrayList<String> terms(String text) {
         ArrayList<String> terms = new ArrayList<String>();
         List<TokenSpan> spans = spans(text);
         for (int index = 0; index < spans.size(); index++) {

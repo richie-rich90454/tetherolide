@@ -16,6 +16,7 @@ import com.tetherolide.domain.Checkpoint;
 import com.tetherolide.domain.Ids;
 import com.tetherolide.domain.TokenUsage;
 import com.tetherolide.domain.ChatMessage;
+import com.tetherolide.policy.ErrorText;
 import com.tetherolide.policy.PermissionDecision;
 import com.tetherolide.policy.PermissionEngine;
 import com.tetherolide.policy.PermissionOutcome;
@@ -122,6 +123,7 @@ public class AgentExecutionTask implements Runnable {
 
         Set<String> executedKeys = loadExecutedKeys();
         int iteration = 0;
+        int executedIterations = 0;
         int toolCalls = 0;
         long deadline = System.currentTimeMillis() + (long) budget.getTimeoutSeconds() * 1000L;
         int startIteration = resumeIteration();
@@ -133,7 +135,7 @@ public class AgentExecutionTask implements Runnable {
         }
         emitEvent("plan", "{\"iteration\":" + startIteration + "}");
 
-        while (iteration < budget.getMaxIterations()) {
+        while (executedIterations < budget.getMaxIterations()) {
             if (cancelled.get() || System.currentTimeMillis() > deadline) {
                 moveTo(AgentState.CANCELLED);
                 emitEvent("cancelled", "{\"iteration\":" + iteration + "}");
@@ -144,7 +146,10 @@ public class AgentExecutionTask implements Runnable {
             if (iteration <= startIteration && executedKeys.size() > 0) {
                 continue;
             }
-            if (!moveTo(AgentState.WAITING_FOR_MODEL)) {
+            executedIterations++;
+            // A denied call leaves the run in WAITING_FOR_MODEL; the next turn is still valid.
+            if (run.getState() != AgentState.WAITING_FOR_MODEL
+                    && !moveTo(AgentState.WAITING_FOR_MODEL)) {
                 return;
             }
             String toolsJson = toolSchemas();
@@ -236,6 +241,7 @@ public class AgentExecutionTask implements Runnable {
                 return;
             }
             ArrayList<ToolInvocation> delegations = new ArrayList<ToolInvocation>();
+            ArrayList<String> delegationKeys = new ArrayList<String>();
             for (int index = 0; index < calls.size(); index++) {
                 ToolInvocation call = calls.get(index);
                 toolCalls++;
@@ -243,8 +249,9 @@ public class AgentExecutionTask implements Runnable {
                     fail("Tool-call budget exhausted");
                     return;
                 }
-                String key = key(run.getId().toString() + ":" + iteration + ":"
-                    + call.getName() + ":" + call.getArguments());
+                // The key excludes iteration so a resumed run cannot repeat the same call.
+                String key = key(run.getId().toString() + ":" + call.getName() + ":"
+                    + call.getArguments());
                 if (executedKeys.contains(key)) {
                     emitEvent("skipped_duplicate", "{\"key\":\"" + key + "\"}");
                     continue;
@@ -252,6 +259,7 @@ public class AgentExecutionTask implements Runnable {
                 executedKeys.add(key);
                 if (DELEGATE_TOOL.equals(call.getName())) {
                     delegations.add(call);
+                    delegationKeys.add(key);
                     continue;
                 }
                 String result = authorizeAndExecute(call, request.getWorkspace());
@@ -260,8 +268,9 @@ public class AgentExecutionTask implements Runnable {
             if (delegations.size() > 0) {
                 SubagentResult aggregate = delegateBatch(delegations, budget);
                 String result = formatAggregate(aggregate);
-                addToolMessage(messages, DELEGATE_TOOL, result, key(run.getId().toString()
-                    + ":" + iteration + ":" + DELEGATE_TOOL));
+                for (int index = 0; index < delegationKeys.size(); index++) {
+                    addToolMessage(messages, DELEGATE_TOOL, result, delegationKeys.get(index));
+                }
                 if (aggregate.getState() == AgentState.FAILED) {
                     fail("Delegation failed: " + safe(aggregate.getError()));
                     return;
@@ -289,9 +298,14 @@ public class AgentExecutionTask implements Runnable {
         if (tool == null) {
             return "unknown tool: " + call.getName();
         }
-        ToolResult result = tool.execute(call.getArguments());
+        ToolResult result;
+        try {
+            result = tool.execute(call.getArguments());
+        } catch (RuntimeException error) {
+            return "error: " + ErrorText.safe(error.getMessage(), "tool failed");
+        }
         if (!result.isOk()) {
-            return "error: " + result.getError();
+            return "error: " + ErrorText.safe(result.getError(), "tool failed");
         }
         String output = result.getOutput();
         if (output.length() > 32768) {
@@ -602,12 +616,8 @@ public class AgentExecutionTask implements Runnable {
         if (checkpoint == null) {
             return 0;
         }
-        String value = AgentJson.field(checkpoint.getStateJson(), "iteration");
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException error) {
-            return 0;
-        }
+        int value = AgentJson.number(checkpoint.getStateJson(), "iteration");
+        return value < 0 ? 0 : value;
     }
 
     private Set<String> loadExecutedKeys() {

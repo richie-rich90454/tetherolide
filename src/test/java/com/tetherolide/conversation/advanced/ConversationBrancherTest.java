@@ -100,6 +100,41 @@ public final class ConversationBrancherTest {
     }
 
     @Test
+    public void branchCopiesKeepPositionalPostingsForPhraseSearch() {
+        Conversation source = AdvancedTestSupport.conversation(this.database, "Phrase branch");
+        ChatMessage first = AdvancedTestSupport.message(source,
+            "alpha beta gamma", 1000L);
+        this.conversations.appendMessage(first);
+
+        UUID branchId = this.brancher.branch(source.getId(), first.getId(), "Phrase branch");
+        SearchQuery query = new SearchQuery();
+        query.setConversationId(branchId);
+        query.setLimit(10);
+        query.setText("\"alpha beta\"");
+
+        List<SearchHit> hits = this.search.search(query);
+        Assertions.assertEquals(1, hits.size(),
+            "phrase postings in a branched message must retain token positions");
+    }
+
+    @Test
+    public void branchCopiesNormalizeAccentedTermsForSearch() {
+        Conversation source = AdvancedTestSupport.conversation(this.database, "Unicode branch");
+        ChatMessage first = AdvancedTestSupport.message(source, "Café Blue Sky", 1000L);
+        this.conversations.appendMessage(first);
+
+        UUID branchId = this.brancher.branch(source.getId(), first.getId(), "Unicode branch");
+        SearchQuery query = new SearchQuery();
+        query.setConversationId(branchId);
+        query.setLimit(10);
+        query.setText("cafe");
+
+        List<SearchHit> hits = this.search.search(query);
+        Assertions.assertEquals(1, hits.size(),
+            "indexed accents must fold to the same term as the query");
+    }
+
+    @Test
     public void foreignMessageIsRejected() {
         Conversation source = AdvancedTestSupport.conversation(this.database, "Source");
         this.conversations.appendMessage(AdvancedTestSupport.message(source, "one", 1000L));

@@ -2,13 +2,16 @@ package com.tetherolide.harness;
 
 import com.tetherolide.mcp.McpClient;
 import com.tetherolide.mcp.McpJson;
+import com.tetherolide.policy.ErrorText;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -16,6 +19,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Bounded newline-delimited JSON-RPC 2.0 transport over a child process. */
 public class JsonRpcTransport {
+
+    private static final int MAX_LINE_CHARS = 256 * 1024;
+    private static final long SHUTDOWN_SECONDS = 2L;
 
     private final ArrayList<String> command = new ArrayList<String>();
     private final String workspace;
@@ -58,6 +64,7 @@ public class JsonRpcTransport {
         if (workspace != null && workspace.length() > 0) {
             builder.directory(new java.io.File(workspace));
         }
+        copyAllowedEnvironment(builder.environment());
         process = builder.start();
         writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(),
             StandardCharsets.UTF_8));
@@ -74,14 +81,19 @@ public class JsonRpcTransport {
         String id = Integer.toString(nextId.getAndIncrement());
         CompletableFuture<String> future = new CompletableFuture<String>();
         pending.put(id, future);
-        sendMessage("{\"method\":" + McpJson.quote(method) + ",\"id\":" + id
-            + ",\"params\":" + paramsJson + "}");
+        try {
+            sendMessage("{\"method\":" + McpJson.quote(method) + ",\"id\":" + id
+                + ",\"params\":" + paramsJson + "}");
+        } catch (IOException error) {
+            pending.remove(id);
+            throw error;
+        }
         try {
             return future.get(timeoutSeconds, TimeUnit.SECONDS);
         } catch (Exception error) {
             pending.remove(id);
-            lastError = error.getMessage();
-            throw new IOException("Harness request failed: " + error.getMessage());
+            lastError = ErrorText.safe(error.getMessage(), "unknown error");
+            throw new IOException("Harness request failed: " + lastError);
         }
     }
 
@@ -93,6 +105,9 @@ public class JsonRpcTransport {
     }
 
     private void sendMessage(String message) throws IOException {
+        if (message.length() > MAX_LINE_CHARS) {
+            throw new IOException("Harness request exceeds the output limit");
+        }
         synchronized (writeLock) {
             writer.write(message);
             writer.newLine();
@@ -104,6 +119,14 @@ public class JsonRpcTransport {
         connected = false;
         if (process != null) {
             process.destroy();
+            try {
+                if (!process.waitFor(SHUTDOWN_SECONDS, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                }
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                process.destroyForcibly();
+            }
         }
         if (readerThread != null) {
             readerThread.interrupt();
@@ -115,7 +138,7 @@ public class JsonRpcTransport {
             BufferedReader reader = new BufferedReader(new InputStreamReader(
                 process.getInputStream(), StandardCharsets.UTF_8));
             try {
-                String line = reader.readLine();
+                String line = readBoundedLine(reader);
                 while (line != null && connected) {
                     if (line.length() > 0 && line.charAt(0) == '{') {
                         String id = McpJson.field(line, "id");
@@ -123,8 +146,8 @@ public class JsonRpcTransport {
                         CompletableFuture<String> future = pending.remove(id);
                         if (future != null) {
                             if (line.indexOf("\"error\"") >= 0) {
-                                future.completeExceptionally(new IOException(
-                                    "Harness error: " + McpClient.extractRaw(line, "error")));
+                                future.completeExceptionally(new IOException("Harness error: "
+                                    + ErrorText.safe(McpClient.extractRaw(line, "error"), "agent error")));
                             } else {
                                 future.complete(McpClient.extractRaw(line, "result"));
                             }
@@ -133,11 +156,47 @@ public class JsonRpcTransport {
                                 McpClient.extractRaw(line, "params"));
                         }
                     }
-                    line = reader.readLine();
+                    line = readBoundedLine(reader);
                 }
             } catch (IOException error) {
-                lastError = error.getMessage();
+                lastError = ErrorText.safe(error.getMessage(), "Harness read failed");
             }
+        }
+
+    }
+
+    private static String readBoundedLine(BufferedReader reader) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        int value = reader.read();
+        while (value != -1 && value != '\n') {
+            if (buffer.size() >= MAX_LINE_CHARS) {
+                throw new IOException("Harness response line exceeds 256 KiB limit");
+            }
+            buffer.write(value);
+            value = reader.read();
+        }
+        if (value == -1 && buffer.size() == 0) {
+            return null;
+        }
+        String line = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
+            return line.substring(0, line.length() - 1);
+        }
+        return line;
+    }
+
+    private static void copyAllowedEnvironment(Map<String, String> environment) {
+        environment.clear();
+        copy(environment, "PATH");
+        copy(environment, "SYSTEMROOT");
+        copy(environment, "TEMP");
+        copy(environment, "TMPDIR");
+    }
+
+    private static void copy(Map<String, String> environment, String name) {
+        String value = System.getenv(name);
+        if (value != null) {
+            environment.put(name, value);
         }
     }
 }

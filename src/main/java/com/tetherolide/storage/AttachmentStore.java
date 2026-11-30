@@ -1,6 +1,7 @@
 package com.tetherolide.storage;
 
 import com.tetherolide.domain.Attachment;
+import com.tetherolide.policy.PathGuard;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -146,7 +147,8 @@ public final class AttachmentStore {
                 statement.setBytes(1, StorageIds.toBytes(id));
                 ResultSet result = statement.executeQuery();
                 if (result.next()) {
-                    return this.attachmentsRoot.resolve(result.getString(1));
+                    // Why: the key comes from the database, which may have been tampered with.
+                    return PathGuard.resolveWithin(this.attachmentsRoot, result.getString(1));
                 }
             } finally {
                 statement.close();
@@ -328,6 +330,10 @@ public final class AttachmentStore {
         }
         for (int index = 0; index < entries.length; index++) {
             File entry = entries[index];
+            // Why: following a link could hash or delete files outside the attachments root.
+            if (Files.isSymbolicLink(entry.toPath())) {
+                continue;
+            }
             if (entry.isDirectory()) {
                 this.collectFiles(entry, files);
             } else {

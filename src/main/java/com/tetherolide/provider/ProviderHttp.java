@@ -74,6 +74,11 @@ final class ProviderHttp {
         return target;
     }
 
+    /** Builds an error from the status code alone; response bodies can echo credentials. */
+    static IOException httpError(int statusCode) {
+        return new IOException("HTTP " + statusCode);
+    }
+
     static HttpResponse<InputStream> send(HttpRequest request) throws IOException {
         try {
             return CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());

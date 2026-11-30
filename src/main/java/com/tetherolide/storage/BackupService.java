@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
@@ -312,7 +313,7 @@ public final class BackupService {
         if (!file.startsWith(backupDirectory)) {
             throw new IllegalStateException("Backup entry path escapes its directory: " + relative);
         }
-        return file;
+        return realWithin(backupDirectory, file, relative);
     }
 
     private Path resolveAttachment(String relative) {
@@ -321,7 +322,20 @@ public final class BackupService {
         if (!source.startsWith(this.attachmentsRoot)) {
             throw new IllegalStateException("Attachment path escapes its root: " + relative);
         }
-        return source;
+        return realWithin(this.attachmentsRoot, source, relative);
+    }
+
+    private static Path realWithin(Path root, Path candidate, String relative) {
+        if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                if (!candidate.toRealPath().startsWith(root.toRealPath())) {
+                    throw new IllegalStateException("Backup entry path escapes its root: " + relative);
+                }
+            } catch (IOException error) {
+                throw new IllegalStateException("Backup entry cannot be resolved: " + relative, error);
+            }
+        }
+        return candidate;
     }
 
     private void writeManifest(Path backupDirectory, Path sqlFile) throws Exception {
@@ -353,6 +367,10 @@ public final class BackupService {
         }
         for (int index = 0; index < entries.length; index++) {
             File entry = entries[index];
+            // Why: a symlink inside the root must not reach outside files.
+            if (Files.isSymbolicLink(entry.toPath())) {
+                continue;
+            }
             if (entry.isDirectory()) {
                 this.collectFiles(entry, files);
             } else {
@@ -380,7 +398,7 @@ public final class BackupService {
     }
 
     private void deleteTree(File file) {
-        if (file.isDirectory()) {
+        if (file.isDirectory() && !Files.isSymbolicLink(file.toPath())) {
             File[] children = file.listFiles();
             if (children != null) {
                 for (int index = 0; index < children.length; index++) {

@@ -1,6 +1,7 @@
 package com.tetherolide.plugin.transports;
 
 import com.tetherolide.mcp.http.TokenSource;
+import com.tetherolide.policy.ErrorText;
 import com.tetherolide.plugin.PluginJson;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -340,7 +341,7 @@ public final class HttpPluginTransport implements PluginTransport {
             if (message.length() == 0) {
                 message = error;
             }
-            throw new IOException("Plugin error: " + message);
+            throw new IOException("Plugin error: " + ErrorText.safe(message, "server error"));
         }
         String result = PluginJson.extractRaw(json, "result");
         if (result.length() == 0) {

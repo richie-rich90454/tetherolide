@@ -122,9 +122,13 @@ public class AgentCoordinatorRecoveryTest {
         RecordingStore store = new RecordingStore();
         AgentRun run = store.addRun(AgentState.EXECUTING);
         store.addCheckpoint(run.getId(), 2L, "{\"iteration\":2,\"staging\":\"\"}");
-        // The recorded key simulates an echo call that already completed at iteration two.
+        // Both tool calls already completed before the interruption.
         store.addEvent(run.getId(), "tool_result",
-            "{\"key\":\"" + toolKey(run.getId(), 2) + "\"}");
+            "{\"key\":\"" + toolKey(run.getId()) + "\"}"
+            + ",\"tool\":\"echo\",\"result\":\"ok\"}");
+        store.addEvent(run.getId(), "tool_result",
+            "{\"key\":\"" + markerKey(run.getId()) + "\"}"
+            + ",\"tool\":\"marker\",\"result\":\"ok\"}");
         RecordingHandler handler = new RecordingHandler();
         CountingTool echo = new CountingTool("echo");
         CountingTool marker = new CountingTool("marker");
@@ -138,16 +142,25 @@ public class AgentCoordinatorRecoveryTest {
             Assertions.assertTrue(done.await(10L, TimeUnit.SECONDS));
             Assertions.assertNull(listener.error);
             Assertions.assertEquals(AgentState.COMPLETED, listener.finalState);
-            Assertions.assertEquals(1, echo.calls.get());
-            Assertions.assertEquals(1, marker.calls.get());
-            Assertions.assertEquals(1, store.countEvents("skipped_duplicate"));
+            Assertions.assertEquals(0, echo.calls.get());
+            Assertions.assertEquals(0, marker.calls.get());
+            Assertions.assertEquals(0, store.countEvents("skipped_duplicate"));
         } finally {
             coordinator.shutdown();
         }
     }
 
-    private static String toolKey(UUID runId, int iteration) throws Exception {
-        String value = runId.toString() + ":" + iteration + ":echo:" + TOOL_ARGUMENTS;
+    private static String markerKey(UUID runId) throws Exception {
+        return toolKey(runId, "marker", "{}");
+    }
+
+    private static String toolKey(UUID runId) throws Exception {
+        return toolKey(runId, "echo", TOOL_ARGUMENTS);
+    }
+
+    private static String toolKey(UUID runId, String tool, String arguments)
+            throws Exception {
+        String value = runId.toString() + ":" + tool + ":" + arguments;
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] bytes = digest.digest(value.getBytes(StandardCharsets.UTF_8));
         StringBuilder text = new StringBuilder();
@@ -311,23 +324,10 @@ public class AgentCoordinatorRecoveryTest {
 
         public InferenceHandle execute(InferenceRequest request, StreamListener listener) {
             this.executions++;
-            if (this.executions == 3) {
-                InferenceChunk answer = new InferenceChunk();
-                answer.setType(InferenceChunk.DELTA);
-                answer.setText("done");
-                listener.onChunk(answer);
-            } else {
-                InferenceChunk call = new InferenceChunk();
-                call.setType(InferenceChunk.TOOL_CALL);
-                call.setToolCallJson(ECHO_CALL);
-                listener.onChunk(call);
-                if (this.executions == 2) {
-                    InferenceChunk marker = new InferenceChunk();
-                    marker.setType(InferenceChunk.TOOL_CALL);
-                    marker.setToolCallJson(MARKER_CALL);
-                    listener.onChunk(marker);
-                }
-            }
+            InferenceChunk answer = new InferenceChunk();
+            answer.setType(InferenceChunk.DELTA);
+            answer.setText("done");
+            listener.onChunk(answer);
             InferenceChunk finished = new InferenceChunk();
             finished.setType(InferenceChunk.DONE);
             finished.setFinishReason("stop");

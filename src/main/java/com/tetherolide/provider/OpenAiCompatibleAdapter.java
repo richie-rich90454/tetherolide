@@ -74,8 +74,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
         HttpResponse<InputStream> response = ProviderHttp.send(request);
         try {
             if (response.statusCode() >= 400) {
-                throw new IOException("HTTP " + response.statusCode() + ": "
-                        + ProviderHttp.limitedText(response.body(), 8192));
+                throw ProviderHttp.httpError(response.statusCode());
             }
             return ModelFactory.fromArray(ProviderHttp.limitedText(response.body(), 32 * 1024 * 1024),
                     descriptor, account);
@@ -380,12 +379,11 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
                                 StandardCharsets.UTF_8))
                         .build();
                 HttpResponse<InputStream> response = ProviderHttp.send(call);
-                if (response.statusCode() >= 400) {
-                    throw new IOException("HTTP " + response.statusCode() + ": "
-                            + ProviderHttp.limitedText(response.body(), 8192));
-                }
                 InputStream stream = response.body();
                 try {
+                    if (response.statusCode() >= 400) {
+                        throw ProviderHttp.httpError(response.statusCode());
+                    }
                     if (request.isStreaming()) {
                         finishReason = decodeSse(stream, handle, listener);
                     } else {

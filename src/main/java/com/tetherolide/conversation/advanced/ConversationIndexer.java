@@ -1,14 +1,12 @@
 package com.tetherolide.conversation.advanced;
 
+import com.tetherolide.search.SearchTokenizer;
+import com.tetherolide.search.TokenSpan;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 
 /** Indexes messages on the caller's connection so imports and branches stay atomic. */
@@ -42,15 +40,17 @@ final class ConversationIndexer {
         } finally {
             document.close();
         }
-        List<String> terms = tokens(text);
-        for (int index = 0; index < terms.size(); index++) {
-            byte[] termId = findOrCreateTerm(connection, terms.get(index));
+        List<TokenSpan> spans = SearchTokenizer.spans(text);
+        for (int index = 0; index < spans.size(); index++) {
+            TokenSpan span = spans.get(index);
+            byte[] termId = findOrCreateTerm(connection, span.getTerm());
             PreparedStatement posting = AdvancedJdbc.prepare(connection,
                     "MERGE INTO search_postings (term_id, document_id, position) "
-                    + "KEY(term_id, document_id, position) VALUES (?, ?, 0)");
+                    + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
             try {
                 posting.setBytes(1, termId);
                 posting.setBytes(2, documentId);
+                posting.setInt(3, index);
                 posting.executeUpdate();
             } finally {
                 posting.close();
@@ -83,29 +83,4 @@ final class ConversationIndexer {
         return termId;
     }
 
-    // Mirrors ConversationRepository.tokens so imported hits behave like stored hits.
-    private static List<String> tokens(String text) {
-        ArrayList<String> terms = new ArrayList<String>();
-        if (text == null) {
-            return terms;
-        }
-        Set<String> unique = new HashSet<String>();
-        String lower = text.toLowerCase(Locale.ROOT);
-        int start = -1;
-        for (int index = 0; index <= lower.length(); index++) {
-            boolean wordCharacter = index < lower.length()
-                    && Character.isLetterOrDigit(lower.charAt(index));
-            if (wordCharacter && start < 0) {
-                start = index;
-            } else if (!wordCharacter && start >= 0) {
-                String term = lower.substring(start, index);
-                if (term.length() >= 2 && !unique.contains(term)) {
-                    unique.add(term);
-                    terms.add(term);
-                }
-                start = -1;
-            }
-        }
-        return terms;
-    }
 }

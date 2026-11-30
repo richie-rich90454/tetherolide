@@ -1,27 +1,27 @@
 package com.tetherolide.search;
 
 /** A normalized term together with its character span in the original text. */
-final class TokenSpan {
+public final class TokenSpan {
 
     private final String term;
     private final int start;
     private final int end;
 
-    TokenSpan(String termValue, int startIndex, int endIndex) {
+    public TokenSpan(String termValue, int startIndex, int endIndex) {
         this.term = termValue;
         this.start = startIndex;
         this.end = endIndex;
     }
 
-    String getTerm() {
+    public String getTerm() {
         return this.term;
     }
 
-    int getStart() {
+    public int getStart() {
         return this.start;
     }
 
-    int getEnd() {
+    public int getEnd() {
         return this.end;
     }
 }
