@@ -9,16 +9,27 @@ $ErrorActionPreference = "Stop"
 # Resolve dependency jars from the checked-in wrapper instead of hardcoding versions.
 function Get-BenchmarkClasspath {
     $wrapper = if ($IsWindows -or $env:OS -eq "Windows_NT") { @(".\mvnw.cmd") } else { @("bash", "./mvnw") }
+    # mvnw needs JAVA_HOME; fall back to a system Maven when that variable is absent.
+    if (-not $env:JAVA_HOME -and (Get-Command mvn -ErrorAction SilentlyContinue)) {
+        $wrapper = @("mvn")
+    }
     $classpathFile = Join-Path "target" "benchmark-classpath.txt"
-    if (-not (Test-Path $classpathFile)) {
-        & $wrapper -B -q compile "dependency:build-classpath" "-Dmdep.outputFile=$classpathFile"
-        if ($LASTEXITCODE -ne 0) {
-            throw "Could not resolve the application classpath."
-        }
+    & $wrapper -B -q compile "dependency:build-classpath" "-Dmdep.outputFile=$classpathFile"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not compile the application or resolve its classpath."
     }
     $dependencies = (Get-Content $classpathFile -Raw).Trim()
     $separator = [System.IO.Path]::PathSeparator
     return "target/classes$separator$dependencies"
+}
+
+$jcmdExe = Get-Command jcmd -ErrorAction SilentlyContinue
+if ($null -ne $jcmdExe) {
+    # The Oracle javapath java.exe is a stub whose child JVM cannot be attached to by jcmd.
+    $jdkJava = Join-Path (Split-Path -Parent $jcmdExe.Source) $(if ($IsWindows -or $env:OS -eq "Windows_NT") { "java.exe" } else { "java" })
+    if (Test-Path $jdkJava) {
+        $JavaCommand = $jdkJava
+    }
 }
 
 $javaExe = Get-Command $JavaCommand -ErrorAction SilentlyContinue
@@ -43,7 +54,7 @@ Write-Host "[memory] command: $JavaCommand $($arguments -join ' ')"
 # A clean temporary data directory means no stored credentials are read or written.
 Write-Host "[memory] no credentials are supplied; the workload uses an empty temporary data directory."
 
-$hasJcmd = $null -ne (Get-Command jcmd -ErrorAction SilentlyContinue)
+$hasJcmd = $null -ne $jcmdExe
 $hasJstat = $null -ne (Get-Command jstat -ErrorAction SilentlyContinue)
 
 $process = Start-Process -FilePath $javaExe.Source -ArgumentList $arguments -PassThru

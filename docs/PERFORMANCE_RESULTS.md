@@ -27,6 +27,108 @@ powershell -File scripts/benchmark/memory.ps1 -Seconds 20 -Heap 256m
 The stress suite also reports a 50-message indexed page read in roughly 24 ms on this machine
 (`-Dtetherolide.stress.messages` controls corpus size).
 
-Not yet measured: steady-state idle heap/RSS, allocation rate, GC pauses, streaming throughput,
-cold/warm startup, and packaged-runtime overhead. Provisional targets in `FULL_PLAN.md` remain
-unclaimed until those measurements exist.
+## JFR, heap-limit and budget measurements (2026-11-30)
+
+Environment: Windows 11 x86_64, Oracle JDK 25.0.1+8-LTS-27 (HotSpot, mixed mode, sharing),
+Maven 3.9.14, JavaFX 21.0.13.1, `jcmd`/`jstat`/`jfr` from `C:\Program Files\Java\jdk-25\bin`.
+The console locale is `zh_CN`, but all numbers below are read from tool output.
+
+Exact commands:
+
+```text
+powershell -NoProfile -File scripts/benchmark/profile.ps1 -Seconds 20
+powershell -NoProfile -File scripts/benchmark/memory.ps1 -Seconds 15 -Heap 256m
+jfr summary target/tetherolide.jfr
+jfr print --events GarbageCollection,GCPhasePause,GCHeapSummary,G1HeapSummary,GCHeapMemoryPoolUsage,ObjectAllocationSample,ThreadAllocationStatistics,ResidentSetSize,MetaspaceSummary,DirectBufferStatistics,GCCPUTime,GCConfiguration target/tetherolide.jfr
+mvn -q test "-Dtest=BudgetProbeTest" "-Dtetherolide.budget.enabled=true"
+```
+
+The benchmark scripts needed three fixes to run here: `mvnw.cmd` requires `JAVA_HOME`, which is
+unset (they now fall back to `mvn` on PATH); PATH's `javapath\java.exe` is a launcher stub that
+`jcmd` cannot attach to (they now use the `java.exe` next to `jcmd`); and `target/classes` was
+stale (they now recompile and refresh the classpath on every run). `profile.ps1` now starts JFR
+with `-XX:StartFlightRecording` instead of dynamic `jcmd JFR.start/stop` because attach succeeded
+for `JFR.start` but failed with access denied for `JFR.stop`. All runs used a fresh temporary
+data directory and no credentials.
+
+### JFR: 20 s GUI-idle recording
+
+`target/tetherolide.jfr` was 500,794 bytes; `jfr summary` reported version 2.1, one chunk,
+start 2026-11-30 09:09:46 UTC, duration 20 s. A concurrent build later removed the file; the
+figures below were read from that recording before it was removed.
+
+| Fact | Measured |
+|---|---|
+| Collector | G1 (`youngCollector = G1New`, `oldCollector = G1Old`, 13 parallel / 3 concurrent GC threads) |
+| Garbage collections | 2, both `G1 Evacuation Pause`, pauses 11.0 ms and 9.24 ms; no full GC |
+| Heap after second GC (17:09:47.750) | eden used 0, survivor 2.7 MB, old gen used 12.7 MB; committed 72 MB |
+| Last pool sample (17:10:06.421) | eden 0 / 32 MB committed, survivor 2.7 MB / 4 MB, old 12.7 MB / 36 MB (about 15.4 MB used of 72 MB committed, summing the printed values) |
+| Metaspace (17:09:47.750) | 26.8 MB used, 27.1 MB committed, threshold 35.1 MB |
+| Direct buffers | 4 buffers, 2.3 kB total capacity, 2.3 kB used |
+| RSS (`jdk.ResidentSetSize`) | 220.1 MB at 17:09:46.577, 335.1 MB at 17:09:49.099, then 335.4-335.8 MB steady; peak 382.0 MB |
+| Allocation | 35 `jdk.ObjectAllocationSample` events with a combined sampled `weight` of 117.4 MiB; the largest sampled single allocation was 16.8 MB (`Collections$SingletonList` on the JavaFX Application Thread during `TetherolideApp.start`) |
+
+`jdk.ObjectAllocationInNewTLAB` recorded 0 events with the `profile` settings on JDK 25;
+allocation facts come from `jdk.ObjectAllocationSample` and `jdk.ThreadAllocationStatistics`
+instead. Sampled weights are not an exact allocation total. RSS is measured, but this run used
+the default maximum heap (about 7.9 GB reserved) and a live JavaFX window, so it is not a
+controlled warm-idle measurement against the 180 MiB target.
+
+### Heap-limited run (-Xmx256m, 15 s)
+
+`jcmd GC.heap_info` immediately after startup: 262,144 K reserved, 262,144 K committed,
+86,832 K used. Three `jstat -gcutil` samples during the run showed survivor 97.32%, eden
+9.68% then 96.55%, old 78.65% then 89.33%, metaspace about 99%, 2 young GCs (0.014 s total),
+0 full GCs, 2 concurrent GCs (0.003 s), 0.016 s total GC time. After 15 s, `GC.heap_info`
+showed 262,144 K reserved, 59,392 K committed, 19,015 K used. The app stayed alive for the
+whole window; this is a liveness and GC observation, not the 96 MiB idle-heap target.
+
+### Controlled-JVM budget probe
+
+The gated test passed (`exit=0`): 2,000 corpus rows, page size 100, heap before page
+5.6875 MiB, after page 5.7282 MiB, delta 0.0407 MiB against a 64 MiB ceiling. This is a
+controlled-JVM probe of one page load, not a full verification of the FULL_PLAN
+"100,000 stored messages at or below 20 MiB" budget.
+
+### Packaged runtime under -Xmx96m (15 s)
+
+The app image had to be rebuilt first because another concurrent build removed `target/dist`:
+
+```text
+mvn -q package -DskipTests
+powershell -NoProfile -File scripts/package/package-windows.ps1
+```
+
+The launcher is a parent process that spawns a child `Tetherolide.exe` holding the JVM, so both
+were checked. Exact run:
+
+```text
+$env:JAVA_TOOL_OPTIONS = '-Xmx96m'
+Start-Process target\dist\Tetherolide\Tetherolide.exe -ArgumentList "--data-dir=$data" -PassThru
+# after 15 s:
+jcmd <child-pid> GC.heap_info
+```
+
+| Fact | Measured |
+|---|---|
+| Liveness | Parent and child both alive after 15 s; JVM stderr confirmed `Picked up JAVA_TOOL_OPTIONS: -Xmx96m` |
+| Heap (child, `jcmd GC.heap_info`, after 15 s) | G1 reserved 98,304 KiB (the 96 MiB cap), committed 25,600 KiB, used 14,512 KiB; region size 1,024 KiB |
+| Child process memory proxies | Working set 291,000,320 bytes (about 277.5 MiB), private bytes 336,248,832 bytes (about 320.7 MiB) |
+
+Heap usage was measured, so the 96 MiB heap ceiling is not just inferred from the flag: the
+packaged JVM used about 14.2 MiB of a committed 25 MiB heap at the 15 s sample. This is a
+fresh-start sample with no user workload, not a long warm steady-state baseline, so it supports
+but does not by itself certify the FULL_PLAN "warm idle heap at or below 96 MiB" target. The
+Windows working-set and private-byte figures are above the 180 MiB RSS target, but they are not
+the same metric as JFR's `ResidentSetSize`, so the RSS target is not verified here either.
+
+### Unverified FULL_PLAN targets
+
+The provisional targets in `FULL_PLAN.md` section 16.6 remain unclaimed: warm idle heap at or
+below 96 MiB and warm idle RSS at or below 180 MiB were not measured under controlled warm
+steady-state conditions, and at most 20 MiB extra for 100,000 stored messages was not measured
+at all (the passing probe used 2,000 rows and a different 64 MiB ceiling). The 20 s JFR run
+measured RSS around 336 MB and the packaged run measured about 277.5 MiB working set with a
+default-heap GUI; both are above the RSS target but neither is a like-for-like idle test.
+Per-stream buffering (256 KiB), zero unbounded queues/caches, and no full-history loading were
+not measured at runtime. Streaming throughput and cold/warm startup also remain unmeasured.
