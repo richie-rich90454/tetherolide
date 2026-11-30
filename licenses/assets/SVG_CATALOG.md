@@ -34,6 +34,15 @@ Every file is a standalone XML document with `viewBox="0 0 24 24"`, a stroke-bas
 design, no external references, no text, no embedded scripts, and the inline provenance
 comment `source=original, license=GPL-3.0-only, version=1.0`.
 
+## Application brand (1)
+
+| File | Category | Source | License | Attribution | Version | Restrictions |
+|---|---|---|---|---|---|---|
+| `icons/interface/favicon.svg` and root `favicon.svg` | Tetherolide brand mark: arched tether forming a T above a luminous diamond node | Original geometric shapes created for Tetherolide | GPL-3.0-only | Tetherolide contributors | 1.0 | Original project identity; trademark clearance is a separate release requirement |
+
+The same mark is drawn with JavaFX shapes in `ui/components/AppBrand.java` for the window icon,
+so no browser or raster asset is required at runtime.
+
 ## Providers (12)
 
 | File | Category | Source | License | Attribution | Version | Restrictions |

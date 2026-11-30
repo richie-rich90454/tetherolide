@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title desc">
+  <title id="title">Tetherolide</title>
+  <desc id="desc">A luminous agent node tethered to a curved thread forming a T.</desc>
+  <!-- source=original, license=GPL-3.0-only, version=1.0, attribution=Tetherolide contributors -->
+  <defs>
+    <linearGradient id="tether" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b8dd6"/>
+      <stop offset="0.55" stop-color="#6ea8fe"/>
+      <stop offset="1" stop-color="#a5d6ff"/>
+    </linearGradient>
+    <linearGradient id="node" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#cfe6ff"/>
+      <stop offset="1" stop-color="#6ea8fe"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="#0d1117"/>
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#27313d" stroke-width="1.5"/>
+  <path d="M13 24 Q32 12 51 24" fill="none" stroke="url(#tether)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M32 20 V38" fill="none" stroke="url(#tether)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M32 38 L42 48 L32 58 L22 48 Z" fill="url(#node)"/>
+  <path d="M32 44 L36 48 L32 52 L28 48 Z" fill="#0d1117"/>
+</svg>
