@@ -42,6 +42,10 @@ jobs:
       - name: Run full test suite
         run: bash ./mvnw -B test
 
+      # Runs the controlled budget probes, including the 100k-message history budget.
+      - name: Run benchmark and memory budget probes
+        run: pwsh -NoProfile -File ./scripts/development/ci-benchmarks.ps1
+
       # javap-based check; no pom changes and no relaxed syntax rules.
       - name: Verify Java 17 bytecode compatibility
         run: pwsh -NoProfile -File ./scripts/development/verify-java17.ps1
