@@ -866,6 +866,9 @@ public class ChatView {
             }
             if (listener.getError() != null) {
                 bubble.setText("Error: " + listener.getError());
+                state.getDiagnostics().recordError(listener.getError());
+                activeListener = null;
+                activeHandle = null;
             } else {
                 bubble.setText(listener.getText());
             }

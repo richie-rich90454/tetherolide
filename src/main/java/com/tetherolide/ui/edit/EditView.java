@@ -739,6 +739,7 @@ public class EditView {
         }
 
         public void onError(String message) {
+            state.getDiagnostics().recordError(message);
             Platform.runLater(new AddEvent("error", message));
             Platform.runLater(new SetStatus("Error: " + message));
         }
