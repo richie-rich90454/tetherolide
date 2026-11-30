@@ -104,13 +104,92 @@ The script keys jars by file name (the app-image keeps them under `app/`), keys 
 
 ## Not verified / limitations
 
-- Installer types: no MSI/EXE installer, shortcuts, uninstaller, file associations, DMG/PKG, DEB, or RPM were produced. Installer-versus-app-image parity is unverified; the PARITY OK above compares app-image against classpath staging only.
-- macOS: no build, app-image, installer, runtime test, or notarization; no support claimed.
-- Linux: no build, app-image, installer, or runtime test; no support claimed.
+- Installer types: no MSI/EXE installer, file associations, DMG/PKG, DEB, or RPM were produced. A script-based Windows installer with a Start Menu shortcut and uninstaller was added later (see below); it is not an MSI/EXE package. Installer-versus-app-image parity is unverified; the PARITY OK above compares app-image against classpath staging only.
+- macOS: no build, app-image, installer, runtime test, or notarization in that earlier run; see the "Additional release work" section for the later portable bundles. No macOS runtime verification was performed on this Windows host.
+- Linux: no build, app-image, installer, or runtime test in that earlier run; see the "Additional release work" section for the later portable bundles. No Linux runtime verification was performed on this Windows host.
 - Signing: no code signing and no signed release manifest; the app-image and executable are unsigned. Checksums were generated but not signed.
 - Bundled JDK vendor, OpenJFX security version, and trademark/legal clearance are open release gates recorded in `licenses/third-party/INVENTORY.md` and root `NOTICE`.
-- `runtime-17` is a jlink image from the installed Oracle JDK 25; application bytecode targets `--release 17`. A separate JDK 17 runtime image was not built, so "Java 17 runtime verified" is not claimed.
+- `runtime-17` is a jlink image from the installed Oracle JDK 25; application bytecode targets `--release 17`. A separate JDK 17 runtime image was not built in that earlier run; see the "Additional release work" section for the later Temurin 17 image.
 - The Maven `javafx25` profile was not built, packaged, or launched; the script stages dependencies from the default profile.
 - Launch verification covered process liveness, stdout/stderr, and data-directory files only. Window rendering, the window icon's rendered appearance, user interactions, provider calls, backup/restore, migration behavior, and graceful window close through the UI were not exercised.
 - Neither the negative-control test of `verify-parity.ps1` from an earlier version of this document nor any other fault-injection test was re-run in this release run.
 - Other agents were modifying Java sources and documentation concurrently. The hashes above describe the artifacts produced by the build command at the time it ran; any later rebuild invalidates them.
+
+## Additional release work (2026-11-30, packaging subagent)
+
+This section records a later pass by the release subagent. Other agents rebuilt `target` concurrently during this pass, so the hashes in the earlier section describe an earlier jar and no longer match the current tree. All commands below were run from `C:\Users\rjian\Desktop\tetherolide` on the same Windows 11 x64 host. Nothing was committed, published, signed, or notarized.
+
+### New scripts
+
+| Script | Purpose |
+| --- | --- |
+| `scripts/package/package-java17.ps1` | Downloads Temurin JDK 17 (full JDK, not a JRE) from the Adoptium API into a temp cache, resolves JavaFX 21.0.10 `win` modules with Maven, runs that JDK's `jlink`, stages the app, calls `copy-notices.ps1`, and writes per-bundle SHA-256 sums. |
+| `scripts/package/package-cross.ps1` | Downloads Temurin JDK 17 for each platform, resolves platform-classified JavaFX 21.0.10 jars with Maven, cross-links with the Windows Temurin 17 `jlink`, stages the app and launch scripts, calls `copy-notices.ps1`, and writes per-bundle SHA-256 sums. |
+| `scripts/package/install-windows.ps1` | Script-based Windows install/uninstall using an app-image directory and a chosen install root; supports `-Uninstall` and `-VerifyOnly`. |
+
+### Genuine Java 17 runtime image
+
+Executed (the JDK archive was downloaded into `C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-cross-jdk`, outside the repository):
+
+```
+mvn -q package -DskipTests
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/package-java17.ps1 -JdkCache 'C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-cross-jdk'
+```
+
+Both exited 0. The downloaded JDK reported `openjdk version "17.0.21.1"`, `OpenJDK Runtime Environment Temurin-17.0.21.1+2`. `jlink` used the module list `java.base,java.desktop,java.logging,java.sql,java.net.http,jdk.crypto.ec,javafx.base,javafx.graphics,javafx.controls,javafx.swing`, `--strip-debug --no-header-files --no-man-pages --compress=2`. Note: JDK 17's `jlink` rejects `--compress=zip-6` with `Invalid compression level zip-6`, hence `--compress=2`.
+
+Artifact: `target/dist/java17`, containing `runtime/`, `lib/` (app jar, `h2-2.5.252.jar`, `jackson-core-2.23.0.jar`), `resources/`, `launch.cmd`, `LICENSE`, `NOTICE`, `licenses/**` (16 notice files staged in total: LICENSE, NOTICE, 14 license-tree files), and `SHA256SUMS.txt` (308 entries). The generated `runtime/release` reports `JAVA_VERSION="17.0.21.1"` and lists `javafx.base`, `javafx.graphics`, `javafx.controls`, and `javafx.swing` among `MODULES`; `runtime/bin/java.exe -version` reports `17.0.21.1` / `Temurin-17.0.21.1+2`. This closes the "no true Java 17 runtime image" gap; it is a jlink runtime image, not a jpackage installer.
+
+Key hashes from that pass (full list is in `target/dist/java17/SHA256SUMS.txt`):
+
+```
+1AFF3CCB20467802703E1385CED881A1C5D81E5CD606B94E8C7C08E4E7F194B2  lib/tetherolide-0.1.0-SNAPSHOT.jar
+DED28C9810CDA35C9CEB7296A72F89B331F89C65329FD322128BB1E1158895FF  launch.cmd
+95CE9B1575D8DBA9D0F14A2A017EE1B0F777F17B46008C1B01B9780162187B80  SHA256SUMS.txt
+```
+
+The bundled runtime was launched once from this host with an empty temp `--data-dir`; the process stayed alive through a 12-second bound, stderr was empty, `tetherolide.mv.db` plus a backup were created in that data directory, and `CloseMainWindow()` led to exit code 0. Window rendering and user interaction were not checked.
+
+### Script-based Windows installer
+
+No WiX Toolset or Inno Setup is installed, so `jpackage --type msi` and `--type exe` remain unavailable. This is a PowerShell script installer, not an MSI/EXE package and not a signed distribution.
+
+Executed with the rebuilt app-image and a temp install root (never Program Files):
+
+```
+$root = 'C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-install-test'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/install-windows.ps1 -AppImageDirectory target/dist/Tetherolide -InstallRoot $root
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/install-windows.ps1 -AppImageDirectory target/dist/Tetherolide -InstallRoot $root -VerifyOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Tetherolide\uninstall.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/install-windows.ps1 -AppImageDirectory target/dist/Tetherolide -InstallRoot $root -Uninstall -VerifyOnly
+```
+
+Install copied the app image to `C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-install-test\Tetherolide\0.1.0-SNAPSHOT` (version detected from the app jar), wrote `...\Tetherolide\uninstall.ps1`, and created `C:\Users\rjian\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Tetherolide.lnk` pointing to `...\0.1.0-SNAPSHOT\Tetherolide.exe`. Checks after install: `exe=True dir=True shortcut=True uninstaller=True`; `-VerifyOnly` printed `VERIFY OK` and exited 0. The generated `uninstall.ps1` removed the versioned directory, the shortcut, and itself, printing `exe=False dir=False shortcut=False uninstaller=False` and exiting 0; `-Uninstall -VerifyOnly` then printed `VERIFY OK` and exited 0. The temp root itself was left in place (empty). The main script's `-Uninstall` mode was exercised separately with the same result. No installer manifest, elevation, registry uninstall entry, or signature is produced. A `-VerifyOnly` negative control with `-Version 9.9.9` printed `exe=False dir=False shortcut=False uninstaller=False`, `Verification failed for requested state.`, and exited 1.
+
+### Portable cross-target jlink bundles
+
+`package-cross.ps1` reads the JavaFX version from `pom.xml` at run time. Another agent changed that property from `21.0.10` to `21.0.13.1` during this pass; the four bundles below were built with **21.0.13.1**, which is the current pom value. Maven `dependency:get` resolved platform-classified `javafx-base`, `javafx-graphics`, `javafx-controls`, and `javafx-swing` jars for classifiers `linux`, `linux-aarch64`, `mac`, and `mac-aarch64`. Classifier metadata was checked three ways for every jar: the Maven coordinate and local file name, the published `.sha1` sidecar versus the computed SHA-1, and the native library names inside the jar (`.so` for Linux, `.dylib` for macOS, with no foreign-platform natives).
+
+Executed (JDK archives were downloaded into `C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-cross-jdk`, outside the repository):
+
+```
+mvn -q package -DskipTests
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/package-cross.ps1 -JdkCache 'C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-cross-jdk'
+```
+
+Both exited 0. The script used the Windows Temurin JDK 17 `jlink.exe` (`C:\Users\rjian\AppData\Local\Temp\opencode\tetherolide-cross-jdk\extracted\jdk-17.0.21.1+2\bin\jlink.exe`) with each target JDK's `jmods` directory on the module path, plus the four platform JavaFX jars. Module list, identical to the Java 17 image: `java.base,java.desktop,java.logging,java.sql,java.net.http,jdk.crypto.ec,javafx.base,javafx.graphics,javafx.controls,javafx.swing`; flags `--strip-debug --no-header-files --no-man-pages --compress=2`.
+
+A first probe with the host Oracle JDK 25 `jlink` against JDK 17 jmods failed with `jlink version 25.0 and target java.base version 17.0 do not match`, so the script deliberately uses a version-17 `jlink`. In the final four-target run, jlink emitted **no cross-target warnings** (the script prints any jlink stderr; none was produced).
+
+| Target | Bundle | Runtime image | Hash count | SHA-256 of `SHA256SUMS.txt` |
+| --- | --- | --- | --- | --- |
+| linux-x64 | `target/dist/linux-x64` | `runtime/` | 262 | `B916B78318986C0BC2E7CD034ED54BB11305C2C7D1816B36B795E867B58FAEDF` |
+| linux-aarch64 | `target/dist/linux-aarch64` | `runtime/` | 262 | `65F5495EA81C632E67749AF8E969FE787E572CF5C94C881FED441FE0952060CD` |
+| mac-x64 | `target/dist/mac-x64` | `runtime/` | 265 | `2E966EB337B9C34F89FCFD0D9E37BEE827F4976D5798EC40BDAB4A1A8F08ED1D` |
+| mac-aarch64 | `target/dist/mac-aarch64` | `runtime/` | 265 | `9CFEA28ABD2851A089F91350EF6C879D3E1E95D67B0A39DF636B5C7EF5D1F33C` |
+
+Each bundle contains `runtime/`, `lib/` (app jar, `h2-2.5.252.jar`, `jackson-core-2.23.0.jar`), `resources/`, `launch.sh` (Linux) or `launch.command` (macOS), `LICENSE`, `NOTICE`, `licenses/**` (16 notice files staged: LICENSE, NOTICE, 14 license-tree files), and an LF-terminated `SHA256SUMS.txt` covering every other file in the bundle. The app jar in all four bundles hashes to `1AFF3CCB20467802703E1385CED881A1C5D81E5CD606B94E8C7C08E4E7F194B2`; the Linux `launch.sh` files hash to `6A10CA4FA4F2EF8252FCE48D268F13B26856780FD121C7040290CB5AA1852AED`.
+
+Static checks on the generated images: every `runtime/release` reports `JAVA_VERSION="17.0.21.1"` and includes all four `javafx.*` modules in `MODULES`; `runtime/bin/java` is an ELF x86-64 binary for `linux-x64`, an ELF AArch64 binary for `linux-aarch64`, a Mach-O x86-64 binary for `mac-x64`, and a Mach-O arm64 binary for `mac-aarch64`. JavaFX native libraries are present as module resources inside `runtime/lib/modules` (for example `libglass.so` / `libglass.dylib`). The launch scripts use LF line endings so they are not rejected by `/bin/sh`.
+
+None of these four runtimes was executed: this Windows host cannot run Linux or macOS binaries. Target-OS execution, GUI behavior, JavaFX native loading, permissions, codesigning, notarization, and packaging into DMG/PKG/DEB/RPM all remain to be done on the target operating systems.
