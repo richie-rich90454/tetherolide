@@ -46,6 +46,8 @@ public class TetherolideApp extends Application {
                 .toExternalForm());
         }
         stage.setTitle("Tetherolide");
+        stage.getIcons().add(com.tetherolide.ui.components.AppBrand.icon(64));
+        stage.getIcons().add(com.tetherolide.ui.components.AppBrand.icon(32));
         stage.setMinWidth(640);
         stage.setMinHeight(460);
         stage.setScene(scene);
