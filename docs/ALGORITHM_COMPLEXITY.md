@@ -12,6 +12,9 @@
 | Tool lookup | `tool.SimpleToolRegistry` | tool count t | O(1) average | O(t) | HashMap by name |
 | Permission rule match | `policy.DefaultPermissionEngine` | rule count r | O(r) worst case | O(r) | Bounded rule list; deny short-circuits |
 | Stream decoding | `provider.SseEventReader` | c chunks | O(c), bounded buffers | O(1) | Incremental parse with 256 KiB line cap |
-| Agent scheduling | `agent.AgentCoordinator` | active runs | O(1) map operations | O(1) | Bounded 4 workers and 32-slot queue |
+| Agent scheduling | `agent.AgentCoordinator` | active runs | O(1) map operations | O(1) | Bounded 4 workers, 32-slot `ArrayBlockingQueue`; virtual-thread opt-in capped at 64 |
+| Batched message append | `storage.ConversationRepository.appendMessages` | N messages, P postings, V distinct terms | O(N + P + V); one commit, 7 reused prepared statements | O(V) | Term ids are cached because batched inserts are not visible to later lookups in the same transaction |
+| Bounded stream lines | `provider.BoundedLineReader` | B bytes per line | O(B), capped at 256 KiB per line | O(256 KiB) | Shared by SSE and NDJSON; an oversized line fails instead of growing the buffer |
+| Bounded I/O reads | `mcp.http.HttpMcpClient`, `plugin.transports.*` | response, SSE event and line bytes | O(B), capped at 64 KiB–256 KiB by component | O(256 KiB) | Fixed caps prevent unbounded buffering |
 
 Complexity targets from the specification are tracked here as implementation proceeds; measured results belong in `PERFORMANCE_RESULTS.md`.
