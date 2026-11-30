@@ -5,6 +5,7 @@ import com.tetherolide.diagnostics.DiagnosticsSnapshot;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import java.util.List;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.beans.value.ChangeListener;
@@ -23,12 +24,16 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
-/** Live JVM, storage, and agent health snapshot. */
+/** Live JVM, provider, storage and error health snapshot. */
 public class DiagnosticsView {
 
     private static final String[] STAT_NAMES = {
         "Heap used / maximum", "Process RSS (estimate)", "Threads", "Active agents",
         "Database health", "Cache hit rate", "Uptime"
+    };
+
+    private static final String[] PROVIDER_NAMES = {
+        "Provider accounts", "Discovered models", "Active streams", "Registered tools"
     };
 
     private final AppState state;
@@ -40,11 +45,22 @@ public class DiagnosticsView {
     private final Label databaseValue = new Label();
     private final Label cacheValue = new Label();
     private final Label uptimeValue = new Label();
-    private final Label cachedValue = new Label();
-    private final Label directoryValue = new Label();
     private final Label[] statValues = {
         heapValue, rssValue, threadValue, agentValue, databaseValue, cacheValue, uptimeValue
     };
+    private final Label providerValue = new Label();
+    private final Label modelValue = new Label();
+    private final Label streamValue = new Label();
+    private final Label toolValue = new Label();
+    private final Label[] providerValues = { providerValue, modelValue, streamValue, toolValue };
+    private final Label storageValue = new Label();
+    private final Label pluginValue = new Label();
+    private final Label schemaValue = new Label();
+    private final Label cachedValue = new Label();
+    private final Label directoryValue = new Label();
+    private final Label errorCountValue = new Label();
+    private final Label lastErrorValue = new Label();
+    private final VBox errorList = new VBox(4);
     private final Timeline timer;
 
     public DiagnosticsView(AppState stateValue) {
@@ -66,10 +82,16 @@ public class DiagnosticsView {
         inner.getChildren().add(new PageHeader("Diagnostics",
             "Live health of this local instance",
             Ui.button("Refresh now", "subtle-button", new RefreshHandler())));
-        inner.getChildren().add(new SectionCard("Live snapshot",
-            "Sampled every two seconds while this environment is open.", statGrid()));
-        inner.getChildren().add(new SectionCard("Storage and cache",
+        inner.getChildren().add(new SectionCard("Application health",
+            "Sampled every two seconds while this environment is open.",
+            tileGrid(STAT_NAMES, statValues)));
+        inner.getChildren().add(new SectionCard("Providers and tools",
+            "Accounts, discovered models and registered tool capacity.",
+            tileGrid(PROVIDER_NAMES, providerValues)));
+        inner.getChildren().add(new SectionCard("Storage and extensions",
             "Values are read from the local process and database.", detailContent()));
+        inner.getChildren().add(new SectionCard("Error history",
+            "The ten most recent sanitized messages held in memory.", errorContent()));
         Label note = new Label("Process RSS is an estimate derived from JVM memory. "
             + "Every measurement stays on this device.");
         note.getStyleClass().add("footer-hint");
@@ -80,7 +102,7 @@ public class DiagnosticsView {
         return root;
     }
 
-    private GridPane statGrid() {
+    private GridPane tileGrid(String[] names, Label[] values) {
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(12);
@@ -90,9 +112,8 @@ public class DiagnosticsView {
         right.setHgrow(Priority.ALWAYS);
         grid.getColumnConstraints().add(left);
         grid.getColumnConstraints().add(right);
-        for (int index = 0; index < statValues.length; index++) {
-            grid.add(statTile(STAT_NAMES[index], statValues[index]),
-                index % 2, index / 2);
+        for (int index = 0; index < values.length; index++) {
+            grid.add(statTile(names[index], values[index]), index % 2, index / 2);
         }
         return grid;
     }
@@ -107,11 +128,33 @@ public class DiagnosticsView {
     }
 
     private VBox detailContent() {
-        Label cachedCaption = Ui.muted("Cached tokens");
-        Label directoryCaption = Ui.muted("Data directory");
         return new VBox(8,
-            new HBox(8, cachedCaption, Ui.spacer(), cachedValue),
-            new HBox(8, directoryCaption, Ui.spacer(), directoryValue));
+            row("Storage usage", storageValue),
+            row("Plugins registered", pluginValue),
+            row("Schema versions", schemaValue),
+            row("Cached tokens", cachedValue),
+            row("Data directory", directoryValue));
+    }
+
+    private VBox errorContent() {
+        return new VBox(8,
+            row("Total errors", errorCountValue),
+            row("Last error", lastErrorValue),
+            errorList);
+    }
+
+    private HBox row(String captionText, Label value) {
+        return new HBox(8, Ui.muted(captionText), Ui.spacer(), value);
+    }
+
+    private static String formatBytes(long value) {
+        if (value <= 0L) {
+            return "0 B";
+        }
+        if (value >= 1024L * 1024L) {
+            return (value / (1024L * 1024L)) + " MiB";
+        }
+        return (value / 1024L) + " KiB";
     }
 
     private void refresh() {
@@ -128,8 +171,31 @@ public class DiagnosticsView {
         databaseValue.setText(snapshot.isDatabaseHealthy() ? "Healthy" : "Unavailable");
         cacheValue.setText(String.format("%.1f%%", snapshot.getCacheHitRate() * 100.0));
         uptimeValue.setText((snapshot.getUptimeMillis() / 1000) + " s");
+        providerValue.setText(Integer.toString(snapshot.getProviderAccountCount()));
+        modelValue.setText(Integer.toString(snapshot.getDiscoveredModelCount()));
+        streamValue.setText(Integer.toString(snapshot.getActiveStreams()));
+        toolValue.setText(Integer.toString(snapshot.getRegisteredToolCount()));
+        storageValue.setText(formatBytes(snapshot.getStorageBytes()));
+        pluginValue.setText(Integer.toString(snapshot.getPluginCount()));
+        schemaValue.setText(Integer.toString(snapshot.getSchemaVersionCount()));
         cachedValue.setText(Long.toString(snapshot.getCachedTokens()));
         directoryValue.setText(state.getDataDirectory().toString());
+        errorCountValue.setText(Integer.toString(snapshot.getErrorCount()));
+        String lastError = snapshot.getLastError();
+        lastErrorValue.setText(lastError.length() == 0 ? "None" : lastError);
+        refreshErrorList();
+    }
+
+    private void refreshErrorList() {
+        errorList.getChildren().clear();
+        List<String> errors = state.getDiagnostics().recentErrors();
+        if (errors.isEmpty()) {
+            errorList.getChildren().add(Ui.muted("No errors recorded."));
+            return;
+        }
+        for (int index = 0; index < errors.size(); index++) {
+            errorList.getChildren().add(Ui.muted(errors.get(index)));
+        }
     }
 
     private class RefreshHandler implements EventHandler<ActionEvent> {
