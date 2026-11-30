@@ -7,6 +7,7 @@ import com.tetherolide.agent.subagent.SubagentResult;
 import com.tetherolide.cache.CacheMetrics;
 import com.tetherolide.context.ContextBuilder;
 import com.tetherolide.context.ContextSnapshot;
+import com.tetherolide.context.IncrementalSummarizer;
 import com.tetherolide.domain.AgentEvent;
 import com.tetherolide.domain.AgentRun;
 import com.tetherolide.domain.AgentState;
@@ -155,8 +156,10 @@ public class AgentExecutionTask implements Runnable {
                 // The plan skeleton is stable for the run; live status stays in messages.
                 workspaceInstruction += "\nPLAN\n" + plan.summary();
             }
+            IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
+            String summary = summarizer.summaryFor(messages, 256);
             ContextSnapshot context = builder.build(agentInstructions(),
-                workspaceInstruction, toolsJson, messages,
+                workspaceInstruction, toolsJson, summary, null, messages,
                 budget.getMaxOutputTokens() * 4);
             InferenceRequest inference = new InferenceRequest();
             inference.setAccount(request.getAccount());

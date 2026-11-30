@@ -2,7 +2,10 @@ package com.tetherolide.ui.chat;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.context.ContextBuilder;
+import com.tetherolide.context.ContextRetriever;
 import com.tetherolide.context.ContextSnapshot;
+import com.tetherolide.context.IncrementalSummarizer;
+import com.tetherolide.context.RetrievedItem;
 import com.tetherolide.conversation.advanced.ConversationExporter;
 import com.tetherolide.conversation.advanced.ConversationFlags;
 import com.tetherolide.domain.Attachment;
@@ -973,8 +976,13 @@ public class ChatView {
                 List<ChatMessage> history = state.getConversations()
                     .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
                 ContextBuilder builder = new ContextBuilder(state.getTokenizers(), modelId);
+                IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
+                String summary = summarizer.summaryFor(history, 256);
+                ContextRetriever retriever = new ContextRetriever(
+                    new ContextRetriever.SearchServiceSource(state.getSearch()));
+                List<RetrievedItem> retrieved = retriever.retrieve(text, history);
                 ContextSnapshot context = builder.build(request.getSystemInstruction(), "", "",
-                    history, 32000);
+                    summary, retrieved, history, 32000);
                 request.setSystemInstruction(context.getPrefix());
                 for (int index = 0; index < context.getMessages().size(); index++) {
                     String message = context.getMessages().get(index);

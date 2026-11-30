@@ -109,4 +109,90 @@ public class ContextBuilderTest {
         Assertions.assertEquals(first, second);
         Assertions.assertEquals(first, other);
     }
+
+    @Test
+    public void summaryAndRetrievedArePlacedBeforeRecentHistory() {
+        ArrayList<ChatMessage> history = new ArrayList<ChatMessage>();
+        history.add(message("user", "older question"));
+        history.add(message("assistant", "recent answer"));
+        ArrayList<RetrievedItem> retrieved = new ArrayList<RetrievedItem>();
+        retrieved.add(new RetrievedItem("retrieved fact", 0.8, "user", "source-1"));
+
+        ContextSnapshot snapshot = new ContextBuilder().build("sys", "ws", "[]",
+            "SUMMARY LINE", retrieved, history, 1000);
+
+        List<String> messages = snapshot.getMessages();
+        Assertions.assertEquals(4, messages.size());
+        Assertions.assertEquals("SUMMARY LINE", messages.get(0));
+        Assertions.assertEquals("user: retrieved fact", messages.get(1));
+        Assertions.assertEquals("user: older question", messages.get(2));
+        Assertions.assertEquals("assistant: recent answer", messages.get(3));
+        Assertions.assertEquals("SUMMARY LINE", snapshot.getSummary());
+        Assertions.assertEquals(1, snapshot.getRetrievedCount());
+    }
+
+    @Test
+    public void newOverloadMarksProvenanceAndRespectsBudget() {
+        TokenizerRegistry registry = new TokenizerRegistry(new FixedCountSource(4));
+        ContextBuilder builder = new ContextBuilder(registry, "gpt-4o");
+        ArrayList<ChatMessage> history = new ArrayList<ChatMessage>();
+        history.add(message("user", "recent input"));
+        ArrayList<RetrievedItem> retrieved = new ArrayList<RetrievedItem>();
+        retrieved.add(new RetrievedItem("retrieved fact", 0.8));
+
+        ContextSnapshot snapshot = builder.build("system", "", "", "SUMMARY",
+            retrieved, history, 12);
+
+        Assertions.assertEquals(2, snapshot.getMessages().size());
+        Assertions.assertEquals("SUMMARY", snapshot.getMessages().get(0));
+        Assertions.assertEquals("user: retrieved fact", snapshot.getMessages().get(1));
+        Assertions.assertEquals("SUMMARY", snapshot.getSummary());
+        Assertions.assertEquals(1, snapshot.getRetrievedCount());
+        Assertions.assertEquals(1, snapshot.getDroppedMessages());
+        Assertions.assertTrue(snapshot.getTotalTokens() <= 12);
+    }
+
+    @Test
+    public void assemblyIsDeterministic() {
+        ArrayList<ChatMessage> history = new ArrayList<ChatMessage>();
+        history.add(message("user", "first input"));
+        history.add(message("assistant", "first answer"));
+        ArrayList<RetrievedItem> retrieved = new ArrayList<RetrievedItem>();
+        retrieved.add(new RetrievedItem("old fact", 0.3));
+        ContextBuilder builder = new ContextBuilder();
+
+        ContextSnapshot first = builder.build("system", "workspace", "[]",
+            "SUMMARY", retrieved, history, 1000);
+        ContextSnapshot second = builder.build("system", "workspace", "[]",
+            "SUMMARY", retrieved, history, 1000);
+
+        Assertions.assertEquals(first.getPrefix(), second.getPrefix());
+        Assertions.assertEquals(first.getMessages(), second.getMessages());
+        Assertions.assertEquals(first.getSummary(), second.getSummary());
+        Assertions.assertEquals(first.getRetrievedCount(), second.getRetrievedCount());
+    }
+
+    @Test
+    public void legacyOverloadMatchesNewOverloadWithEmptyExtras() {
+        ArrayList<ChatMessage> history = new ArrayList<ChatMessage>();
+        history.add(message("user", "first input"));
+        history.add(message("assistant", "first answer"));
+        ContextBuilder builder = new ContextBuilder();
+
+        ContextSnapshot legacy = builder.build("system", "", "[]", history, 1000);
+        ContextSnapshot extended = builder.build("system", "", "[]", null, null, history, 1000);
+
+        Assertions.assertEquals(legacy.getMessages(), extended.getMessages());
+        Assertions.assertEquals(legacy.getPrefix(), extended.getPrefix());
+        Assertions.assertEquals(legacy.getTotalTokens(), extended.getTotalTokens());
+        Assertions.assertEquals("", extended.getSummary());
+        Assertions.assertEquals(0, extended.getRetrievedCount());
+    }
+
+    private static ChatMessage message(String role, String text) {
+        ChatMessage message = new ChatMessage();
+        message.setRole(role);
+        message.setText(text);
+        return message;
+    }
 }
