@@ -28,7 +28,7 @@ import javafx.util.Duration;
 public class DiagnosticsView {
 
     private static final String[] STAT_NAMES = {
-        "Heap used / maximum", "Process RSS (estimate)", "Threads", "Active agents",
+        "Heap used / maximum", "Process RSS", "Threads", "Active agents",
         "Database health", "Cache hit rate", "Uptime"
     };
 
@@ -94,8 +94,8 @@ public class DiagnosticsView {
             "Values are read from the local process and database.", detailContent()));
         inner.getChildren().add(new SectionCard("Error history",
             "The ten most recent sanitized messages held in memory.", errorContent()));
-        Label note = new Label("Process RSS is an estimate derived from JVM memory. "
-            + "Every measurement stays on this device.");
+        Label note = new Label("When supported, process RSS is read from the operating "
+            + "system and cached for ten seconds. Every measurement stays on this device.");
         note.getStyleClass().add("footer-hint");
         note.setWrapText(true);
         inner.getChildren().add(note);
@@ -174,10 +174,13 @@ public class DiagnosticsView {
     private void apply(DiagnosticsSnapshot snapshot, List<String> errors) {
         heapValue.setText((snapshot.getHeapUsedBytes() / (1024 * 1024)) + " / "
             + (snapshot.getHeapMaxBytes() / (1024 * 1024)) + " MiB");
-        if (snapshot.getProcessRssEstimateBytes() > 0) {
-            rssValue.setText((snapshot.getProcessRssEstimateBytes() / (1024 * 1024)) + " MiB");
+        long rssBytes = snapshot.getProcessRssEstimateBytes();
+        if (rssBytes > 0L) {
+            rssValue.setText((rssBytes / (1024L * 1024L)) + " MiB");
         } else {
-            rssValue.setText("Unavailable here");
+            String reason = snapshot.getProcessRssStatus();
+            rssValue.setText(reason.length() == 0 ? "Unavailable"
+                : "Unavailable (" + reason + ")");
         }
         threadValue.setText(Integer.toString(snapshot.getThreadCount()));
         agentValue.setText(Integer.toString(snapshot.getActiveAgents()));
