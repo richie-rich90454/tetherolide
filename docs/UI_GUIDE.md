@@ -29,6 +29,8 @@ Tetherolide uses one JavaFX shell with a four-part layout that stays predictable
 
 - The workspace path, selected project, and selected model are summarized in the run
   configuration card. Project and model pickers show explicit prompts when nothing is selected.
+- The chosen folder is not cosmetic: filesystem, terminal and Git tools are scoped to it for that
+  run, through `AppState.toolsFor` and `EditView.run`.
 - Run is disabled while a run is active; Cancel is enabled only then. Completion or error turns
   Run back on and stamps the shared status line with a success or error tone.
 - Task text and hard budgets are on the left; the event timeline and summary are on the right.
@@ -42,6 +44,17 @@ Tetherolide uses one JavaFX shell with a four-part layout that stays predictable
 Models, Library, Providers, Integrations, Data, Usage, Diagnostics, Agents, and Settings all use
 the same page/card structure with `PageHeader` and `SectionCard`, so controls land in the same
 places. Each environment follows the same flow rules:
+
+- Agents has a real Resume action for paused, waiting, cancelled and failed runs; resuming uses that
+  run's own workspace-scoped tools.
+- Usage has a Refresh action, and the shell footer shows live active-run and discovered-model
+  counts instead of a fixed "Ready" label.
+- Providers offers one-click setup for Ollama, LM Studio, LocalAI/llama.cpp and vLLM; it adds or
+  reuses an account and runs discovery. No local model is bundled.
+- Integrations is a control surface: add, test and remove MCP servers with persisted config; rescan
+  plugins and start/stop stdio plugins. Plugin `tools/list` results are merged with declared tools
+  and start failures are shown. A harness panel can submit a prompt through createSession/submit/
+  cancel with bounded, sanitized output. A configured adapter is still not a verified connection.
 
 - An empty state says what is missing and the next action.
 - Buttons that start background work are disabled until it finishes, and never accept a second

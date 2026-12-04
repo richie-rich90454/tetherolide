@@ -1,15 +1,15 @@
 # Test Results
 
-Last verified full-suite run: 2026-11-30, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. Measured by `scripts/verification/prove.ps1` from the repository root with `JAVA_HOME=C:\Program Files\Java\jdk-25`; all nine steps exited 0 and the script printed `[prove] RESULT: PASS - 9 steps`. Earlier attempts in the same window failed on concurrent source edits (a `this-escape` warning promoted by `-Werror`, missing symbols in `ChatView.java`, and a symlink-path backup test that was later removed); no check was weakened.
+Last verified full-suite run: 2026-12-04, on the committed tree (workspace/integrations changes plus the screenshot refresh), Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. Measured by `scripts/verification/prove.ps1` from the repository root with `JAVA_HOME=C:\Program Files\Java\jdk-25`; all nine steps exited 0 and the script printed `[prove] RESULT: PASS - 9 steps`. Historical 2026-11-30 attempts failed on concurrent source edits (a `this-escape` warning promoted by `-Werror`, missing symbols in `ChatView.java`, and a symlink-path backup test that was later removed); no check was weakened.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verification/prove.ps1
-Tests run: 368, Failures: 0, Errors: 0, Skipped: 6
+Tests run: 383, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-The `mvn -B clean test` step took 122 s in the final proof run. Surefire counts skipped tests in `Tests run`: **368 is the full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged from earlier records. Test growth reflects deterministic tests added by concurrent work, including the end-to-end `ApplicationEndToEndTest`, hardening tests such as `JsonRpcTransportHardeningTest` and `PathContainmentTest`, UI tests such as `UiStatusTest` and `ChatFlowWiringTest`, and other defect/error-path tests (`AgentRecoveryDefectTest`, `ErrorTextTest`, `ProviderErrorLeakTest`, `OutputDrainerTest`). SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+The `mvn -B clean test` step took 133 s in the committed-tree proof run. Surefire counts skipped tests in `Tests run`: **383 is the full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged from earlier records. Test growth from the earlier, historical 368-test tree reflects deterministic tests for the workspace-scoping and integrations work: `tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest`, `ui.agents.AgentsResumeWiringTest`, `ui.usage.UsageRefreshWiringTest`, `ui.integrations.IntegrationsWiringTest`, `mcp.McpManagerConfigTest`, `plugin.PluginDiscoveryTest`, and the HTTP MCP session-echo case in `mcp.http.HttpMcpClientTest`. Earlier growth came from the end-to-end `ApplicationEndToEndTest`, hardening tests such as `JsonRpcTransportHardeningTest` and `PathContainmentTest`, UI tests such as `UiStatusTest` and `ChatFlowWiringTest`, and other defect/error-path tests (`AgentRecoveryDefectTest`, `ErrorTextTest`, `ProviderErrorLeakTest`, `OutputDrainerTest`). SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 ## The six skips
 
@@ -29,9 +29,9 @@ No credential value is printed or written to reports by the live-provider gate. 
 Two gated probes exist, but only one belongs to `mvn -B clean test`:
 
 - `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It is run separately with that flag by `ci-benchmarks.ps1` and passed in the proof run; see `ACCEPTANCE_PROOF.md`.
-- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 368 nor in the six skips.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 383 nor in the six skips.
 
-Neither probe's heap threshold was measured in the ordinary 368-test run; the separate gated runs
+Neither probe's heap threshold was measured in the ordinary 383-test run; the separate gated runs
 are recorded below and in `ACCEPTANCE_PROOF.md`, with earlier probe history in `PERFORMANCE_RESULTS.md`.
 
 ## Proof script and compiler check
@@ -47,7 +47,7 @@ warnings and were not suppressed.
 
 ## Gated memory-budget probe (CI benchmark)
 
-The 368-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
+The 383-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
 default include patterns, so plain `mvn test` neither discovers nor skips it. It is gated by
 `-Dtetherolide.stress.memory=true` and enabled by `scripts/development/ci-benchmarks.ps1`, which
 `.github/workflows/ci.yml` calls as a named step. Exact command and result:
@@ -82,10 +82,13 @@ five measurements are in `ACCEPTANCE_PROOF.md`.
 | JavaFX-thread I/O offloading and bounded stream buffers/queues (`ChatStreamCapTest`, `ProviderHttpBoundTest`) | pass — 3 tests |
 | Context budgeting, token estimators and adapters, cache accounting, summarization, retrieval | pass — 46 tests (21 context incl. 9 summarization/retrieval, 23 token, 2 cache) |
 | Indexed search, knowledge library, model comparison, prompt presets | pass — 24 tests; `SearchServiceTest` (9 tests) exercises the live indexer directly, including `diacriticsAndCaseDoNotAffectMatching`, `rankingUsesTermFrequencyAndInverseDocumentFrequency` and `quotedPhrasesRequireAdjacentTermsInOrder` |
-| MCP stdio and HTTP/SSE protocol fixtures, untrusted tool denial | pass — 16 tests |
+| MCP stdio and HTTP/SSE protocol fixtures, untrusted tool denial, HTTP `Mcp-Session-Id` echo | pass — 16 tests; echo case in `HttpMcpClientTest.echoesAssignedSessionIdOnLaterRequests` |
 | ACP and Codex adapters against local JSON-RPC fixtures | pass — Codex experimental and version-pinned |
 | OpenCode HTTP and Claude Code CLI adapters against local fixtures | pass — 9 tests |
-| Plugin manifests, integrity, tools and stdio/HTTP/WebSocket transports, trust enforcement | pass — 40 tests |
+| Plugin manifests, integrity, tools and stdio/HTTP/WebSocket transports, trust enforcement, runtime `tools/list` discovery and start/stop control | pass — 40 tests in the earlier tree; added discovery coverage in `PluginDiscoveryTest` |
+| Workspace-scoped native tools | pass — `tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest` |
+| Agents Resume / Usage Refresh / live shell footer wiring | pass — `ui.agents.AgentsResumeWiringTest`, `ui.usage.UsageRefreshWiringTest` |
+| Integrations control surface: persisted MCP config, plugins, harness prompt run, local provider setup | pass — `mcp.McpManagerConfigTest`, `plugin.PluginDiscoveryTest`, `ui.integrations.IntegrationsWiringTest` |
 | Diagnostics sources, credential-safe bounded error history | pass — `DiagnosticsTest` (4 tests) |
 | Cached process RSS probe (`RssProbeTest`) | pass — 5 tests: fresh-reading cache reuse, 10-second expiry, invalid-reading rejection and retry, and `WorkingSet64` text parsing |
 | Recovery notices on startup and interruption (`AppStateRecoveryTest`, `AgentCoordinatorRecoveryTest`) | pass — 5 tests; `AgentsView` renders the notices |

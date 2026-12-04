@@ -4,9 +4,12 @@ This document maps the requirements in `FULL_PLAN.md` section 26 and the ten pha
 evidence. It deliberately distinguishes a passing local fixture from a live vendor integration. A green
 test is proof of the behavior it actually exercises, nothing more.
 
-All numbers below were observed in the final-tree verification run on 2026-11-30, Windows 11 x64,
-Oracle JDK 25.0.1 (HotSpot), Apache Maven 3.9.14, JavaFX 21.0.13.1 with classifier `win`. Artifact
-hashes describe that tree; any later source edit invalidates them.
+The current proof was observed on the committed tree (commit `ca33e88` plus the screenshot refresh
+`02c10be`) on 2026-12-04, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot), Apache Maven 3.9.14, JavaFX
+21.0.13.1 with classifier `win`. Numeric benchmark values, per-file screenshot sizes and the jar hash
+printed below come from the earlier 2026-11-30 tree and are labeled as historical; the 2026-12-04
+committed-tree run re-verified those checks with the results stated in each section. Any later source
+edit invalidates the recorded artifacts.
 
 ## Reproduce the evidence
 
@@ -41,27 +44,32 @@ Successful run summary (verbatim from the run log):
 ```text
 [prove] root = C:\Users\rjian\Desktop\tetherolide
 [prove] JAVA_HOME = C:\Program Files\Java\jdk-25
-[prove] PASS tests exit=0 122s
+[prove] PASS tests exit=0 133s
 [prove] PASS classpath exit=0 3s
 [prove] PASS lint exit=0 5s
-[prove] PASS benchmarks exit=0 93s
-[prove] PASS screenshots exit=0 14s
-[prove] PASS jar exit=0 3s
-[prove] PASS package-windows exit=0 9s
+[prove] PASS benchmarks exit=0 80s
+[prove] PASS screenshots exit=0 17s
+[prove] PASS jar exit=0 4s
+[prove] PASS package-windows exit=0 8s
 [prove] PASS copy-notices exit=0 1s
 [prove] PASS verify-parity exit=0 1s
 [prove] RESULT: PASS - 9 steps
 ```
 
-The authoritative suite result is the final-tree run above: `Tests run: 368, Failures: 0, Errors: 0,
-Skipped: 6`, BUILD SUCCESS. Three earlier attempts in the same window were transient and are
-superseded — they are recorded only to explain why the log contains failures: (1) `mvn -B clean test`
-failed on one `[this-escape]` warning in `EmptyState.java` promoted by the newly added `-Werror`;
-(2) a later compile failed on missing `MoreMenuOpening`, `RegenerateLastHandler` and `refreshMoreMenu`
-symbols in `ChatView.java`; (3) a later run reported `Tests run: 357, Failures: 1, Errors: 0,
-Skipped: 6` with `BackupServiceTest.targetReachableThroughSymlinkIntoLiveDirectoryIsRejected`, a test
-that was removed before the final run. None of these is the authoritative result and no check was
-weakened; the proof was re-run after each set of edits settled.
+This is the committed-tree run described at the top of this document: nine steps, each exit 0,
+`RESULT: PASS - 9 steps`. The step timings above are from that run; the older 2026-11-30 timings
+(tests 122 s, benchmarks 93 s, screenshots 14 s) are historical.
+
+The authoritative suite result is the committed-tree run above: `mvn -B clean test` reported
+`Tests run: 383, Failures: 0, Errors: 0, Skipped: 6`, BUILD SUCCESS. Three earlier attempts on the
+2026-11-30 tree were transient and are superseded — they are recorded as historical only to explain
+why the log contains failures: (1) `mvn -B clean test` failed on one `[this-escape]` warning in
+`EmptyState.java` promoted by the newly added `-Werror`; (2) a later compile failed on missing
+`MoreMenuOpening`, `RegenerateLastHandler` and `refreshMoreMenu` symbols in `ChatView.java`; (3) a
+later run reported `Tests run: 357, Failures: 1, Errors: 0, Skipped: 6` with
+`BackupServiceTest.targetReachableThroughSymlinkIntoLiveDirectoryIsRejected`, a test that was removed
+before the 2026-11-30 final run. None of these is the authoritative result and no check was weakened;
+the proof was re-run after each set of edits settled.
 
 ## Compiler and test evidence
 
@@ -71,16 +79,21 @@ weakened; the proof was re-run after each set of edits settled.
   0; its only line was the `JAVA_TOOL_OPTIONS` locale note, not a diagnostic. JVM native-access
   warnings emitted later by JavaFX and Maven/Jansi are runtime warnings, not compiler warnings, and
   are not suppressed.
-- **Ordinary suite:** `Tests run: 368, Failures: 0, Errors: 0, Skipped: 6`, BUILD SUCCESS. The six
+- **Ordinary suite:** `Tests run: 383, Failures: 0, Errors: 0, Skipped: 6`, BUILD SUCCESS. The six
   skips are JUnit assumptions: `DiskFailureTest` 1 (POSIX read-only directory unavailable on
   Windows), `LiveModelDiscoveryTest` 1 and `LiveProviderSmokeTest` 3 (four-variable live-provider
   gate without credentials), and `BudgetProbeTest` 1 (`-Dtetherolide.budget.enabled=true`).
-- **Gated benchmark suite:** `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0`, BUILD SUCCESS,
-  followed by `All benchmark and budget tests passed.` These six are not part of the 368:
+- **Gated benchmark suite:** 6/6 benchmarks pass in the committed-tree proof; the earlier
+  2026-11-30 run reported `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0`, BUILD SUCCESS,
+  followed by `All benchmark and budget tests passed.` These six are not part of the 383:
   `BudgetProbeTest`, 2 complexity benchmarks, `DatabaseBenchmarkTest`, `MemoryBenchmarkTest` and
   `MemoryBudgetProbe`.
 
-## Benchmark results (observed, not targets)
+## Benchmark results (historical 2026-11-30 values, not targets)
+
+The numbers below were observed on the earlier 2026-11-30 tree. The 2026-12-04 committed-tree proof
+re-ran the gated benchmark script and reported 6/6 pass (80 s step); it did not reprint new values,
+so none are claimed here.
 
 ```text
 [budget] heap before page: 5.712928771972656 MiB
@@ -107,11 +120,14 @@ heap/RSS measurements. The 100,000-message / 20 MiB history budget assertion pas
 
 ## Screenshot verification
 
-`capture.ps1` produced and verified 14 real PNG files in `docs/screenshots`: signature, minimum
-size and exact dimensions checked for each; the script printed
-`Verified 14 real PNG screenshots in C:\Users\rjian\Desktop\tetherolide\docs\screenshots`.
+`capture.ps1` produced and verified 14 real PNG files in `docs/screenshots` on the committed tree
+(17 s step in the 2026-12-04 proof): signature, minimum size and exact dimensions checked for each;
+the script printed
+`Verified 14 real PNG screenshots in C:\Users\rjian\Desktop\tetherolide\docs\screenshots`. The
+per-file byte sizes below are from the earlier 2026-11-30 capture and are historical; screenshot
+images were refreshed after the workspace and integrations changes.
 
-| File | Dimensions | Bytes |
+| File | Dimensions | Bytes (2026-11-30) |
 |---|---|---:|
 | `chat-dark-1440.png` | 1440x900 | 43312 |
 | `edit-dark-1440.png` | 1440x900 | 54950 |
@@ -133,8 +149,10 @@ visual correctness or user interaction.
 
 ## Windows packaging parity
 
-`mvn -B package -DskipTests` produced `target/tetherolide-0.1.0-SNAPSHOT.jar` (873,848 bytes,
-SHA-256 `B22D82AE315F349659333BE090D11F4000E7014337C2A4B5970EA352247914A6`). `package-windows.ps1`
+The 2026-12-04 committed-tree proof ran `mvn -B package -DskipTests` and `package-windows.ps1` and
+reached `PARITY OK` below; it did not record a new jar hash. The historical 2026-11-30 run produced
+`target/tetherolide-0.1.0-SNAPSHOT.jar` (873,848 bytes, SHA-256
+`B22D82AE315F349659333BE090D11F4000E7014337C2A4B5970EA352247914A6`). `package-windows.ps1`
 produced `target/dist/runtime-17`, the jpackage app-image `target/dist/Tetherolide` with
 `Tetherolide.exe`, and an 11-line `target/dist/SHA256SUMS.txt`. `copy-notices.ps1` staged 16 notice
 files into each parity root. `verify-parity.ps1` exited 0:
@@ -147,8 +165,10 @@ Jars compared: 9
 PARITY OK: file names, jar entry counts, and SHA-256 of jars and NOTICE match.
 ```
 
-This compares the app-image with classpath staging only. It does not verify an installed copy,
-an MSI/EXE installer, or any signed artifact.
+The `PARITY OK` result is from the committed-tree proof. The tracked-file and jar counts in the block
+above are quoted from the historical 2026-11-30 parity output. This compares the app-image with
+classpath staging only. It does not verify an installed copy, an MSI/EXE installer, or any signed
+artifact.
 
 ## Requirement evidence map
 
@@ -167,13 +187,23 @@ an MSI/EXE installer, or any signed artifact.
 | GPL-3.0-only licensing | Root `LICENSE`, `pom.xml`, `licenses/third-party/INVENTORY.md` |
 | End-to-end, hardening and UI-wiring tests | `e2e.ApplicationEndToEndTest`, `harness.JsonRpcTransportHardeningTest`, `storage.PathContainmentTest`, `ui.components.UiStatusTest`, `ui.chat.ChatFlowWiringTest`, `tool.OutputDrainerTest` |
 | Zero-warning compilation | `pom.xml` `-Xlint:all -Werror -showWarnings`; `mvn -B clean test-compile` and the direct `javac -Xlint:all -Werror` step above |
+| Workspace-scoped native tools | `app.AppState.toolsFor`, `ui.edit.EditView.run`; the folder chosen in the UI now scopes filesystem/terminal/Git tools rather than being cosmetic — `tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest` |
+| Agents Resume, Usage Refresh, live footer | `ui.agents.AgentsView` calls `agent.AgentCoordinator.resume` for paused/waiting/cancelled/failed runs with the run's own workspace-scoped tools; `ui.usage.UsageView` Refresh and `ui.shell.MainShell` live active-run/discovered-model counts — `ui.agents.AgentsResumeWiringTest`, `ui.usage.UsageRefreshWiringTest` |
+| Integrations as a control surface | `ui.integrations.IntegrationsView`, `mcp.McpManager`, `mcp.McpJson`, `plugin.PluginRegistry`, `plugin.PluginDescriptor`: add/test/remove MCP servers with persisted config, rescan and start/stop stdio plugins, `tools/list` after handshake merged with declared tools, visible start failures — `mcp.McpManagerConfigTest`, `plugin.PluginDiscoveryTest` |
+| External harness prompt run | `ui.integrations.HarnessRunPanel` calls createSession/submit/cancel with bounded, sanitized output — `ui.integrations.IntegrationsWiringTest` |
+| One-click local provider runtime setup | `ui.providers.ProvidersView` adds or reuses an account and runs discovery for Ollama, LM Studio, LocalAI/llama.cpp and vLLM — `ui.integrations.IntegrationsWiringTest` |
+| HTTP MCP session stickiness | `mcp.http.HttpMcpClient` captures `Mcp-Session-Id` on initialize and echoes it on later requests — `mcp.http.HttpMcpClientTest.echoesAssignedSessionIdOnLaterRequests` |
+| Runtime tool registration | `tool.SimpleToolRegistry` is synchronized because plugins can register tools while agents read them; fixture coverage in `plugin.PluginDiscoveryTest` and the full suite above |
 
 ## External gates
 
 These are not code defects. They require resources this environment does not have and are not
 claimed as verified by this proof:
 
-- Live provider and harness accounts; no credential is used or printed here.
+- Live provider and harness accounts; no credential is used or printed here. No local model is bundled
+  either: one-click setup configures an external local runtime and runs discovery, it does not ship
+  weights.
+- Chat tool calls are not wired into the chat composer; the native agent loop, not Chat, executes tools.
 - macOS and Linux ARM64 GUI execution, including rendered-window and interaction checks.
 - Signed MSI/EXE/DMG/PKG/DEB/RPM installers and macOS notarization.
 - Professional legal review and trademark clearance, including pinning the exact Temurin build.

@@ -26,12 +26,12 @@ If the screenshots do not render, the image set may still be generating. See [do
 | Environment | What it does | Example |
 |---|---|---|
 | Chat | Multiple conversations with model selection, streaming, prompt persistence, branching, and regeneration | [Dark view](docs/screenshots/chat-dark-1440.png) |
-| Edit | A local workspace, bounded plans, approval requests, an event timeline, and resumable runs | [Dark view](docs/screenshots/edit-dark-1440.png) |
-| Agents | Running and recovered agent sessions with bounded concurrency and startup notices | [Dark view](docs/screenshots/agents-dark-1440.png) |
+| Edit | A local workspace, bounded plans, approval requests, an event timeline, and resumable runs; native tools are scoped to the project folder chosen in the UI | [Dark view](docs/screenshots/edit-dark-1440.png) |
+| Agents | Running and recovered agent sessions with bounded concurrency, startup notices, and a Resume action for paused, waiting, cancelled, and failed runs | [Dark view](docs/screenshots/agents-dark-1440.png) |
 | Models | Dynamic model discovery, manual entries, and side-by-side model comparison | [Dark view](docs/screenshots/models-dark-1440.png) |
 | Library | Indexed knowledge with accent- and case-insensitive search and saved material | [Dark view](docs/screenshots/library-dark-1440.png) |
-| Providers | Provider profiles, accounts, credential references, and routing policy | [Dark view](docs/screenshots/providers-dark-1440.png) |
-| Integrations | MCP, external harness adapters, and manifest-declared plugins with explicit trust boundaries | [Dark view](docs/screenshots/integrations-dark-1440.png) |
+| Providers | Provider profiles, accounts, credential references, routing policy, and one-click setup for Ollama, LM Studio, LocalAI/llama.cpp and vLLM | [Dark view](docs/screenshots/providers-dark-1440.png) |
+| Integrations | Add/test/remove MCP servers, run an external harness prompt, rescan and start/stop stdio plugins, and discover plugin tools at runtime with explicit trust boundaries | [Dark view](docs/screenshots/integrations-dark-1440.png) |
 | Data | Local database, attachments, verified backup restore, and off-thread cleanup | [Dark view](docs/screenshots/data-dark-1440.png) |
 | Diagnostics | Health sources, bounded credential-safe error history, and process RSS | [Dark view](docs/screenshots/diagnostics-dark-1440.png) |
 | Settings | Credentials, theme, keyboard shortcuts, and workspace options | [Dark view](docs/screenshots/settings-dark-1440.png) |
@@ -78,12 +78,12 @@ The full contract, including shared types and file ownership, is in [docs/ARCHIT
 
 ## Verification
 
-Recorded on 2026-11-30 on Windows with Oracle JDK 25.0.1 and JavaFX 21.0.13.1. These are documented results, not a claim that every gate has passed.
+Recorded on 2026-12-04 on the committed tree (workspace/integrations changes plus the screenshot refresh) on Windows with Oracle JDK 25.0.1 and JavaFX 21.0.13.1. These are documented results, not a claim that every gate has passed.
 
 | Check | Recorded result |
 |---|---|
-| Full suite (`mvn test`) | 368 tests, 0 failures, 0 errors, 6 skips |
-| One-command proof (`scripts/verification/prove.ps1`) | 9/9 steps PASS: zero-warning `-Xlint:all -Werror` compile, 6/6 gated benchmarks, 14 PNGs, jar SHA-256 `B22D82AE…`, parity 25 vs 25 tracked files / 9 jars |
+| Full suite (`mvn -B clean test`) | 383 tests, 0 failures, 0 errors, 6 skips |
+| One-command proof (`scripts/verification/prove.ps1`) | 9/9 steps PASS: tests 133 s, zero-warning `-Xlint:all -Werror` compile, 6/6 gated benchmarks, 14 PNGs, `PARITY OK`; the jar hash and 25-vs-25/9-jar counts are from the earlier 2026-11-30 tree |
 | Windows jpackage app-image | Built and launched under `target/dist/Tetherolide`; notices staged; parity script passed |
 | Linux x64 portable bundle | Launched under WSL2 with Xvfb: 15 seconds alive, empty stdout and stderr, database and backup created |
 | 100,000-message memory budget | 0.05455 MiB heap delta against a 20 MiB budget |
@@ -95,6 +95,8 @@ Details: [Test results](docs/TEST_RESULTS.md), [Performance results](docs/PERFOR
 ## Limitations
 
 - No live provider or external harness account is called in the ordinary test suite. Protocol tests use local fixtures, and a profile describes a documented endpoint, not a verified integration.
+- No local model is bundled. One-click local setup configures an external Ollama, LM Studio, LocalAI/llama.cpp or vLLM runtime and runs discovery; it does not ship model weights.
+- Tool calls are executed by the native agent loop, not wired into the chat composer; the credential file's key is stored in local settings, so it resists casual inspection but not an attacker with full user-profile access.
 - macOS execution is unverified, and Linux GUI rendering is unverified. Only `linux-x64` was launched, for liveness under Xvfb; `linux-aarch64`, `mac-x64`, and `mac-aarch64` were not executed.
 - There is no signed MSI, EXE, DMG, PKG, DEB, or RPM. The Windows installer is a PowerShell script, and the app-image is unsigned.
 - Warm-idle heap and RSS targets are not verified under controlled steady-state conditions. Only the 20 MiB-per-100,000-messages budget is verified.
