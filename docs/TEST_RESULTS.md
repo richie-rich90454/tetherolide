@@ -9,7 +9,7 @@ Tests run: 368, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-The `mvn -B clean test` step took 114 s. Surefire counts skipped tests in `Tests run`: **368 is the full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged from earlier records. Test growth reflects deterministic tests added by concurrent work, including the end-to-end `ApplicationEndToEndTest`, hardening tests such as `JsonRpcTransportHardeningTest` and `PathContainmentTest`, UI tests such as `UiStatusTest` and `ChatFlowWiringTest`, and other defect/error-path tests (`AgentRecoveryDefectTest`, `ErrorTextTest`, `ProviderErrorLeakTest`, `OutputDrainerTest`). SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+The `mvn -B clean test` step took 122 s in the final proof run. Surefire counts skipped tests in `Tests run`: **368 is the full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged from earlier records. Test growth reflects deterministic tests added by concurrent work, including the end-to-end `ApplicationEndToEndTest`, hardening tests such as `JsonRpcTransportHardeningTest` and `PathContainmentTest`, UI tests such as `UiStatusTest` and `ChatFlowWiringTest`, and other defect/error-path tests (`AgentRecoveryDefectTest`, `ErrorTextTest`, `ProviderErrorLeakTest`, `OutputDrainerTest`). SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 ## The six skips
 

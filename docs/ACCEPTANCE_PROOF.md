@@ -41,13 +41,13 @@ Successful run summary (verbatim from the run log):
 ```text
 [prove] root = C:\Users\rjian\Desktop\tetherolide
 [prove] JAVA_HOME = C:\Program Files\Java\jdk-25
-[prove] PASS tests exit=0 114s
+[prove] PASS tests exit=0 122s
 [prove] PASS classpath exit=0 3s
-[prove] PASS lint exit=0 9s
-[prove] PASS benchmarks exit=0 96s
-[prove] PASS screenshots exit=0 16s
-[prove] PASS jar exit=0 4s
-[prove] PASS package-windows exit=0 12s
+[prove] PASS lint exit=0 5s
+[prove] PASS benchmarks exit=0 93s
+[prove] PASS screenshots exit=0 14s
+[prove] PASS jar exit=0 3s
+[prove] PASS package-windows exit=0 9s
 [prove] PASS copy-notices exit=0 1s
 [prove] PASS verify-parity exit=0 1s
 [prove] RESULT: PASS - 9 steps
