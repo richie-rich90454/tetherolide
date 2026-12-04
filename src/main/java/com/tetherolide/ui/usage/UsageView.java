@@ -2,25 +2,32 @@ package com.tetherolide.ui.usage;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.cache.CacheMetrics;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Parent;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
-public class UsageView {
+public final class UsageView {
 
     private final AppState state;
     private final VBox countersArea = new VBox(8);
     private final VBox cacheArea = new VBox(8);
+    private final Button refreshButton = Ui.button("Refresh", "ghost-button",
+        new RefreshHandler());
 
     public UsageView(AppState stateValue) {
         this.state = stateValue;
+        FocusSupport.install(refreshButton, "Refresh usage metrics");
         refresh();
     }
 
@@ -39,7 +46,8 @@ public class UsageView {
         page.setMaxWidth(1100);
         page.setPadding(new Insets(24));
         page.getChildren().add(new PageHeader("Usage",
-            "Token accounting and prompt-cache measurements.", null));
+            "Token accounting and prompt-cache measurements.",
+            Ui.row(8, refreshButton)));
         page.getChildren().add(counters);
         page.getChildren().add(cache);
         page.getChildren().add(note);
@@ -51,7 +59,7 @@ public class UsageView {
         return scroll;
     }
 
-    private void refresh() {
+    public void refresh() {
         CacheMetrics metrics = state.getCacheMetrics();
         countersArea.getChildren().clear();
         cacheArea.getChildren().clear();
@@ -78,5 +86,11 @@ public class UsageView {
         Label caption = new Label(name);
         caption.getStyleClass().add("stat-label");
         return new VBox(4, number, caption);
+    }
+
+    private final class RefreshHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            refresh();
+        }
     }
 }

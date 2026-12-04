@@ -42,6 +42,8 @@ import com.tetherolide.tool.ReplaceInFileTool;
 import com.tetherolide.tool.SearchFilesTool;
 import com.tetherolide.tool.SimpleToolRegistry;
 import com.tetherolide.tool.TerminalTool;
+import com.tetherolide.tool.Tool;
+import com.tetherolide.tool.ToolBase;
 import com.tetherolide.tool.ToolRegistry;
 import com.tetherolide.tool.WriteFileTool;
 import java.nio.file.Files;
@@ -150,7 +152,7 @@ public class AppState {
         return Paths.get(System.getProperty("user.home"), ".tetherolide");
     }
 
-    private ToolRegistry buildTools(Path root) {
+    private SimpleToolRegistry buildTools(Path root) {
         SimpleToolRegistry registry = new SimpleToolRegistry();
         registry.register(new ReadFileTool(root));
         registry.register(new WriteFileTool(root));
@@ -198,6 +200,30 @@ public class AppState {
 
     public ToolRegistry getTools() {
         return tools;
+    }
+
+    public McpManager getMcp() {
+        return mcp;
+    }
+
+    /** Fresh native tools rooted at the given folder; MCP and plugin tools are shared. */
+    public ToolRegistry toolsFor(String path) {
+        Path root = this.workspace;
+        if (path != null && path.trim().length() > 0) {
+            root = Paths.get(path).toAbsolutePath().normalize();
+            if (!Files.isDirectory(root)) {
+                throw new IllegalArgumentException("Workspace is not a directory: " + root);
+            }
+        }
+        SimpleToolRegistry scoped = buildTools(root);
+        List<Tool> registered = this.tools.all();
+        for (int index = 0; index < registered.size(); index++) {
+            Tool tool = registered.get(index);
+            if (!(tool instanceof ToolBase)) {
+                scoped.register(tool);
+            }
+        }
+        return scoped;
     }
 
     public HarnessRegistry getHarnesses() {

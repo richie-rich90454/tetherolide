@@ -1,14 +1,24 @@
 package com.tetherolide.ui.agents;
 
+import com.tetherolide.agent.AgentBudget;
+import com.tetherolide.agent.AgentListener;
+import com.tetherolide.agent.AgentRequest;
+import com.tetherolide.agent.ApprovalHandler;
 import com.tetherolide.app.AppState;
+import com.tetherolide.domain.AgentEvent;
 import com.tetherolide.domain.AgentRun;
 import com.tetherolide.domain.AgentState;
+import com.tetherolide.domain.ProviderAccount;
+import com.tetherolide.policy.PermissionRequest;
+import com.tetherolide.tool.ToolRegistry;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
@@ -26,8 +36,9 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.Callback;
 import java.util.List;
+import java.util.UUID;
 
-public class AgentsView {
+public final class AgentsView {
 
     private final AppState state;
     private final ObservableList<AgentRun> runs = FXCollections.observableArrayList();
@@ -39,12 +50,19 @@ public class AgentsView {
     private final Label status = Ui.status("Ready");
     private final Button refreshButton = Ui.button("Refresh", "ghost-button",
         new RefreshHandler());
+    private final Button resumeButton = Ui.button("Resume", "ghost-button",
+        new ResumeHandler());
     private boolean refreshing;
+    private boolean resuming;
+    private volatile String buildError = "";
 
     public AgentsView(AppState stateValue) {
         this.state = stateValue;
         list.setCellFactory(new RunCellFactory());
+        list.getSelectionModel().selectedItemProperty().addListener(new SelectionListener());
         FocusSupport.install(refreshButton, "Refresh agent runs");
+        FocusSupport.install(resumeButton, "Resume selected agent run");
+        updateResumeButton();
         refresh();
     }
 
@@ -63,7 +81,8 @@ public class AgentsView {
         page.setMaxWidth(1100);
         page.setPadding(new Insets(24));
         page.getChildren().add(new PageHeader("Agents",
-            "Monitor agent execution and resume persisted work.", refreshButton));
+            "Monitor agent execution and resume persisted work.",
+            Ui.row(8, refreshButton, resumeButton)));
         page.getChildren().add(overview);
         page.getChildren().add(runCard);
         page.getChildren().add(recoveryCard);
@@ -83,12 +102,14 @@ public class AgentsView {
         }
         refreshing = true;
         refreshButton.setDisable(true);
+        updateResumeButton();
         Ui.setStatus(status, "Loading runs in the background...");
         try {
             state.getExecutor().submit(new RefreshTask());
         } catch (RuntimeException error) {
             refreshing = false;
             refreshButton.setDisable(false);
+            updateResumeButton();
             Ui.setStatusError(status, "Could not refresh runs: " + error.getMessage());
         }
     }
@@ -119,15 +140,114 @@ public class AgentsView {
                 recoveryArea.getChildren().add(Ui.muted(notices.get(index)));
             }
         }
+        updateResumeButton();
     }
 
-    private class RefreshHandler implements EventHandler<ActionEvent> {
+    private void resume() {
+        if (resuming || refreshing) {
+            Ui.setStatus(status, "A resume or refresh is already running.");
+            return;
+        }
+        AgentRun selected = list.getSelectionModel().getSelectedItem();
+        if (!isResumable(selected)) {
+            Ui.setStatusError(status, "Select a paused, waiting, cancelled or failed run.");
+            return;
+        }
+        UUID runId = selected.getId();
+        resuming = true;
+        refreshButton.setDisable(true);
+        updateResumeButton();
+        Ui.setStatus(status, "Resuming run " + runId + "...");
+        try {
+            state.getExecutor().submit(new ResumeTask(runId, selected));
+        } catch (RuntimeException error) {
+            finishResume();
+            Ui.setStatusError(status, "Could not resume run: " + error.getMessage());
+        }
+    }
+
+    private void finishResume() {
+        resuming = false;
+        refreshButton.setDisable(false);
+        updateResumeButton();
+    }
+
+    private AgentRequest buildRequest(AgentRun run) {
+        ProviderAccount account = findAccount(run.getProviderAccountId());
+        if (account == null) {
+            buildError = "The run's provider account is no longer configured.";
+            return null;
+        }
+        ToolRegistry scoped;
+        try {
+            scoped = state.toolsFor(run.getWorkspace());
+        } catch (IllegalArgumentException error) {
+            buildError = "The run's workspace is unavailable: " + error.getMessage();
+            return null;
+        }
+        AgentRequest request = new AgentRequest();
+        request.setTask(run.getTask());
+        request.setWorkspace(run.getWorkspace());
+        request.setAccount(account);
+        request.setModelId(run.getModelId());
+        request.setAdapter(state.getProviders().adapter(account));
+        request.setTools(scoped);
+        request.setTokenizers(state.getTokenizers());
+        request.setPermissions(state.getPermissions());
+        request.setApprovals(new DenyApprovals());
+        request.setBudget(new AgentBudget());
+        return request;
+    }
+
+    private ProviderAccount findAccount(UUID id) {
+        if (id == null) {
+            return null;
+        }
+        List<ProviderAccount> accounts = state.getProviders().listAccounts();
+        for (int index = 0; index < accounts.size(); index++) {
+            ProviderAccount account = accounts.get(index);
+            if (id.equals(account.getId())) {
+                return account;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isResumable(AgentRun run) {
+        if (run == null) {
+            return false;
+        }
+        AgentState value = run.getState();
+        return value == AgentState.PAUSED || value == AgentState.WAITING_FOR_APPROVAL
+            || value == AgentState.CANCELLED || value == AgentState.FAILED;
+    }
+
+    private void updateResumeButton() {
+        AgentRun selected = list.getSelectionModel().getSelectedItem();
+        boolean enabled = !refreshing && !resuming && isResumable(selected);
+        resumeButton.setDisable(!enabled);
+    }
+
+    private final class RefreshHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             refresh();
         }
     }
 
-    private class RefreshTask implements Runnable {
+    private final class ResumeHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            resume();
+        }
+    }
+
+    private final class SelectionListener implements ChangeListener<AgentRun> {
+        public void changed(ObservableValue<? extends AgentRun> source,
+                            AgentRun oldValue, AgentRun newValue) {
+            updateResumeButton();
+        }
+    }
+
+    private final class RefreshTask implements Runnable {
         public void run() {
             List<AgentRun> recent = null;
             int active = 0;
@@ -142,7 +262,7 @@ public class AgentsView {
         }
     }
 
-    private class RefreshPosted implements Runnable {
+    private final class RefreshPosted implements Runnable {
         private final List<AgentRun> recent;
         private final int active;
         private final String error;
@@ -157,6 +277,7 @@ public class AgentsView {
             if (error != null) {
                 refreshing = false;
                 refreshButton.setDisable(false);
+                updateResumeButton();
                 Ui.setStatusError(status, "Could not refresh runs: " + error);
                 return;
             }
@@ -164,13 +285,99 @@ public class AgentsView {
         }
     }
 
-    private class RunCellFactory implements Callback<ListView<AgentRun>, ListCell<AgentRun>> {
+    private final class ResumeTask implements Runnable {
+        private final UUID runId;
+        private final AgentRun run;
+
+        ResumeTask(UUID idValue, AgentRun runValue) {
+            this.runId = idValue;
+            this.run = runValue;
+        }
+
+        public void run() {
+            try {
+                AgentRequest request = buildRequest(this.run);
+                if (request == null) {
+                    Platform.runLater(new ResumeFailed(AgentsView.this.buildError));
+                    return;
+                }
+                state.getAgents().resume(this.runId, request, new ResumeListener());
+            } catch (RuntimeException error) {
+                Platform.runLater(new ResumeFailed(error.getMessage()));
+            }
+        }
+    }
+
+    private final class ResumeListener implements AgentListener {
+        public void onEvent(AgentEvent event) {
+        }
+
+        public void onState(AgentRun run) {
+            Platform.runLater(new ResumeProgress(run));
+        }
+
+        public void onOutput(String text) {
+        }
+
+        public void onComplete(AgentRun run) {
+            Platform.runLater(new ResumeSucceeded(run));
+        }
+
+        public void onError(String message) {
+            Platform.runLater(new ResumeFailed(message));
+        }
+    }
+
+    private final class ResumeProgress implements Runnable {
+        private final AgentRun run;
+
+        ResumeProgress(AgentRun value) {
+            this.run = value;
+        }
+
+        public void run() {
+            AgentState value = this.run.getState();
+            String label = value == null ? "UNKNOWN" : value.name();
+            Ui.setStatus(status, "Run " + this.run.getId() + " state: " + label);
+        }
+    }
+
+    private final class ResumeSucceeded implements Runnable {
+        private final AgentRun run;
+
+        ResumeSucceeded(AgentRun value) {
+            this.run = value;
+        }
+
+        public void run() {
+            finishResume();
+            AgentState value = this.run.getState();
+            String label = value == null ? "COMPLETED" : value.name();
+            Ui.setStatusSuccess(status, "Resumed run " + this.run.getId()
+                + " finished: " + label);
+        }
+    }
+
+    private final class ResumeFailed implements Runnable {
+        private final String message;
+
+        ResumeFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            finishResume();
+            Ui.setStatusError(status, "Could not resume run: " + this.message);
+        }
+    }
+
+    private final class RunCellFactory implements Callback<ListView<AgentRun>, ListCell<AgentRun>> {
         public ListCell<AgentRun> call(ListView<AgentRun> view) {
             return new RunCell();
         }
     }
 
-    private class RunCell extends ListCell<AgentRun> {
+    private final class RunCell extends ListCell<AgentRun> {
 
         @Override
         protected void updateItem(AgentRun item, boolean empty) {
@@ -195,6 +402,14 @@ public class AgentsView {
             graphic.setAlignment(Pos.CENTER_LEFT);
             setGraphic(graphic);
             setText(null);
+        }
+    }
+
+    private static final class DenyApprovals implements ApprovalHandler {
+
+        // A resumed run has no interactive approval UI here; refuse protected work.
+        public boolean approve(PermissionRequest request) {
+            return false;
         }
     }
 }

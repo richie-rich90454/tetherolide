@@ -45,6 +45,7 @@ public class HttpMcpClient implements McpConnection {
     private ExecutorService executor;
     private HttpClient httpClient;
     private URI endpointUri;
+    private volatile String sessionId = "";
     private int connectTimeoutSeconds = DEFAULT_CONNECT_TIMEOUT_SECONDS;
     private volatile int lastRequestId;
     private volatile boolean connected;
@@ -124,6 +125,7 @@ public class HttpMcpClient implements McpConnection {
         InputStream stream = null;
         try {
             HttpResponse<InputStream> response = future.get(timeoutSeconds, TimeUnit.SECONDS);
+            captureSession(response);
             stream = response.body();
             streams.put(id, stream);
             int status = response.statusCode();
@@ -176,6 +178,7 @@ public class HttpMcpClient implements McpConnection {
         try {
             HttpResponse<InputStream> response =
                 future.get(DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            captureSession(response);
             stream = response.body();
             if (response.statusCode() >= 400) {
                 throw new IOException("MCP notification failed with HTTP " + response.statusCode());
@@ -225,8 +228,17 @@ public class HttpMcpClient implements McpConnection {
     public void close() {
         connected = false;
         cancelAll();
+        sessionId = "";
         if (executor != null) {
             executor.shutdownNow();
+        }
+    }
+
+    /** Streamable HTTP servers may assign a session on initialize and require it on later calls. */
+    private void captureSession(HttpResponse<InputStream> response) {
+        String value = response.headers().firstValue("Mcp-Session-Id").orElse("");
+        if (value.length() > 0) {
+            sessionId = value;
         }
     }
 
@@ -236,8 +248,11 @@ public class HttpMcpClient implements McpConnection {
             .timeout(Duration.ofSeconds(timeoutSeconds))
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", config.getProtocolVersion())
-            .POST(HttpRequest.BodyPublishers.ofString(message, StandardCharsets.UTF_8));
+            .header("MCP-Protocol-Version", config.getProtocolVersion());
+        if (sessionId.length() > 0) {
+            builder.header("Mcp-Session-Id", sessionId);
+        }
+        builder.POST(HttpRequest.BodyPublishers.ofString(message, StandardCharsets.UTF_8));
         String token = resolveToken();
         if (token.length() > 0) {
             builder.header("Authorization", "Bearer " + token);

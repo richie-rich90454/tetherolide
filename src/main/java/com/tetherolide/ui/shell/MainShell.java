@@ -1,6 +1,7 @@
 package com.tetherolide.ui.shell;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.ui.accessibility.AccessibleActions;
 import com.tetherolide.ui.accessibility.FocusDisposer;
 import com.tetherolide.ui.accessibility.FocusSupport;
@@ -41,7 +42,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Codex-style shell: icon rail, contextual header, and one cached content surface. */
-public class MainShell {
+public final class MainShell {
 
     private static final String[] NAMES = {
         "Chat", "Edit", "Agents", "Models", "Library", "Providers",
@@ -70,6 +71,7 @@ public class MainShell {
     private final AppState state;
     private final BorderPane root = new BorderPane();
     private final StackPane content = new StackPane();
+    private final Label sessionChip = Ui.chip("Active runs: 0  -  Models: 0");
     private final Map<String, Parent> cache = new HashMap<String, Parent>();
     private final VBox rail = new VBox(4);
     private final Label environment = new Label("Chat");
@@ -78,6 +80,7 @@ public class MainShell {
     private final List<FocusDisposer> focusDisposers = new ArrayList<FocusDisposer>();
     private String currentView = "Chat";
     private ChatView chatView;
+    private UsageView usageView;
     private ToggleButton chatButton;
 
     public MainShell(AppState stateValue) {
@@ -186,7 +189,7 @@ public class MainShell {
         Label hint = new Label("Local data  -  no telemetry  -  "
             + Shortcuts.displayName() + "+Enter to send");
         hint.getStyleClass().add("footer-hint");
-        HBox footer = new HBox(12, Ui.chip("Ready"), Ui.spacer(), hint);
+        HBox footer = new HBox(12, sessionChip, Ui.spacer(), hint);
         footer.getStyleClass().add("status-bar");
         footer.setAlignment(Pos.CENTER_LEFT);
         return footer;
@@ -209,6 +212,20 @@ public class MainShell {
             cache.put(name, view);
         }
         content.getChildren().setAll(view);
+        if ("Usage".equals(name) && usageView != null) {
+            usageView.refresh();
+        }
+        refreshFooter();
+    }
+
+    public void refreshFooter() {
+        List<ProviderAccount> accounts = state.getProviders().listAccounts();
+        int models = 0;
+        for (int index = 0; index < accounts.size(); index++) {
+            models += state.getProviders().models(accounts.get(index).getId()).size();
+        }
+        sessionChip.setText("Active runs: " + state.getAgents().activeCount()
+            + "  -  Models: " + models);
     }
 
     private int indexOf(String name) {
@@ -244,7 +261,8 @@ public class MainShell {
             return new IntegrationsView(state).root();
         }
         if ("Usage".equals(name)) {
-            return new UsageView(state).root();
+            usageView = new UsageView(state);
+            return usageView.root();
         }
         if ("Data".equals(name)) {
             return new com.tetherolide.ui.data.DataView(state).root();

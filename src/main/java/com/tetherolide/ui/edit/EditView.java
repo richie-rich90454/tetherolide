@@ -11,6 +11,7 @@ import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.Project;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.policy.PermissionRequest;
+import com.tetherolide.tool.ToolRegistry;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
@@ -361,10 +362,17 @@ public class EditView {
         AgentRequest request = new AgentRequest();
         request.setTask(description);
         request.setWorkspace(workspace.getText());
+        ToolRegistry scopedTools;
+        try {
+            scopedTools = state.toolsFor(request.getWorkspace());
+        } catch (IllegalArgumentException error) {
+            setStatusError("Invalid workspace: " + error.getMessage());
+            return;
+        }
         request.setAccount(account);
         request.setModelId(model);
         request.setAdapter(state.getProviders().adapter(account));
-        request.setTools(state.getTools());
+        request.setTools(scopedTools);
         request.setTokenizers(state.getTokenizers());
         request.setPermissions(state.getPermissions());
         request.setApprovals(approvals);

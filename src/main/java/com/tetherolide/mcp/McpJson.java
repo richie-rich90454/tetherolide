@@ -131,4 +131,25 @@ public final class McpJson {
             config.setEnabled(value);
         }
     }
+
+    public static String serializeConfigs(List<McpServerConfig> configs) {
+        StringBuilder builder = new StringBuilder("[");
+        for (int index = 0; index < configs.size(); index++) {
+            McpServerConfig config = configs.get(index);
+            if (index > 0) {
+                builder.append(',');
+            }
+            builder.append("{\"id\":").append(quote(config.getId()))
+                .append(",\"name\":").append(quote(config.getName()))
+                .append(",\"command\":").append(quote(config.getCommand()))
+                .append(",\"arguments\":").append(quote(config.getArguments()))
+                .append(",\"protocolVersion\":").append(quote(config.getProtocolVersion()))
+                .append(",\"transport\":").append(quote(config.getTransport()))
+                .append(",\"endpoint\":").append(quote(config.getEndpoint()))
+                .append(",\"tokenReference\":").append(quote(config.getTokenReference()))
+                .append(",\"trusted\":").append(config.isTrusted())
+                .append(",\"enabled\":").append(config.isEnabled()).append('}');
+        }
+        return builder.append(']').toString();
+    }
 }

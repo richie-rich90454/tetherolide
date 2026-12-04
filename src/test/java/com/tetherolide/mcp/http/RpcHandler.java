@@ -16,6 +16,8 @@ final class RpcHandler implements HttpHandler {
     String responseBody = "{}";
     String contentType = "application/json";
     String expectedAuthorization = "";
+    String sessionIdToSend = "";
+    String expectedSessionId = "";
 
     boolean waitForRelease = false;
     final CountDownLatch received = new CountDownLatch(1);
@@ -23,6 +25,7 @@ final class RpcHandler implements HttpHandler {
 
     volatile String authorization = "";
     volatile String protocolVersion = "";
+    volatile String sessionId = "";
     volatile String firstRequestBody = "";
     volatile String lastRequestBody = "";
     volatile int requestCount = 0;
@@ -31,6 +34,8 @@ final class RpcHandler implements HttpHandler {
         String body = read(exchange);
         String auth = header(exchange, "Authorization");
         String version = header(exchange, "MCP-Protocol-Version");
+        String session = header(exchange, "Mcp-Session-Id");
+        sessionId = session;
         synchronized (this) {
             if (requestCount == 0) {
                 firstRequestBody = body;
@@ -53,7 +58,15 @@ final class RpcHandler implements HttpHandler {
             exchange.close();
             return;
         }
+        if (expectedSessionId.length() > 0 && !expectedSessionId.equals(session)) {
+            exchange.sendResponseHeaders(400, -1);
+            exchange.close();
+            return;
+        }
         byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
+        if (sessionIdToSend.length() > 0) {
+            exchange.getResponseHeaders().set("Mcp-Session-Id", sessionIdToSend);
+        }
         exchange.getResponseHeaders().set("Content-Type", contentType);
         exchange.sendResponseHeaders(200, bytes.length);
         OutputStream output = exchange.getResponseBody();

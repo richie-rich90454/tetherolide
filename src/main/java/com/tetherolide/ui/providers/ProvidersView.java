@@ -86,6 +86,14 @@ public class ProvidersView {
         new DiscoverHandler());
     private final Button deleteButton = Ui.button("Delete account", "danger-button",
         new DeleteHandler());
+    private final Button ollamaButton = Ui.button("Ollama", "ghost-button",
+        new LocalRuntimeHandler("ollama", "Ollama (local)", "http://localhost:11434"));
+    private final Button lmStudioButton = Ui.button("LM Studio", "ghost-button",
+        new LocalRuntimeHandler("lmstudio", "LM Studio (local)", "http://localhost:1234"));
+    private final Button localAiButton = Ui.button("LocalAI / llama.cpp", "ghost-button",
+        new LocalRuntimeHandler("localai", "LocalAI (local)", "http://localhost:8080"));
+    private final Button vllmButton = Ui.button("vLLM", "ghost-button",
+        new LocalRuntimeHandler("vllm", "vLLM (local)", "http://localhost:8000"));
     // A bounded queue keeps rapid clicks from stacking credential and database work.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
@@ -127,6 +135,10 @@ public class ProvidersView {
         FocusSupport.install(signInButton, "Start provider sign-in");
         FocusSupport.install(discoverButton, "Discover models for the selected account");
         FocusSupport.install(deleteButton, "Delete the selected account");
+        FocusSupport.install(ollamaButton, "Connect the local Ollama server");
+        FocusSupport.install(lmStudioButton, "Connect the local LM Studio server");
+        FocusSupport.install(localAiButton, "Connect the local LocalAI or llama.cpp server");
+        FocusSupport.install(vllmButton, "Connect the local vLLM server");
         accountList.setPrefHeight(180);
         modelList.setPrefHeight(180);
         accountList.getSelectionModel().selectedIndexProperty().addListener(
@@ -155,6 +167,9 @@ public class ProvidersView {
         inner.setPadding(new Insets(24));
         inner.getChildren().add(new PageHeader("Providers",
             "Accounts, endpoints and dynamically discovered models", null));
+        inner.getChildren().add(new SectionCard("Local runtimes",
+            "Connect a server already running on this machine; discovery verifies it is reachable.",
+            new HBox(8, ollamaButton, lmStudioButton, localAiButton, vllmButton)));
         inner.getChildren().add(new SectionCard("Add an account",
             "Credentials are stored encrypted and are never shown again after entry.",
             formHost));
@@ -404,6 +419,107 @@ public class ProvidersView {
         text.setPrefRowCount(6);
         dialog.getDialogPane().setContent(text);
         dialog.showAndWait();
+    }
+
+    private void setLocalBusy(boolean busy) {
+        ollamaButton.setDisable(busy);
+        lmStudioButton.setDisable(busy);
+        localAiButton.setDisable(busy);
+        vllmButton.setDisable(busy);
+    }
+
+    /** Adds (or reuses) a local account and runs discovery in one bounded task. */
+    private class LocalRuntimeHandler implements EventHandler<ActionEvent> {
+
+        private final String provider;
+        private final String name;
+        private final String endpoint;
+
+        LocalRuntimeHandler(String providerValue, String nameValue, String endpointValue) {
+            this.provider = providerValue;
+            this.name = nameValue;
+            this.endpoint = endpointValue;
+        }
+
+        public void handle(ActionEvent event) {
+            setLocalBusy(true);
+            Ui.setStatus(status, "Connecting to " + this.endpoint + "...");
+            LocalRuntimeTask task = new LocalRuntimeTask(this.provider, this.name, this.endpoint);
+            if (!submit(task)) {
+                setLocalBusy(false);
+            }
+        }
+    }
+
+    private class LocalRuntimeTask implements Runnable {
+
+        private final String provider;
+        private final String name;
+        private final String endpoint;
+
+        LocalRuntimeTask(String providerValue, String nameValue, String endpointValue) {
+            this.provider = providerValue;
+            this.name = nameValue;
+            this.endpoint = endpointValue;
+        }
+
+        public void run() {
+            UUID id = null;
+            int count = 0;
+            String error = null;
+            try {
+                ArrayList<ProviderAccount> existing = new ArrayList<ProviderAccount>(
+                    state.getProviders().listAccounts());
+                for (int index = 0; index < existing.size(); index++) {
+                    ProviderAccount candidate = existing.get(index);
+                    if (this.provider.equals(candidate.getProviderId())
+                            && this.endpoint.equals(candidate.getEndpoint())) {
+                        id = candidate.getId();
+                        break;
+                    }
+                }
+                if (id == null) {
+                    id = state.getProviders().addAccount(this.provider, this.name,
+                        this.endpoint, "").getId();
+                }
+                count = state.getProviders().discover(id);
+            } catch (Exception failure) {
+                error = failure.getMessage();
+            }
+            Platform.runLater(new LocalRuntimePosted(this.name, count, id, error));
+        }
+    }
+
+    private class LocalRuntimePosted implements Runnable {
+
+        private final String name;
+        private final int count;
+        private final UUID id;
+        private final String error;
+
+        LocalRuntimePosted(String nameValue, int countValue, UUID idValue, String errorValue) {
+            this.name = nameValue;
+            this.count = countValue;
+            this.id = idValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            setLocalBusy(false);
+            if (this.error != null) {
+                Ui.setStatusError(status, "Could not connect " + this.name + ": " + this.error);
+                return;
+            }
+            ArrayList<ProviderAccount> found = new ArrayList<ProviderAccount>(
+                state.getProviders().listAccounts());
+            ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>();
+            if (this.id != null) {
+                models.addAll(state.getProviders().models(this.id));
+            }
+            applySnapshot(new AccountSnapshot(found, models, this.id));
+            Ui.setStatusSuccess(status, this.name + " connected; " + this.count
+                + " model(s) discovered. Select a model to start chatting.");
+        }
     }
 
     private class DiscoverHandler implements EventHandler<ActionEvent> {

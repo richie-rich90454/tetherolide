@@ -15,20 +15,20 @@ public final class SimpleToolRegistry implements ToolRegistry {
         this.tools = new HashMap<String, Tool>();
     }
 
-    public void register(Tool tool) {
+    public synchronized void register(Tool tool) {
         if (tool != null && tool.name() != null) {
             this.tools.put(tool.name(), tool);
         }
     }
 
-    public Tool find(String name) {
+    public synchronized Tool find(String name) {
         if (name == null) {
             return null;
         }
         return this.tools.get(name);
     }
 
-    public List<Tool> all() {
+    public synchronized List<Tool> all() {
         List<Tool> result = new ArrayList<Tool>(this.tools.values());
         Collections.sort(result, new ToolNameComparator());
         return result;

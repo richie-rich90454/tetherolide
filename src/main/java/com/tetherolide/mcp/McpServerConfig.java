@@ -1,7 +1,7 @@
 package com.tetherolide.mcp;
 
 /** Configuration for one out-of-process MCP server. */
-public class McpServerConfig {
+public final class McpServerConfig {
 
     private String id;
     private String name;

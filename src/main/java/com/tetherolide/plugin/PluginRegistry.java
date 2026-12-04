@@ -1,10 +1,16 @@
 package com.tetherolide.plugin;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.tetherolide.mcp.http.TokenSource;
+import com.tetherolide.policy.ErrorText;
 import com.tetherolide.plugin.transports.HttpPluginTransport;
 import com.tetherolide.plugin.transports.PluginTransport;
 import com.tetherolide.plugin.transports.WebSocketPluginTransport;
+import com.tetherolide.tool.Tool;
 import com.tetherolide.tool.ToolRegistry;
+import com.tetherolide.tool.ToolResult;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -22,6 +28,9 @@ public final class PluginRegistry {
 
     private static final long MAX_MANIFEST_BYTES = 1024L * 1024L;
     private static final long HANDSHAKE_MILLIS = 5000L;
+    private static final long TOOL_CALL_MILLIS = 30000L;
+    private static final int MAX_TOOL_NAMES = 64;
+    private static final int MAX_TOOL_NAME_CHARS = 128;
     private static final String TOOL_CAPABILITY = "tool:";
 
     private final Path directory;
@@ -60,6 +69,12 @@ public final class PluginRegistry {
         } finally {
             files.close();
         }
+    }
+
+    /** Reloads manifests and re-registers tools without restarting the application. */
+    public void refresh(ToolRegistry registry) throws IOException {
+        loadDirectory();
+        registerTools(registry);
     }
 
     public List<PluginDescriptor> getDescriptors() {
@@ -119,15 +134,18 @@ public final class PluginRegistry {
                 throw new IOException("Plugin '" + id + "' reported protocol version '"
                     + reported + "' instead of '" + manifest.getProtocolVersion() + "'");
             }
+            descriptor.markStarted();
+            discoverTools(descriptor, process, null);
         } catch (IOException error) {
             process.close();
+            descriptor.markStartFailed("Start failed: " + safe(error));
             throw error;
         }
         running.put(id, process);
         return process;
     }
 
-    /** Starts trusted plugins and exposes each declared tool through the native registry. */
+    /** Starts trusted plugins and exposes their declared and discovered tools. */
     public void registerTools(ToolRegistry registry) {
         if (registry == null) {
             return;
@@ -138,41 +156,34 @@ public final class PluginRegistry {
             if (!descriptor.isRunnable()) {
                 continue; // why: untrusted and integrity-failed plugins never start
             }
-            PluginManifest manifest = descriptor.getManifest();
-            ArrayList<String> toolNames = toolNames(manifest);
-            if (toolNames.isEmpty()) {
-                continue;
-            }
-            if ("stdio".equals(manifest.getTransport())) {
-                registerStdioTools(registry, manifest, toolNames);
+            if ("stdio".equals(descriptor.getManifest().getTransport())) {
+                registerStdioTools(registry, descriptor);
             } else {
-                registerRemoteTools(registry, manifest, toolNames);
+                registerRemoteTools(registry, descriptor);
             }
         }
     }
 
-    private void registerStdioTools(ToolRegistry registry, PluginManifest manifest,
-            ArrayList<String> toolNames) {
-        String id = manifest.getId();
+    private void registerStdioTools(ToolRegistry registry, PluginDescriptor descriptor) {
+        String id = descriptor.getManifest().getId();
         PluginProcess process = running.get(id);
         if (process == null || !process.isRunning()) {
             try {
                 process = start(id);
             } catch (IOException error) {
-                return; // why: a failed handshake must not expose tools
+                descriptor.markStartFailed("Start failed: " + safe(error));
+                return;
             }
         }
-        for (int index = 0; index < toolNames.size(); index++) {
-            registry.register(new PluginToolAdapter(manifest, process, toolNames.get(index)));
-        }
+        registerTools(registry, descriptor, process, null);
     }
 
-    private void registerRemoteTools(ToolRegistry registry, PluginManifest manifest,
-            ArrayList<String> toolNames) {
-        String id = manifest.getId();
+    private void registerRemoteTools(ToolRegistry registry, PluginDescriptor descriptor) {
+        String id = descriptor.getManifest().getId();
         if (runningTransports.containsKey(id)) {
             return; // why: connect once even if registration is repeated
         }
+        PluginManifest manifest = descriptor.getManifest();
         if (!manifest.isTrusted()) {
             return; // why: trust is checked before any transport connects
         }
@@ -191,15 +202,57 @@ public final class PluginRegistry {
                 throw new IOException("Plugin '" + id + "' reported protocol version '"
                     + reported + "'");
             }
+            descriptor.markStarted();
+            discoverTools(descriptor, null, transport);
         } catch (IOException error) {
             if (transport != null) {
                 transport.close();
             }
-            return; // why: a failed handshake must not expose tools
+            descriptor.markStartFailed("Start failed: " + safe(error));
+            return;
         }
         runningTransports.put(id, transport);
-        for (int index = 0; index < toolNames.size(); index++) {
-            registry.register(new PluginToolAdapter(manifest, transport, toolNames.get(index)));
+        registerTools(registry, descriptor, null, transport);
+    }
+
+    private void registerTools(ToolRegistry registry, PluginDescriptor descriptor,
+            PluginProcess process, PluginTransport transport) {
+        List<String> names = descriptor.getToolNames();
+        if (names.isEmpty()) {
+            names = declaredToolNames(descriptor.getManifest());
+            descriptor.setToolNames(names);
+        }
+        for (int index = 0; index < names.size(); index++) {
+            registry.register(new RegisteredTool(descriptor, process, transport, names.get(index)));
+        }
+    }
+
+    /** Calls tools/list after a good handshake and merges names with declared capabilities. */
+    private void discoverTools(PluginDescriptor descriptor, PluginProcess process,
+            PluginTransport transport) {
+        ArrayList<String> discovered = new ArrayList<String>();
+        try {
+            String response;
+            if (transport != null) {
+                response = transport.request("tools/list", "{}", HANDSHAKE_MILLIS);
+            } else {
+                response = process.request("tools/list", "{}", HANDSHAKE_MILLIS);
+            }
+            discovered = parseToolNames(response);
+        } catch (IOException error) {
+            descriptor.setMessage("Tool discovery failed: " + safe(error)
+                + "; using capabilities declared in the manifest");
+            return;
+        }
+        ArrayList<String> merged = declaredToolNames(descriptor.getManifest());
+        for (int index = 0; index < discovered.size(); index++) {
+            addName(merged, discovered.get(index));
+        }
+        descriptor.setToolNames(merged);
+        if (merged.size() > declaredToolNames(descriptor.getManifest()).size()) {
+            descriptor.setMessage("Discovered " + merged.size() + " tool(s) at runtime");
+        } else {
+            descriptor.setMessage("");
         }
     }
 
@@ -233,20 +286,61 @@ public final class PluginRegistry {
         return null; // why: stdio uses a child process instead of a network transport
     }
 
-    private static ArrayList<String> toolNames(PluginManifest manifest) {
+    private static ArrayList<String> declaredToolNames(PluginManifest manifest) {
         ArrayList<String> names = new ArrayList<String>();
         List<String> capabilities = manifest.getCapabilities();
         for (int index = 0; index < capabilities.size(); index++) {
             String capability = capabilities.get(index);
             if (capability != null && capability.startsWith(TOOL_CAPABILITY)
                     && capability.length() > TOOL_CAPABILITY.length()) {
-                String name = capability.substring(TOOL_CAPABILITY.length());
-                if (!names.contains(name)) {
-                    names.add(name);
-                }
+                addName(names, capability.substring(TOOL_CAPABILITY.length()));
             }
         }
         return names;
+    }
+
+    private static void addName(ArrayList<String> names, String name) {
+        if (name != null && name.length() > 0 && name.length() <= MAX_TOOL_NAME_CHARS
+                && names.size() < MAX_TOOL_NAMES && !names.contains(name)) {
+            names.add(name);
+        }
+    }
+
+    private static ArrayList<String> parseToolNames(String json) {
+        ArrayList<String> names = new ArrayList<String>();
+        try {
+            JsonParser parser = new JsonFactory().createParser(json);
+            try {
+                boolean inTools = false;
+                int objectDepth = 0;
+                while (parser.nextToken() != null) {
+                    JsonToken token = parser.currentToken();
+                    if (token == JsonToken.START_ARRAY && "tools".equals(parser.currentName())) {
+                        inTools = true;
+                    } else if (token == JsonToken.END_ARRAY && inTools) {
+                        inTools = false;
+                    } else if (inTools && token == JsonToken.START_OBJECT) {
+                        objectDepth++;
+                    } else if (inTools && token == JsonToken.END_OBJECT) {
+                        objectDepth--;
+                    } else if (inTools && objectDepth == 1 && token == JsonToken.FIELD_NAME
+                            && "name".equals(parser.currentName())) {
+                        if (parser.nextToken() == JsonToken.VALUE_STRING) {
+                            addName(names, parser.getText());
+                        }
+                    }
+                }
+            } finally {
+                parser.close();
+            }
+        } catch (IOException error) {
+            return names;
+        }
+        return names;
+    }
+
+    private static String safe(IOException error) {
+        return ErrorText.safe(error.getMessage(), "server error");
     }
 
     public boolean stop(String id) {
@@ -332,5 +426,75 @@ public final class PluginRegistry {
                 + manifest.getEntrypoint(), error);
         }
         return resolved;
+    }
+
+    /** Named tool that authorizes against the merged tool set of a trusted plugin. */
+    private static final class RegisteredTool implements Tool {
+
+        private final PluginDescriptor descriptor;
+        private final PluginProcess process;
+        private final PluginTransport transport;
+        private final String toolName;
+
+        RegisteredTool(PluginDescriptor descriptorValue, PluginProcess processValue,
+                PluginTransport transportValue, String toolNameValue) {
+            this.descriptor = descriptorValue;
+            this.process = processValue;
+            this.transport = transportValue;
+            this.toolName = toolNameValue;
+        }
+
+        public String name() {
+            return "plugin_" + descriptor.getManifest().getId() + "_" + toolName;
+        }
+
+        public String description() {
+            return "Plugin tool " + toolName + " from " + descriptor.getManifest().getName();
+        }
+
+        public String inputSchemaJson() {
+            return "{\"type\":\"object\"}";
+        }
+
+        public ToolResult execute(String argumentsJson) {
+            if (!descriptor.isRunnable() || !descriptor.getToolNames().contains(toolName)) {
+                return ToolResult.failure("Plugin tool is not available");
+            }
+            if (!connected()) {
+                return ToolResult.failure("Plugin is not connected");
+            }
+            String arguments = argumentsJson == null || argumentsJson.trim().length() == 0
+                ? "{}" : argumentsJson;
+            String parameters = "{\"name\":" + PluginJson.quote(toolName)
+                + ",\"arguments\":" + arguments + "}";
+            try {
+                String result = request("tools/call", parameters, TOOL_CALL_MILLIS);
+                String output = PluginJson.field(result, "output");
+                if (output.length() == 0) {
+                    output = result;
+                }
+                return ToolResult.success(output);
+            } catch (IOException error) {
+                return ToolResult.failure(error.getMessage());
+            }
+        }
+
+        private boolean connected() {
+            if (transport != null) {
+                return transport.isConnected();
+            }
+            return process != null && process.isRunning();
+        }
+
+        private String request(String method, String paramsJson, long timeoutMillis)
+                throws IOException {
+            if (transport != null) {
+                return transport.request(method, paramsJson, timeoutMillis);
+            }
+            if (process != null) {
+                return process.request(method, paramsJson, timeoutMillis);
+            }
+            throw new IOException("Plugin is not connected");
+        }
     }
 }
