@@ -1,6 +1,7 @@
 package com.tetherolide.ui.chat;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.agent.ApprovalHandler;
 import com.tetherolide.context.ContextBuilder;
 import com.tetherolide.context.ContextRetriever;
 import com.tetherolide.context.ContextSnapshot;
@@ -8,9 +9,11 @@ import com.tetherolide.context.IncrementalSummarizer;
 import com.tetherolide.context.RetrievedItem;
 import com.tetherolide.conversation.advanced.ConversationExporter;
 import com.tetherolide.conversation.advanced.ConversationFlags;
+import com.tetherolide.conversation.ChatToolRunner;
 import com.tetherolide.domain.Attachment;
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
+import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.TokenUsage;
@@ -19,14 +22,17 @@ import com.tetherolide.provider.InferenceChunk;
 import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.InferenceRequest;
 import com.tetherolide.provider.RequestMessage;
+import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.provider.StreamListener;
+import com.tetherolide.provider.ToolCall;
+import com.tetherolide.provider.ToolCallParser;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
-import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.markdown.MarkdownRenderer;
 import com.tetherolide.ui.theme.ThemeManager;
+import com.tetherolide.tool.ToolRegistry;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -40,6 +46,7 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
@@ -71,8 +78,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** A responsive chat environment with a conversation sidebar and coalesced streaming. */
 public class ChatView {
@@ -97,6 +104,7 @@ public class ChatView {
     private final ComboBox<String> accountBox = new ComboBox<String>();
     private final ComboBox<String> modelBox = new ComboBox<String>();
     private final ComboBox<String> presetBox = new ComboBox<String>();
+    private final CheckBox workspaceTools = new CheckBox("Tools");
     private final ArrayList<ProviderAccount> accountList = new ArrayList<ProviderAccount>();
     private final ArrayList<ModelDescriptor> modelList = new ArrayList<ModelDescriptor>();
     private final ArrayList<PromptPreset> presetList = new ArrayList<PromptPreset>();
@@ -118,8 +126,6 @@ public class ChatView {
     private final MenuItem archiveItem = new MenuItem("Archive conversation");
     private final MenuItem exportItem = new MenuItem("Export conversation (JSON)");
     private final MenuItem importItem = new MenuItem("Import conversation (JSON)");
-    private final ExecutorService background = Executors.newSingleThreadExecutor(
-        new UiThreadFactory("chat"));
     private SplitPane rootPane;
     private VBox sidebarPane;
     private boolean sidebarVisible = true;
@@ -130,7 +136,7 @@ public class ChatView {
     private volatile Label activeBubble;
     private volatile VBox activeCard;
     private volatile ChatStreamListener activeListener;
-    private volatile boolean cancelRequested;
+    private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
     private boolean streamFinalized = true;
     private boolean updatingPresets;
     private String activeUserPrompt = "";
@@ -143,6 +149,7 @@ public class ChatView {
     private volatile ProviderAccount pendingAccount;
     private volatile String pendingModelId;
     private volatile String pendingText;
+    private volatile boolean pendingToolsSupported;
 
     public ChatView(AppState stateValue) {
         this.state = stateValue;
@@ -165,6 +172,12 @@ public class ChatView {
         composer.setOnKeyPressed(new ComposerKeyHandler());
         accountBox.getSelectionModel().selectedIndexProperty()
             .addListener(new AccountSelectionListener());
+        modelBox.getSelectionModel().selectedIndexProperty()
+            .addListener(new ModelSelectionListener());
+        workspaceTools.setTooltip(new Tooltip(
+            "Allow this model to request native workspace tools. Unknown model support must be enabled here."));
+        workspaceTools.getStyleClass().add("workspace-tool-toggle");
+        workspaceTools.setDisable(true);
         presetBox.setPromptText("Preset");
         presetBox.getSelectionModel().selectedIndexProperty()
             .addListener(new PresetSelectionListener());
@@ -201,7 +214,7 @@ public class ChatView {
         streamingLabel.setVisible(false);
         streamingLabel.setManaged(false);
         refreshMoreMenu();
-        background.execute(new InitialLoad());
+        submitBackground(new InitialLoad());
     }
 
     public Parent root() {
@@ -268,6 +281,7 @@ public class ChatView {
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getChildren().add(accountBox);
         bar.getChildren().add(modelBox);
+        bar.getChildren().add(workspaceTools);
         bar.getChildren().add(presetBox);
         savePresetButton.getStyleClass().add("ghost-button");
         savePresetButton.setOnAction(new SavePresetHandler());
@@ -509,7 +523,7 @@ public class ChatView {
             }
         }
         updateHeader();
-        background.execute(new LoadMessages(id));
+        submitBackground(new LoadMessages(id));
     }
 
     private void updateHeader() {
@@ -536,6 +550,38 @@ public class ChatView {
             return null;
         }
         return model;
+    }
+
+    private boolean selectedModelSupportsTools() {
+        int index = modelBox.getSelectionModel().getSelectedIndex();
+        if (index < 0 || index >= modelList.size()) {
+            return false;
+        }
+        return !workspaceTools.isDisable() && workspaceTools.isSelected();
+    }
+
+    private void updateToolAvailability() {
+        int index = modelBox.getSelectionModel().getSelectedIndex();
+        ModelCapabilities capabilities = null;
+        if (index >= 0 && index < modelList.size()) {
+            capabilities = modelList.get(index).getCapabilities();
+        }
+        if (capabilities != null && capabilities.isToolsKnown()) {
+            workspaceTools.setSelected(capabilities.isTools());
+            workspaceTools.setDisable(!capabilities.isTools());
+            return;
+        }
+        workspaceTools.setSelected(false);
+        workspaceTools.setDisable(index < 0 || index >= modelList.size());
+    }
+
+    private void submitBackground(Runnable task) {
+        try {
+            state.getExecutor().submit(task);
+        } catch (RejectedExecutionException error) {
+            Ui.setStatusError(statusLine,
+                "Background work is at capacity. Try again when the current work finishes.");
+        }
     }
 
     private void refreshMoreMenu() {
@@ -620,11 +666,13 @@ public class ChatView {
 
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
         ToolAwareListener aware = new ToolAwareListener(listener);
+        boolean toolsSupported = selectedModelSupportsTools();
         activeListener = listener;
         streamFinalized = false;
-        cancelRequested = false;
+        cancelRequested.set(false);
         setStreaming(true);
-        background.execute(new SendTask(account, modelId, text, aware, isNew, true));
+        submitBackground(new SendTask(account, modelId, text, aware, isNew, true,
+            toolsSupported));
     }
 
     private void regenerate(UUID userMessageId, String previousUserText) {
@@ -639,6 +687,7 @@ public class ChatView {
         Conversation conversation = current;
         ProviderAccount account = selectedAccount();
         String modelId = selectedModelId();
+        boolean toolsSupported = selectedModelSupportsTools();
         if (conversation == null || account == null || modelId == null) {
             addToolRow("Select a conversation, account, and model first.");
             return;
@@ -647,7 +696,8 @@ public class ChatView {
         composer.clear();
         // Branching keeps the superseded answer intact in the source conversation.
         String title = conversation.getTitle() + " (branch)";
-        background.execute(new BranchTask(conversation.getId(), userMessageId,
+        pendingToolsSupported = toolsSupported;
+        submitBackground(new BranchTask(conversation.getId(), userMessageId,
             previousUserText, title, account, modelId));
     }
 
@@ -671,10 +721,11 @@ public class ChatView {
         ToolAwareListener aware = new ToolAwareListener(listener);
         activeListener = listener;
         streamFinalized = false;
-        cancelRequested = false;
+        cancelRequested.set(false);
         setStreaming(true);
         // The branch already holds the prompt, so no user message is appended here.
-        background.execute(new SendTask(account, modelId, text, aware, false, false));
+        submitBackground(new SendTask(account, modelId, text, aware, false, false,
+            pendingToolsSupported));
     }
 
     private void cancel() {
@@ -684,7 +735,7 @@ public class ChatView {
             handle.cancel();
         }
         // A cancel can arrive before the provider returns its handle.
-        cancelRequested = true;
+        cancelRequested.set(true);
         finalizeStream();
         if (wasStreaming) {
             Ui.setStatus(statusLine, "Stopped. Your draft is still in the composer.");
@@ -714,7 +765,7 @@ public class ChatView {
         } else {
             renderFinalAnswer(answer);
         }
-        background.execute(new PersistAnswer(conversation, answer, usage, failed));
+        submitBackground(new PersistAnswer(conversation, answer, usage, failed));
     }
 
     private void hideSidebar() {
@@ -1009,18 +1060,21 @@ public class ChatView {
 
         public void onChunk(InferenceChunk chunk) {
             delegate.onChunk(chunk);
-            if (chunk == null || !InferenceChunk.TOOL_CALL.equals(chunk.getType())) {
+            if (chunk == null) {
                 return;
             }
-            String detail = chunk.getToolCallJson();
-            if (detail == null || detail.length() == 0) {
+            String detail;
+            if (InferenceChunk.TOOL_CALL.equals(chunk.getType())) {
+                try {
+                    ToolCall call = ToolCallParser.parse(chunk.getToolCallJson());
+                    detail = "Model requested " + call.getName();
+                } catch (java.io.IOException error) {
+                    detail = "A malformed tool request was blocked.";
+                }
+            } else if (InferenceChunk.TOOL_RESULT.equals(chunk.getType())) {
                 detail = chunk.getText();
-            }
-            if (detail == null) {
-                detail = "";
-            }
-            if (detail.length() > 120) {
-                detail = detail.substring(0, 120) + "...";
+            } else {
+                return;
             }
             Platform.runLater(new AddToolEvent(detail));
         }
@@ -1053,15 +1107,18 @@ public class ChatView {
         private final ToolAwareListener listener;
         private final boolean isNew;
         private final boolean appendUser;
+        private final boolean toolsSupported;
 
         SendTask(ProviderAccount accountValue, String modelValue, String textValue,
-                 ToolAwareListener listenerValue, boolean newValue, boolean appendUserValue) {
+                 ToolAwareListener listenerValue, boolean newValue, boolean appendUserValue,
+                 boolean toolsSupportedValue) {
             this.account = accountValue;
             this.modelId = modelValue;
             this.text = textValue;
             this.listener = listenerValue;
             this.isNew = newValue;
             this.appendUser = appendUserValue;
+            this.toolsSupported = toolsSupportedValue;
         }
 
         public void run() {
@@ -1114,14 +1171,27 @@ public class ChatView {
                     request.getMessages().add(new RequestMessage(role,
                         message.substring(Math.min(separator + 2, message.length()))));
                 }
-                InferenceHandle handle = state.getProviders().execute(request, listener);
-                activeHandle = handle;
-                if (cancelRequested) {
-                    handle.cancel();
+                ProviderAdapter adapter = state.getProviders().adapter(account);
+                ToolRegistry tools = null;
+                String workspace = state.getWorkspace().toRealPath().toString();
+                if (toolsSupported) {
+                    tools = state.toolsFor(workspace);
+                    request.setToolsJson(ChatToolRunner.toolSchemas(tools, adapter));
                 }
+                ChatToolRunner runner = new ChatToolRunner();
+                ApprovalHandler approvals = new ChatApprovalHandler(state, cancelRequested);
+                runner.run(request, adapter, tools, state.getPermissions(), approvals,
+                    workspace, listener, new ActiveHandleListener(), cancelRequested);
             } catch (Exception error) {
                 listener.onError(error);
+                listener.onComplete();
             }
+        }
+    }
+
+    private class ActiveHandleListener implements ChatToolRunner.HandleListener {
+        public void onHandle(InferenceHandle handle) {
+            activeHandle = handle;
         }
     }
 
@@ -1327,7 +1397,7 @@ public class ChatView {
             chooser.setTitle("Attach a file");
             File chosen = chooser.showOpenDialog(rootPane.getScene().getWindow());
             if (chosen != null) {
-                background.execute(new StoreAttachmentTask(chosen.toPath()));
+            submitBackground(new StoreAttachmentTask(chosen.toPath()));
             }
         }
     }
@@ -1379,8 +1449,15 @@ public class ChatView {
             }
             int index = newValue.intValue();
             if (index >= 0 && index < accountList.size()) {
-                background.execute(new LoadModels(accountList.get(index)));
+            submitBackground(new LoadModels(accountList.get(index)));
             }
+        }
+    }
+
+    private class ModelSelectionListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            updateToolAvailability();
         }
     }
 
@@ -1438,7 +1515,7 @@ public class ChatView {
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
         File target = chooser.showSaveDialog(rootPane.getScene().getWindow());
         if (target != null) {
-            background.execute(new ExportTask(conversation.getId(), target.toPath()));
+            submitBackground(new ExportTask(conversation.getId(), target.toPath()));
         }
     }
 
@@ -1451,7 +1528,7 @@ public class ChatView {
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
         File source = chooser.showOpenDialog(rootPane.getScene().getWindow());
         if (source != null) {
-            background.execute(new ImportTask(source.toPath()));
+            submitBackground(new ImportTask(source.toPath()));
         }
     }
 
@@ -1488,7 +1565,7 @@ public class ChatView {
             PromptPreset preset = new PromptPreset();
             preset.setName(name);
             preset.setPrompt(text);
-            background.execute(new SavePresetTask(preset));
+            submitBackground(new SavePresetTask(preset));
         }
     }
 
@@ -1567,7 +1644,7 @@ public class ChatView {
             }
             boolean next = !conversation.isPinned();
             conversation.setPinned(next);
-            background.execute(new UpdateFlagTask(conversation.getId(), next, true));
+            submitBackground(new UpdateFlagTask(conversation.getId(), next, true));
             addToolRow(next ? "Conversation pinned." : "Conversation unpinned.");
         }
     }
@@ -1580,7 +1657,7 @@ public class ChatView {
                 return;
             }
             conversation.setArchived(true);
-            background.execute(new UpdateFlagTask(conversation.getId(), true, false));
+            submitBackground(new UpdateFlagTask(conversation.getId(), true, false));
             addToolRow("Conversation archived.");
         }
     }
