@@ -37,12 +37,58 @@ public class KnowledgeService {
         this.repository.save(item);
     }
 
+    /** Adds a validated group of knowledge items as one persistence operation. */
+    public void addAll(List<KnowledgeItem> items) {
+        this.repository.saveAll(items);
+    }
+
     public KnowledgeItem find(UUID id) {
         return this.repository.find(id);
     }
 
     public List<KnowledgeItem> list(int limit, int offset) {
         return this.repository.list(limit, offset);
+    }
+
+    /** Lists active knowledge entries using the default updated-time order. */
+    public List<KnowledgeItem> listAll() {
+        return this.repository.list(false, false, null, "updated", false, Integer.MAX_VALUE, 0);
+    }
+
+    public List<KnowledgeItem> list(boolean favoritesOnly, boolean archivedOnly, String tag,
+                                    String sort, boolean ascending, int limit, int offset) {
+        return this.repository.list(favoritesOnly, archivedOnly, tag, sort,
+            ascending, limit, offset);
+    }
+
+    public List<KnowledgeItem> list(String query, boolean favoritesOnly, boolean archivedOnly,
+                                    String tag, String sort, boolean ascending, int limit, int offset) {
+        return this.repository.list(query, favoritesOnly, archivedOnly, tag, sort,
+            ascending, limit, offset);
+    }
+
+    public int count(boolean favoritesOnly, boolean archivedOnly, String tag) {
+        return this.repository.count(favoritesOnly, archivedOnly, tag);
+    }
+
+    public int count(String query, boolean favoritesOnly, boolean archivedOnly, String tag) {
+        return this.repository.count(query, favoritesOnly, archivedOnly, tag);
+    }
+
+    public List<String> tags() {
+        return this.repository.tags();
+    }
+
+    public boolean setFavorite(UUID id, boolean favorite) {
+        return this.repository.setFavorite(id, favorite);
+    }
+
+    public boolean setArchived(UUID id, boolean archived) {
+        return this.repository.setArchived(id, archived);
+    }
+
+    public boolean update(KnowledgeItem item) {
+        return this.repository.update(item);
     }
 
     public List<KnowledgeItem> search(String query, int limit, int offset) {
