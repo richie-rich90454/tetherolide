@@ -229,13 +229,19 @@ jobs:
             -Dmdep.outputFile=target/runtime-classpath-25.txt
 
       - name: Launch JavaFX 25 on JDK 25
-        run: >-
-          python3 scripts/verification/platform-startup.py
-          --java "${{ steps.java25.outputs.path }}/bin/java"
-          --classpath-file target/runtime-classpath-25.txt
-          --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
-          --vm-option=--enable-native-access=ALL-UNNAMED
-          --label "${{ matrix.platform }} / JDK 25 / JavaFX 25"
+        shell: bash
+        run: |
+          vm_options=(--vm-option=--enable-native-access=ALL-UNNAMED)
+          # The hosted Intel macOS VM aborts during JavaFX 25 Metal startup; exercise its ES2 compatibility path.
+          if [[ "${{ matrix.os }}" == "macos-15-intel" ]]; then
+            vm_options+=(--vm-option=-Dprism.order=es2)
+          fi
+          python3 scripts/verification/platform-startup.py \
+            --java "${{ steps.java25.outputs.path }}/bin/java" \
+            --classpath-file target/runtime-classpath-25.txt \
+            --output-directory "${{ runner.temp }}/tetherolide-platform-logs" \
+            "${vm_options[@]}" \
+            --label "${{ matrix.platform }} / JDK 25 / JavaFX 25"
 
       - name: Upload native startup and crash logs
         if: always()
