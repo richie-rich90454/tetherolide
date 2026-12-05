@@ -121,10 +121,11 @@ public final class AnthropicAdapter implements ProviderAdapter {
             List<RequestMessage> messages = request.getMessages();
             for (int index = 0; index < messages.size(); index++) {
                 RequestMessage message = messages.get(index);
-                generator.writeStartObject();
-                generator.writeStringField("role", anthropicRole(message.getRole()));
-                generator.writeStringField("content", message.getContent());
-                generator.writeEndObject();
+                if ("tool".equals(message.getRole())) {
+                    index = writeToolResults(generator, messages, index);
+                } else {
+                    writeMessage(generator, message);
+                }
             }
             generator.writeEndArray();
             String tools = request.getToolsJson();
@@ -147,6 +148,58 @@ public final class AnthropicAdapter implements ProviderAdapter {
             return "assistant";
         }
         return "user";
+    }
+
+    private void writeMessage(JsonGenerator generator, RequestMessage message)
+            throws IOException {
+        generator.writeStartObject();
+        generator.writeStringField("role", anthropicRole(message.getRole()));
+        if (message.getToolCalls().size() > 0) {
+            generator.writeArrayFieldStart("content");
+            if (message.getContent() != null && message.getContent().length() > 0) {
+                generator.writeStartObject();
+                generator.writeStringField("type", "text");
+                generator.writeStringField("text", message.getContent());
+                generator.writeEndObject();
+            }
+            for (int index = 0; index < message.getToolCalls().size(); index++) {
+                ToolCall call = message.getToolCalls().get(index);
+                generator.writeStartObject();
+                generator.writeStringField("type", "tool_use");
+                generator.writeStringField("id", call.getId());
+                generator.writeStringField("name", call.getName());
+                generator.writeFieldName("input");
+                generator.writeRawValue(call.getArguments());
+                generator.writeEndObject();
+            }
+            generator.writeEndArray();
+        } else {
+            generator.writeStringField("content", message.getContent());
+        }
+        generator.writeEndObject();
+    }
+
+    private int writeToolResults(JsonGenerator generator, List<RequestMessage> messages,
+            int start) throws IOException {
+        generator.writeStartObject();
+        generator.writeStringField("role", "user");
+        generator.writeArrayFieldStart("content");
+        int index = start;
+        while (index < messages.size() && "tool".equals(messages.get(index).getRole())) {
+            RequestMessage message = messages.get(index);
+            generator.writeStartObject();
+            generator.writeStringField("type", "tool_result");
+            generator.writeStringField("tool_use_id", message.getToolCallId());
+            generator.writeStringField("content", message.getContent());
+            if (message.isToolError()) {
+                generator.writeBooleanField("is_error", true);
+            }
+            generator.writeEndObject();
+            index++;
+        }
+        generator.writeEndArray();
+        generator.writeEndObject();
+        return index - 1;
     }
 
     private String decodeSse(InputStream stream, HttpInferenceHandle handle,
