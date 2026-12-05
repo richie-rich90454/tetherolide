@@ -17,6 +17,7 @@ import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -140,10 +141,12 @@ public class EditView {
         page.getChildren().add(createHeaderCard());
 
         leftColumn = new VBox(14);
-        leftColumn.getChildren().add(createTaskCard());
-        leftColumn.getChildren().add(approvalCard);
+        SectionCard taskCard = createTaskCard();
+        VBox.setVgrow(taskCard, Priority.ALWAYS);
+        leftColumn.getChildren().add(taskCard);
 
         rightColumn = new VBox(14);
+        rightColumn.getChildren().add(approvalCard);
         SectionCard timelineCard = createTimelineCard();
         VBox.setVgrow(timelineCard, Priority.ALWAYS);
         rightColumn.getChildren().add(timelineCard);
@@ -152,6 +155,7 @@ public class EditView {
         split = new SplitPane();
         split.getItems().add(leftColumn);
         split.getItems().add(rightColumn);
+        split.setDividerPositions(0.56);
         page.getChildren().add(split);
 
         ScrollPane scroller = new ScrollPane();
@@ -273,7 +277,7 @@ public class EditView {
         } else {
             if (split.getOrientation() != Orientation.HORIZONTAL) {
                 split.setOrientation(Orientation.HORIZONTAL);
-                split.setDividerPositions(0.46);
+                split.setDividerPositions(0.56);
             }
             leftColumn.setMinWidth(320);
             rightColumn.setMinWidth(360);
@@ -317,6 +321,7 @@ public class EditView {
     // shortcut: a cancelled or blank name leaves the project unchanged.
     private String askName(String title, String initial) {
         TextInputDialog dialog = new TextInputDialog(initial);
+        ThemeManager.install(dialog, state);
         dialog.setTitle(title);
         dialog.setHeaderText(null);
         dialog.setContentText("Name:");
