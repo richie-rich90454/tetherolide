@@ -491,6 +491,16 @@
     -fx-padding: 8 0 0 0;
 }
 
+.workspace-tool-toggle {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+    -fx-padding: 5 4 5 4;
+}
+
+.workspace-tool-toggle:hover {
+    -fx-text-fill: -t-text;
+}
+
 /* Edit */
 .workspace-bar {
     -fx-background-color: -t-surface;
