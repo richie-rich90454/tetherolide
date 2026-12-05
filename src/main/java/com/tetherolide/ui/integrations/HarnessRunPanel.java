@@ -41,7 +41,7 @@ public final class HarnessRunPanel {
     private final Button cancelButton = Ui.button("Cancel", "danger-button",
         new CancelHandler());
     private final TextArea output = new TextArea();
-    private final Label status = Ui.status("Ready");
+    private final Label status = Ui.status("");
     private final StringBuilder log = new StringBuilder();
     private volatile String activeSession = "";
     private volatile boolean running;
