@@ -62,13 +62,30 @@ final class ModelFactory {
             reported = new HashMap<String, String>(fields);
             reported.putAll(Json.object(nested));
         }
-        capabilities.setTools(Json.bool(first(reported.get("tools"),
-                reported.get("tool_support"), "false")));
-        capabilities.setStructuredOutput(Json.bool(first(reported.get("structured_output"),
-                "false")));
-        capabilities.setReasoning(Json.bool(first(reported.get("reasoning"), "false")));
-        capabilities.setVision(Json.bool(first(reported.get("vision"), "false")));
-        capabilities.setPromptCaching(Json.bool(first(reported.get("prompt_caching"), "false")));
+        String streaming = first(reported.get("streaming"));
+        if (streaming.length() > 0) {
+            capabilities.setStreaming(Json.bool(streaming));
+        }
+        String tools = first(reported.get("tools"), reported.get("tool_support"));
+        if (tools.length() > 0) {
+            capabilities.setTools(Json.bool(tools));
+        }
+        String structured = first(reported.get("structured_output"));
+        if (structured.length() > 0) {
+            capabilities.setStructuredOutput(Json.bool(structured));
+        }
+        String reasoning = first(reported.get("reasoning"));
+        if (reasoning.length() > 0) {
+            capabilities.setReasoning(Json.bool(reasoning));
+        }
+        String vision = first(reported.get("vision"));
+        if (vision.length() > 0) {
+            capabilities.setVision(Json.bool(vision));
+        }
+        String caching = first(reported.get("prompt_caching"));
+        if (caching.length() > 0) {
+            capabilities.setPromptCaching(Json.bool(caching));
+        }
         return capabilities;
     }
 
