@@ -37,4 +37,14 @@ public class ChatFlowWiringTest {
         Assertions.assertTrue(source.contains("updateToolAvailability()"));
         Assertions.assertTrue(source.contains("new ToolAwareListener(listener)"));
     }
+
+    @Test
+    public void typedToolHistoryIsPersistedAndRestoredIntoProviderMessages() throws IOException {
+        String source = new String(Files.readAllBytes(Paths.get(
+            "src/main/java/com/tetherolide/ui/chat/ChatView.java")), StandardCharsets.UTF_8);
+        Assertions.assertTrue(source.contains("appendToolCalls(conversationId, calls, assistantText)"));
+        Assertions.assertTrue(source.contains("appendToolResult(conversationId, call, content, error)"));
+        Assertions.assertTrue(source.contains("ToolMessageContent.toRequestMessage(stored)"));
+        Assertions.assertTrue(source.contains("addTypedToolMessage(message, previousUserText"));
+    }
 }
