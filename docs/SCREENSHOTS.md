@@ -13,7 +13,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/screenshots/capture.
 The script rebuilds the Maven classpath, compiles `scripts/screenshots/Capture.java`, starts the
 application with a fresh temporary data directory, waits for each scene to settle, snapshots it
 with `Scene.snapshot`, and verifies that every PNG has the expected dimensions and signature.
-It exits nonzero if any image is missing or invalid.
+It exits nonzero if any image is missing or invalid. CI runs the same capture on Windows and uploads
+the 20 screenshots as a reviewable workflow artifact.
 
 ## Inventory
 
@@ -32,7 +33,12 @@ It exits nonzero if any image is missing or invalid.
 | `diagnostics-dark-1440.png` | Diagnostics | 1440 x 900 |
 | `settings-dark-1440.png` | Settings | 1440 x 900 |
 | `chat-light-1440.png` | Chat, light theme | 1440 x 900 |
+| `edit-light-1440.png` | Edit workbench, light theme | 1440 x 900 |
+| `providers-light-1440.png` | Provider center, light theme | 1440 x 900 |
+| `integrations-light-1440.png` | Tools and integrations, light theme | 1440 x 900 |
+| `settings-light-1440.png` | Settings, light theme | 1440 x 900 |
 | `chat-narrow-700.png` | Chat with collapsed sidebar | 700 x 620 |
+| `library-narrow-700.png` | Knowledge library at a narrow window width | 700 x 620 |
 | `favicon-preview.png` | Rendered application mark | 256 x 256 |
 
 ## Chat
@@ -43,9 +49,13 @@ It exits nonzero if any image is missing or invalid.
 
 ![Chat at a narrow window width](screenshots/chat-narrow-700.png)
 
+![Knowledge library at a narrow window width](screenshots/library-narrow-700.png)
+
 ## Edit and agents
 
 ![Edit workbench](screenshots/edit-dark-1440.png)
+
+![Edit workbench in the light theme](screenshots/edit-light-1440.png)
 
 ![Agent center](screenshots/agents-dark-1440.png)
 
@@ -61,7 +71,11 @@ It exits nonzero if any image is missing or invalid.
 
 ![Provider center](screenshots/providers-dark-1440.png)
 
+![Provider center in the light theme](screenshots/providers-light-1440.png)
+
 ![Tools and integrations](screenshots/integrations-dark-1440.png)
+
+![Tools and integrations in the light theme](screenshots/integrations-light-1440.png)
 
 ## Usage, data, diagnostics and settings
 
@@ -72,6 +86,8 @@ It exits nonzero if any image is missing or invalid.
 ![Diagnostics](screenshots/diagnostics-dark-1440.png)
 
 ![Settings](screenshots/settings-dark-1440.png)
+
+![Settings in the light theme](screenshots/settings-light-1440.png)
 
 ## Brand
 
