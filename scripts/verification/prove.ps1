@@ -38,8 +38,9 @@ function Invoke-TimedProcess([string]$Name, [string]$FileName, [string[]]$Argume
 }
 
 function Invoke-PowerShellScript([string]$Name, [string]$RelativePath, [string[]]$Arguments = @(), [int]$LimitSeconds = $TimeoutSeconds) {
-    $command = Get-Command powershell -ErrorAction SilentlyContinue
-    if (-not $command) { $command = Get-Command pwsh -ErrorAction Stop }
+    # CI and the project scripts use PowerShell 7; prefer it when both shells exist.
+    $command = Get-Command pwsh -ErrorAction SilentlyContinue
+    if (-not $command) { $command = Get-Command powershell -ErrorAction Stop }
     $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $RelativePath) + $Arguments
     return Invoke-TimedProcess $Name $command.Source $argsList $LimitSeconds
 }
