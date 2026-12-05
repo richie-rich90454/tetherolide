@@ -14,6 +14,7 @@ import com.tetherolide.provider.Json;
 import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.provider.RequestMessage;
 import com.tetherolide.provider.StreamListener;
+import com.tetherolide.provider.ToolCall;
 import com.tetherolide.conversation.ChatToolRunner.HandleListener;
 import com.tetherolide.tool.SimpleToolRegistry;
 import com.tetherolide.tool.Tool;
@@ -24,6 +25,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -32,17 +35,31 @@ import org.junit.jupiter.api.Test;
 public final class ChatToolRunnerTest {
 
     @Test
+    public void completedHandleWithoutFinalCallbackStillHonorsTheTurnTimeout()
+            throws InterruptedException {
+        long start = System.nanoTime();
+        boolean completed = ChatToolRunner.awaitCompletion(new CompletedHandle(),
+            new CountDownLatch(1), new AtomicBoolean(false), 600, TimeUnit.MILLISECONDS);
+        long elapsed = System.nanoTime() - start;
+
+        Assertions.assertFalse(completed);
+        Assertions.assertTrue(elapsed < TimeUnit.MILLISECONDS.toNanos(1100),
+            "A missing completion callback must not extend the configured timeout.");
+    }
+
+    @Test
     public void executesReadToolAndFeedsItsResultIntoTheNextModelTurn() throws Exception {
         Path workspace = Files.createTempDirectory("tetherolide-chat-tools-");
         RecordingTool tool = new RecordingTool("read_file", "read");
         SimpleToolRegistry tools = registry(tool);
         ScriptedAdapter adapter = new ScriptedAdapter("read_file", "note.txt");
         RecordingListener listener = new RecordingListener();
+        RecordingHistory history = new RecordingHistory();
         InferenceRequest request = request();
 
         new ChatToolRunner().run(request, adapter, tools, new DefaultPermissionEngine(),
             new RejectApproval(), workspace.toString(), listener, new IgnoreHandle(),
-            new AtomicBoolean(false));
+            new AtomicBoolean(false), history);
 
         Assertions.assertEquals(1, tool.executions);
         Assertions.assertEquals(2, adapter.turns);
@@ -55,6 +72,10 @@ public final class ChatToolRunnerTest {
         Assertions.assertEquals("call-1", result.getToolCallId());
         Assertions.assertEquals("read_file", result.getToolName());
         Assertions.assertEquals("fixture file body", result.getContent());
+        Assertions.assertEquals(1, history.calls.size());
+        Assertions.assertEquals("call-1", history.calls.get(0).getId());
+        Assertions.assertEquals(1, history.results.size());
+        Assertions.assertEquals("fixture file body", history.results.get(0));
         Files.deleteIfExists(workspace);
     }
 
@@ -217,6 +238,19 @@ public final class ChatToolRunnerTest {
 
         public void onComplete() {
             completions++;
+        }
+    }
+
+    private static final class RecordingHistory implements ChatToolRunner.ToolEventSink {
+        private final List<ToolCall> calls = new ArrayList<ToolCall>();
+        private final List<String> results = new ArrayList<String>();
+
+        public void onToolCalls(List<ToolCall> values, String assistantText) {
+            calls.addAll(values);
+        }
+
+        public void onToolResult(ToolCall call, String content, boolean error) {
+            results.add(content);
         }
     }
 
