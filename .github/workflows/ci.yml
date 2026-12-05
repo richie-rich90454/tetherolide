@@ -232,9 +232,9 @@ jobs:
         shell: bash
         run: |
           vm_options=(--vm-option=--enable-native-access=ALL-UNNAMED)
-          # The hosted Intel macOS VM aborts during JavaFX 25 Metal startup; exercise its ES2 compatibility path.
+          # The hosted Intel macOS VM aborts in Metal and exposes no usable ES2 device; keep this smoke on Prism SW.
           if [[ "${{ matrix.os }}" == "macos-15-intel" ]]; then
-            vm_options+=(--vm-option=-Dprism.order=es2)
+            vm_options+=(--vm-option=-Dprism.order=sw)
           fi
           python3 scripts/verification/platform-startup.py \
             --java "${{ steps.java25.outputs.path }}/bin/java" \
