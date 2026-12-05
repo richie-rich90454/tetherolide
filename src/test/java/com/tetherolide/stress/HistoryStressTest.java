@@ -16,6 +16,7 @@ public class HistoryStressTest {
 
     private static final int PAGE_SIZE = 50;
     private static final int SAMPLE_COUNT = 5;
+    private static final int BATCH_SIZE = 5000;
 
     @Test
     public void paginatedHistoryStaysBoundedAndSearchFindsSampledMessages() throws Exception {
@@ -34,16 +35,7 @@ public class HistoryStressTest {
             Runtime runtime = Runtime.getRuntime();
             long heapBefore = runtime.totalMemory() - runtime.freeMemory();
             long appendStart = System.nanoTime();
-            ArrayList<ChatMessage> batch = new ArrayList<ChatMessage>();
-            for (int index = 0; index < total; index++) {
-                ChatMessage message = new ChatMessage();
-                message.setConversationId(conversationId);
-                message.setRole(index % 2 == 0 ? "user" : "assistant");
-                message.setText("history payload marker anchor" + index);
-                message.setCreatedAt(1000L + index);
-                batch.add(message);
-            }
-            repository.appendMessages(batch);
+            appendHistory(repository, conversationId, total);
             long appendElapsed = System.nanoTime() - appendStart;
             long heapAfter = runtime.totalMemory() - runtime.freeMemory();
             System.out.println("[stress] appended " + total + " messages in "
@@ -84,5 +76,36 @@ public class HistoryStressTest {
             }
             StressFiles.delete(directory);
         }
+    }
+
+    private static void appendHistory(ConversationRepository repository, UUID conversationId,
+                                      int total) {
+        int inserted = 0;
+        while (inserted < total) {
+            int count = Math.min(BATCH_SIZE, total - inserted);
+            ArrayList<ChatMessage> batch = new ArrayList<ChatMessage>(count);
+            for (int offset = 0; offset < count; offset++) {
+                int index = inserted + offset;
+                ChatMessage message = new ChatMessage();
+                message.setConversationId(conversationId);
+                message.setRole(index % 2 == 0 ? "user" : "assistant");
+                message.setText(sampledIndex(index, total)
+                    ? "history payload marker anchor" + index
+                    : "history payload marker");
+                message.setCreatedAt(1000L + index);
+                batch.add(message);
+            }
+            Assertions.assertEquals(count, repository.appendMessages(batch));
+            inserted += count;
+        }
+    }
+
+    private static boolean sampledIndex(int index, int total) {
+        for (int sample = 0; sample < SAMPLE_COUNT; sample++) {
+            if (index == (sample * total) / SAMPLE_COUNT) {
+                return true;
+            }
+        }
+        return false;
     }
 }
