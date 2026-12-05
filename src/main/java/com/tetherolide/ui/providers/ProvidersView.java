@@ -17,6 +17,7 @@ import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -24,7 +25,6 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
-import javafx.geometry.Insets;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -78,21 +78,21 @@ public class ProvidersView {
         "Add a provider account below to connect an inference endpoint.");
     private final EmptyState modelEmpty = new EmptyState("models", "No discovered models",
         "Select an account, then choose Discover models.");
-    private final Label status = new Label("Ready");
+    private final Label status = new Label("");
     private final Button addButton = Ui.button("Add account", "primary-button", new AddHandler());
-    private final Button signInButton = Ui.button("Start sign-in", "ghost-button",
+    private final Button signInButton = Ui.button("Start sign-in", "subtle-button",
         new SignInHandler());
-    private final Button discoverButton = Ui.button("Discover models", "ghost-button",
+    private final Button discoverButton = Ui.button("Discover models", "subtle-button",
         new DiscoverHandler());
     private final Button deleteButton = Ui.button("Delete account", "danger-button",
         new DeleteHandler());
-    private final Button ollamaButton = Ui.button("Ollama", "ghost-button",
+    private final Button ollamaButton = Ui.button("Ollama", "subtle-button",
         new LocalRuntimeHandler("ollama", "Ollama (local)", "http://localhost:11434"));
-    private final Button lmStudioButton = Ui.button("LM Studio", "ghost-button",
+    private final Button lmStudioButton = Ui.button("LM Studio", "subtle-button",
         new LocalRuntimeHandler("lmstudio", "LM Studio (local)", "http://localhost:1234"));
-    private final Button localAiButton = Ui.button("LocalAI / llama.cpp", "ghost-button",
+    private final Button localAiButton = Ui.button("LocalAI / llama.cpp", "subtle-button",
         new LocalRuntimeHandler("localai", "LocalAI (local)", "http://localhost:8080"));
-    private final Button vllmButton = Ui.button("vLLM", "ghost-button",
+    private final Button vllmButton = Ui.button("vLLM", "subtle-button",
         new LocalRuntimeHandler("vllm", "vLLM (local)", "http://localhost:8000"));
     // A bounded queue keeps rapid clicks from stacking credential and database work.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
@@ -161,23 +161,28 @@ public class ProvidersView {
         scroll.getStyleClass().add("page");
         scroll.setFitToWidth(true);
 
-        VBox inner = new VBox(18);
+        VBox inner = new VBox();
         inner.getStyleClass().add("page-inner");
-        inner.setMaxWidth(1100);
-        inner.setPadding(new Insets(24));
         inner.getChildren().add(new PageHeader("Providers",
-            "Accounts, endpoints and dynamically discovered models", null));
+            "Connect model services, manage credentials, and inspect available models.", null));
         inner.getChildren().add(new SectionCard("Local runtimes",
-            "Connect a server already running on this machine; discovery verifies it is reachable.",
+            "Connect to an inference server already running on this machine.",
             new HBox(8, ollamaButton, lmStudioButton, localAiButton, vllmButton)));
-        inner.getChildren().add(new SectionCard("Add an account",
-            "Credentials are stored encrypted and are never shown again after entry.",
-            formHost));
-        inner.getChildren().add(new SectionCard("Configured accounts",
+        VBox accountColumn = new VBox(14);
+        accountColumn.getStyleClass().add("workspace-column");
+        accountColumn.getChildren().add(new SectionCard("Connect an account",
+            "Credentials are stored encrypted and are never shown again after entry.", formHost));
+        VBox inventoryColumn = new VBox(14);
+        inventoryColumn.getStyleClass().add("workspace-column");
+        inventoryColumn.getChildren().add(new SectionCard("Configured accounts",
             "Select an account to inspect its discovered models.", accountContent));
-        inner.getChildren().add(new SectionCard("Discovered models",
-            "Models come from the provider catalog; nothing is hardcoded here.",
-            modelContent));
+        inventoryColumn.getChildren().add(new SectionCard("Discovered models",
+            "Models are loaded from the selected provider account.", modelContent));
+        HBox accountsWorkspace = new HBox(16, accountColumn, inventoryColumn);
+        accountsWorkspace.getStyleClass().add("workspace-columns");
+        HBox.setHgrow(accountColumn, Priority.ALWAYS);
+        HBox.setHgrow(inventoryColumn, Priority.ALWAYS);
+        inner.getChildren().add(accountsWorkspace);
         inner.getChildren().add(status);
 
         scroll.setContent(inner);
@@ -391,6 +396,7 @@ public class ProvidersView {
             showReadOnly("Authorize in your browser", "Open this URL, sign in, then paste the "
                 + "code from your redirect URL.\n\n" + url);
             TextInputDialog input = new TextInputDialog();
+            ThemeManager.install(input, state);
             input.setTitle("Authorization code");
             input.setHeaderText("Paste the authorization code from the redirect URL");
             String code = input.showAndWait().orElse("");
@@ -411,6 +417,7 @@ public class ProvidersView {
 
     private void showReadOnly(String title, String message) {
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        ThemeManager.install(dialog, state);
         dialog.setTitle(title);
         dialog.getDialogPane().getButtonTypes().add(ButtonType.OK);
         TextArea text = new TextArea(message);
