@@ -21,9 +21,11 @@ import com.tetherolide.policy.PermissionDecision;
 import com.tetherolide.policy.PermissionEngine;
 import com.tetherolide.policy.PermissionOutcome;
 import com.tetherolide.policy.PermissionRequest;
+import com.tetherolide.policy.ToolOperation;
 import com.tetherolide.provider.InferenceRequest;
 import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.RequestMessage;
+import com.tetherolide.provider.ToolSchemaBuilder;
 import com.tetherolide.tool.Tool;
 import com.tetherolide.tool.ToolResult;
 import java.nio.charset.StandardCharsets;
@@ -320,7 +322,7 @@ public class AgentExecutionTask implements Runnable {
         permission.setWorkspace(workspace == null ? "" : workspace);
         permission.setAgentId(Ids.text(run.getId()));
         permission.setTool(call.getName());
-        permission.setOperation(operationName(call.getName()));
+        permission.setOperation(ToolOperation.forCall(call.getName(), call.getArguments()));
         String path = AgentJson.field(call.getArguments(), "path");
         if (path.length() == 0) {
             path = AgentJson.field(call.getArguments(), "file_path");
@@ -505,25 +507,6 @@ public class AgentExecutionTask implements Runnable {
             + quote(tool) + ",\"result\":" + quote(result) + "}");
     }
 
-    private String operationName(String tool) {
-        if (DELEGATE_TOOL.equals(tool)) {
-            return "delegate";
-        }
-        if (tool.startsWith("read") || tool.startsWith("list") || tool.startsWith("search")) {
-            return "read";
-        }
-        if ("git".equals(tool)) {
-            return "inspect";
-        }
-        if ("run_command".equals(tool)) {
-            return "execute";
-        }
-        if ("delete_file".equals(tool)) {
-            return "delete";
-        }
-        return "write";
-    }
-
     private boolean isOutside(String workspace, String path) {
         if (path == null || path.length() == 0) {
             return false;
@@ -545,6 +528,7 @@ public class AgentExecutionTask implements Runnable {
 
     private String toolSchemas() {
         StringBuilder builder = new StringBuilder("[");
+        String protocol = request.getAdapter().descriptor().getProtocol();
         boolean first = true;
         if (request.getTools() != null) {
             List<Tool> tools = request.getTools().all();
@@ -554,22 +538,32 @@ public class AgentExecutionTask implements Runnable {
                 }
                 first = false;
                 Tool tool = tools.get(index);
-                builder.append("{\"name\":").append(quote(tool.name()))
-                    .append(",\"description\":").append(quote(tool.description()))
-                    .append(",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"},\"arguments\":{\"type\":\"string\"}}}}");
+                try {
+                    builder.append(ToolSchemaBuilder.definition(protocol, tool.name(),
+                        tool.description(), tool.inputSchemaJson()));
+                } catch (java.io.IOException error) {
+                    throw new IllegalStateException("A native tool schema is invalid", error);
+                }
             }
         }
         if (!first) {
             builder.append(',');
         }
-        builder.append("{\"name\":\"").append(DELEGATE_TOOL)
-            .append("\",\"description\":\"Delegate one bounded subtask to an independent child "
-            + "agent and receive its aggregated result. Depth is limited to two and "
-            + "concurrency is bounded.\",\"parameters\":{\"type\":\"object\","
-            + "\"properties\":{\"task\":{\"type\":\"string\"},\"model_id\":{\"type\":\"string\"},"
-            + "\"max_iterations\":{\"type\":\"string\"},\"timeout_seconds\":{\"type\":\"string\"},"
-            + "\"max_output_tokens\":{\"type\":\"string\"},\"max_tool_calls\":{\"type\":\"string\"}},"
-            + "\"required\":[\"task\"]}}");
+        String delegateSchema = "{\"type\":\"object\",\"properties\":{"
+            + "\"task\":{\"type\":\"string\"},\"model_id\":{\"type\":\"string\"},"
+            + "\"max_iterations\":{\"type\":\"string\"},"
+            + "\"timeout_seconds\":{\"type\":\"string\"},"
+            + "\"max_output_tokens\":{\"type\":\"string\"},"
+            + "\"max_tool_calls\":{\"type\":\"string\"}},\"required\":[\"task\"]}";
+        String description = "Delegate one bounded subtask to an independent child agent "
+            + "and receive its aggregated result. Depth is limited to two and concurrency "
+            + "is bounded.";
+        try {
+            builder.append(ToolSchemaBuilder.definition(protocol, DELEGATE_TOOL,
+                description, delegateSchema));
+        } catch (java.io.IOException error) {
+            throw new IllegalStateException("The subagent tool schema is invalid", error);
+        }
         return builder.append(']').toString();
     }
 
