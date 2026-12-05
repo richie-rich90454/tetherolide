@@ -10,6 +10,7 @@ import com.tetherolide.context.RetrievedItem;
 import com.tetherolide.conversation.advanced.ConversationExporter;
 import com.tetherolide.conversation.advanced.ConversationFlags;
 import com.tetherolide.conversation.ChatToolRunner;
+import com.tetherolide.conversation.ToolMessageContent;
 import com.tetherolide.domain.Attachment;
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
@@ -978,9 +979,13 @@ public class ChatView {
                 ChatMessage message = loaded.get(index);
                 String role = message.getRole();
                 if ("tool".equals(role)) {
-                    addToolRow(message.getText());
+                    if (!addTypedToolMessage(message, previousUserText, previousUserId)) {
+                        addToolRow(message.getText());
+                    }
                 } else if ("assistant".equals(role)) {
-                    addAssistantMarkdownCard(message.getText(), previousUserText, previousUserId);
+                    if (!addTypedToolMessage(message, previousUserText, previousUserId)) {
+                        addAssistantMarkdownCard(message.getText(), previousUserText, previousUserId);
+                    }
                 } else {
                     String text = message.getText();
                     addUserCard(text);
@@ -997,6 +1002,88 @@ public class ChatView {
                 beginRegeneration();
             }
         }
+    }
+
+    private boolean addTypedToolMessage(ChatMessage message, String previousUserText,
+                                        UUID previousUserId) {
+        try {
+            List<ToolMessageContent.Part> parts = ToolMessageContent.parse(message.getContentJson());
+            if (parts.isEmpty()) {
+                return false;
+            }
+            for (int index = 0; index < parts.size(); index++) {
+                ToolMessageContent.Part part = parts.get(index);
+                if ("text".equals(part.getType())) {
+                    addAssistantMarkdownCard(part.getContent(), previousUserText, previousUserId);
+                    continue;
+                }
+                VBox card = new VBox(6);
+                card.getStyleClass().add("message-tool");
+                Label summary = new Label(ToolMessageContent.summary(part));
+                summary.getStyleClass().addAll("message-text", "label-muted");
+                summary.setWrapText(true);
+
+                String detailName = "tool_call".equals(part.getType())
+                    ? "Arguments" : (part.isError() ? "Error result" : "Result");
+                String detailText = "tool_call".equals(part.getType())
+                    ? part.getArguments() : part.getContent();
+                Label detailLabel = new Label(detailName);
+                detailLabel.getStyleClass().add("label-muted");
+                TextArea detail = new TextArea(detailText);
+                detail.setEditable(false);
+                detail.setWrapText(true);
+                detail.setPrefRowCount(3);
+                detail.setMaxHeight(160);
+                VBox contents = new VBox(5, detailLabel, detail);
+                contents.setVisible(false);
+                contents.setManaged(false);
+
+                Button toggle = new Button("Show details");
+                toggle.getStyleClass().add("ghost-button");
+                toggle.setOnAction(new EventHandler<ActionEvent>() {
+                    @Override
+                    public void handle(ActionEvent event) {
+                        boolean showing = !contents.isVisible();
+                        contents.setVisible(showing);
+                        contents.setManaged(showing);
+                        toggle.setText(showing ? "Hide details" : "Show details");
+                    }
+                });
+                FocusSupport.install(toggle, "Show tool call details");
+                card.getChildren().addAll(summary, toggle, contents);
+                messages.getChildren().add(card);
+            }
+            messageScroll.setVvalue(1.0);
+            return true;
+        } catch (java.io.IOException error) {
+            return false;
+        }
+    }
+
+    private RequestMessage requestMessage(String formatted, List<ChatMessage> history) {
+        int separator = formatted.indexOf(':');
+        String roleText = separator < 0 ? "user" : formatted.substring(0, separator);
+        String role = "assistant".equals(roleText) || "tool".equals(roleText)
+            ? roleText : "user";
+        String content = separator < 0 ? formatted : formatted.substring(separator + 2);
+        RequestMessage request = new RequestMessage(role, content);
+        ChatMessage stored = null;
+        for (int index = history.size() - 1; index >= 0; index--) {
+            ChatMessage candidate = history.get(index);
+            if (role.equals(candidate.getRole()) && content.equals(candidate.getText())) {
+                stored = candidate;
+                break;
+            }
+        }
+        if (stored == null) {
+            return request;
+        }
+        try {
+            return ToolMessageContent.toRequestMessage(stored);
+        } catch (java.io.IOException error) {
+            // Preserve the readable text if a future content version is not understood here.
+        }
+        return request;
     }
 
     private class ConversationCreated implements Runnable {
@@ -1165,11 +1252,7 @@ public class ChatView {
                     summary, retrieved, history, 32000);
                 request.setSystemInstruction(context.getPrefix());
                 for (int index = 0; index < context.getMessages().size(); index++) {
-                    String message = context.getMessages().get(index);
-                    String role = message.startsWith("assistant: ") ? "assistant" : "user";
-                    int separator = message.indexOf(':');
-                    request.getMessages().add(new RequestMessage(role,
-                        message.substring(Math.min(separator + 2, message.length()))));
+                    request.getMessages().add(requestMessage(context.getMessages().get(index), history));
                 }
                 ProviderAdapter adapter = state.getProviders().adapter(account);
                 ToolRegistry tools = null;
@@ -1180,8 +1263,22 @@ public class ChatView {
                 }
                 ChatToolRunner runner = new ChatToolRunner();
                 ApprovalHandler approvals = new ChatApprovalHandler(state, cancelRequested);
+                final UUID conversationId = conversation.getId();
+                ChatToolRunner.ToolEventSink historySink = new ChatToolRunner.ToolEventSink() {
+                    public void onToolCalls(List<ToolCall> calls, String assistantText)
+                            throws java.io.IOException {
+                        state.getConversations()
+                            .appendToolCalls(conversationId, calls, assistantText);
+                    }
+
+                    public void onToolResult(ToolCall call, String content, boolean error)
+                            throws java.io.IOException {
+                        state.getConversations()
+                            .appendToolResult(conversationId, call, content, error);
+                    }
+                };
                 runner.run(request, adapter, tools, state.getPermissions(), approvals,
-                    workspace, listener, new ActiveHandleListener(), cancelRequested);
+                    workspace, listener, new ActiveHandleListener(), cancelRequested, historySink);
             } catch (Exception error) {
                 listener.onError(error);
                 listener.onComplete();
@@ -1285,6 +1382,20 @@ public class ChatView {
                 }
                 if (usage != null) {
                     state.getCacheMetrics().record(usage);
+                }
+                if (!failed && conversation != null) {
+                    List<ChatMessage> stored = state.getConversations()
+                        .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
+                    Platform.runLater(new Runnable() {
+                        @Override
+                        public void run() {
+                            Conversation selected = current;
+                            if (selected != null
+                                    && selected.getId().equals(conversation.getId())) {
+                                new PopulateMessages(stored, conversation.getId()).run();
+                            }
+                        }
+                    });
                 }
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not save response: "
