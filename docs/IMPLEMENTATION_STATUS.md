@@ -7,6 +7,7 @@ Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verifi
 | Subsystem | Status | Location | Tests | Known issues |
 |---|---|---|---|---|
 | Maven build, wrapper, GPL license | VERIFIED | `pom.xml`, `mvnw`, `LICENSE` | compile + full suite; zero-warning `-Xlint:all -Werror` test-compile | none |
+| Application-wide UI redesign | IMPLEMENTED | `ui/shell`, `ui/theme`, `ui/library`, shared styles, all workspace views | `mvn compile`; 28 selected knowledge, migration, wiring, shortcut and accessibility tests; 15 valid JavaFX snapshots at 700 and 1440 px | `DataViewCleanupTest` hit sandbox `AccessDeniedException` during a temp-file rename; full suite not rerun for this redesign; snapshots use an empty temporary library |
 | Shared domain contracts | VERIFIED | `domain` | full suite | none |
 | AP CSA syntax enforcement | VERIFIED | `quality/ApCsaSyntaxTest` | 1 test | scans all Java sources |
 | H2 migrations V1–V3, repositories, attachments, backups | VERIFIED | `storage`, `database/migrations` | 19 tests | backup rotation deletes old backups beyond configured count |
