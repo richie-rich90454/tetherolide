@@ -3,3 +3,4 @@ V1__initial.sql
 V2__knowledge.sql
 V3__projects.sql
 V4__knowledge_library_state.sql
+V5__model_capability_knowledge.sql
