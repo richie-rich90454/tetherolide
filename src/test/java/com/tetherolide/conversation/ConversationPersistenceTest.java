@@ -3,11 +3,14 @@ package com.tetherolide.conversation;
 import com.tetherolide.conversation.advanced.ConversationBrancher;
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
+import com.tetherolide.provider.RequestMessage;
+import com.tetherolide.provider.ToolCall;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -76,6 +79,51 @@ public final class ConversationPersistenceTest {
         Assertions.assertEquals(4, afterRestart.size());
         Assertions.assertEquals("user", afterRestart.get(0).getRole());
         Assertions.assertEquals("assistant", afterRestart.get(1).getRole());
+    }
+
+    @Test
+    public void toolCallsAndResultsPersistAsTypedContentAcrossRestart() throws Exception {
+        Conversation conversation = this.conversations.create("Tool history", "chat");
+        ToolCall call = new ToolCall("call-1", "read_file", "{\"path\":\"note.txt\"}");
+        this.conversations.appendToolCalls(conversation.getId(), Collections.singletonList(call),
+            "Checking the note before replying.");
+        this.conversations.appendToolResult(conversation.getId(), call,
+            "fixture file body", false);
+
+        this.database.close();
+        this.database = new Database(this.directory);
+        this.database.migrate();
+        ConversationService restarted =
+            new ConversationService(new ConversationRepository(this.database));
+        List<ChatMessage> stored = restarted.messages(conversation.getId(), 100, Long.MAX_VALUE);
+        Assertions.assertEquals(2, stored.size());
+        Assertions.assertEquals("assistant", stored.get(0).getRole());
+        List<ToolMessageContent.Part> calls = ToolMessageContent.parse(stored.get(0).getContentJson());
+        Assertions.assertEquals(2, calls.size());
+        Assertions.assertEquals("text", calls.get(0).getType());
+        Assertions.assertEquals("Checking the note before replying.", calls.get(0).getContent());
+        Assertions.assertEquals("tool_call", calls.get(1).getType());
+        Assertions.assertEquals("call-1", calls.get(1).getCallId());
+        Assertions.assertEquals("read_file", calls.get(1).getName());
+        Assertions.assertEquals("{\"path\":\"note.txt\"}", calls.get(1).getArguments());
+        RequestMessage restoredCall = ToolMessageContent.toRequestMessage(stored.get(0));
+        Assertions.assertEquals("assistant", restoredCall.getRole());
+        Assertions.assertEquals("call-1", restoredCall.getToolCalls().get(0).getId());
+        Assertions.assertEquals("Checking the note before replying.", restoredCall.getContent());
+
+        Assertions.assertEquals("tool", stored.get(1).getRole());
+        List<ToolMessageContent.Part> results =
+            ToolMessageContent.parse(stored.get(1).getContentJson());
+        Assertions.assertEquals(1, results.size());
+        Assertions.assertEquals("tool_result", results.get(0).getType());
+        Assertions.assertEquals("call-1", results.get(0).getCallId());
+        Assertions.assertEquals("read_file", results.get(0).getName());
+        Assertions.assertEquals("fixture file body", results.get(0).getContent());
+        Assertions.assertFalse(results.get(0).isError());
+        RequestMessage restoredResult = ToolMessageContent.toRequestMessage(stored.get(1));
+        Assertions.assertEquals("tool", restoredResult.getRole());
+        Assertions.assertEquals("call-1", restoredResult.getToolCallId());
+        Assertions.assertEquals("fixture file body", restoredResult.getContent());
     }
 
     @Test
