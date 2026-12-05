@@ -36,6 +36,11 @@ public final class AppIcons {
             group.getChildren().add(outline(3, 3, 6, 14));
             group.getChildren().add(outline(10, 3, 6, 14));
             group.getChildren().add(stroke(3, 3, 9, 2));
+        } else if ("document".equals(name)) {
+            group.getChildren().add(outline(4, 2, 12, 16));
+            group.getChildren().add(stroke(7, 8, 13, 8));
+            group.getChildren().add(stroke(7, 11, 13, 11));
+            group.getChildren().add(stroke(7, 14, 11, 14));
         } else if ("providers".equals(name)) {
             group.getChildren().add(dot(10, 6));
             group.getChildren().add(stroke(10, 9, 10, 17));
@@ -88,6 +93,13 @@ public final class AppIcons {
         } else if ("star".equals(name)) {
             group.getChildren().add(polygon(10, 2, 12, 8, 18, 8, 13, 12, 15, 18,
                 10, 14, 5, 18, 7, 12, 2, 8, 8, 8));
+        } else if ("star-filled".equals(name)) {
+            group.getChildren().add(filledPolygon(10, 2, 12, 8, 18, 8, 13, 12, 15, 18,
+                10, 14, 5, 18, 7, 12, 2, 8, 8, 8));
+        } else if ("more".equals(name)) {
+            group.getChildren().add(dot(4, 10));
+            group.getChildren().add(dot(10, 10));
+            group.getChildren().add(dot(16, 10));
         } else if ("archive".equals(name)) {
             group.getChildren().add(outline(3, 5, 14, 12));
             group.getChildren().add(stroke(2, 3, 18, 3));
@@ -132,6 +144,12 @@ public final class AppIcons {
     private static Polygon polygon(double... points) {
         Polygon shape = new Polygon(points);
         shape.getStyleClass().add("icon-stroke");
+        return shape;
+    }
+
+    private static Polygon filledPolygon(double... points) {
+        Polygon shape = new Polygon(points);
+        shape.getStyleClass().add("icon-fill");
         return shape;
     }
 }
