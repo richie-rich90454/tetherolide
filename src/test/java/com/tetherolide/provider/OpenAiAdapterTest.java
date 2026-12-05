@@ -12,6 +12,7 @@ import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.domain.TokenUsage;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -58,6 +59,8 @@ class OpenAiAdapterTest {
             assertTrue(models.get(0).getMetadataJson().contains("owned_by"));
             assertTrue(models.get(0).getCapabilities().isStreaming());
             assertFalse(models.get(0).getCapabilities().isTools());
+            assertTrue(models.get(0).getCapabilities().isStreamingKnown());
+            assertFalse(models.get(0).getCapabilities().isToolsKnown());
             assertEquals("Bearer sk-test", handler.authorization);
             ModelCapabilities capabilities = adapter.capabilities(account, "second-model")
                     .toCompletableFuture().get(5, TimeUnit.SECONDS);
@@ -66,6 +69,22 @@ class OpenAiAdapterTest {
         } finally {
             server.stop();
         }
+    }
+
+    @Test
+    void discoveryKeepsExplicitFalseSeparateFromUnknown() throws Exception {
+        ProviderDescriptor provider = new ProviderDescriptor();
+        provider.setId("fixture");
+        ProviderAccount account = account();
+        List<ModelDescriptor> models = ModelFactory.fromArray(
+            "{\"data\":[{\"id\":\"known\",\"capabilities\":{"
+            + "\"tools\":false,\"vision\":true}}]}", provider, account);
+        ModelCapabilities capabilities = models.get(0).getCapabilities();
+        assertFalse(capabilities.isTools());
+        assertTrue(capabilities.isToolsKnown());
+        assertTrue(capabilities.isVision());
+        assertTrue(capabilities.isVisionKnown());
+        assertFalse(capabilities.isReasoningKnown());
     }
 
     @Test
@@ -113,6 +132,48 @@ class OpenAiAdapterTest {
             assertEquals("Complete answer", text(listener, InferenceChunk.DELTA));
             assertEquals("stop", first(listener, InferenceChunk.DONE).getFinishReason());
             assertFalse(handler.requestBody.contains("\"stream\""));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    void serializesToolCallAndMatchingResultForTheNextTurn() throws Exception {
+        StubHandler handler = new StubHandler();
+        handler.responseBody = NON_STREAM;
+        TestHttpServer server = new TestHttpServer(handler);
+        try {
+            OpenAiCompatibleAdapter adapter = new OpenAiCompatibleAdapter(
+                descriptor(server.baseUrl()), store());
+            InferenceRequest request = request(account(), false);
+            RequestMessage assistant = new RequestMessage("assistant", "I will inspect the file.");
+            assistant.getToolCalls().add(new ToolCall("call_1", "read_file",
+                "{\"path\":\"note.txt\"}"));
+            request.getMessages().add(assistant);
+            RequestMessage result = new RequestMessage("tool", "file contents");
+            result.setToolCallId("call_1");
+            result.setToolName("read_file");
+            request.getMessages().add(result);
+            request.setToolsJson("[{\"type\":\"function\",\"function\":{"
+                + "\"name\":\"read_file\",\"description\":\"Read a file\","
+                + "\"parameters\":{\"type\":\"object\"}}}]");
+
+            RecordingListener listener = new RecordingListener();
+            adapter.execute(request, listener);
+            assertTrue(listener.finished.await(5, TimeUnit.SECONDS));
+            List<String> messages = Json.elements(Json.object(handler.requestBody).get("messages"));
+            Map<String, String> assistantJson = Json.object(messages.get(2));
+            Map<String, String> toolCalls = Json.object(Json.elements(
+                assistantJson.get("tool_calls")).get(0));
+            Map<String, String> function = Json.object(toolCalls.get("function"));
+            assertEquals("call_1", toolCalls.get("id"));
+            assertEquals("read_file", function.get("name"));
+            assertEquals("{\"path\":\"note.txt\"}", function.get("arguments"));
+            Map<String, String> toolResult = Json.object(messages.get(3));
+            assertEquals("tool", toolResult.get("role"));
+            assertEquals("call_1", toolResult.get("tool_call_id"));
+            assertEquals("file contents", toolResult.get("content"));
+            assertTrue(handler.requestBody.contains("\"tools\":[{\"type\":\"function\""));
         } finally {
             server.stop();
         }
