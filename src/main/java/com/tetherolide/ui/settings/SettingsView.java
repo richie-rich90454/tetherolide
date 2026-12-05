@@ -6,12 +6,11 @@ import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
-import javafx.geometry.Insets;
 import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
@@ -53,9 +52,8 @@ public class SettingsView {
 
     public SettingsView(AppState stateValue) {
         this.state = stateValue;
-        lightTheme.setSelected("light".equals(state.getTheme()));
+        ThemeManager.bind(lightTheme, state);
         fallback.setSelected(state.getProviders().isFallbackEnabled());
-        lightTheme.setOnAction(new ThemeHandler());
         fallback.setOnAction(new FallbackHandler());
         codexField.getStyleClass().add("text-field");
         openCodeField.getStyleClass().add("text-field");
@@ -73,14 +71,15 @@ public class SettingsView {
         root.getStyleClass().add("page");
         root.setFitToWidth(true);
 
-        VBox inner = new VBox(18);
+        VBox inner = new VBox();
         inner.getStyleClass().add("page-inner");
-        inner.setMaxWidth(1100);
-        inner.setPadding(new Insets(24));
         inner.getChildren().add(new PageHeader("Settings",
-            "Local preferences, optional harnesses and data location", null));
-        inner.getChildren().add(new SectionCard("Appearance and routing",
-            "Both switches take effect immediately; no account is required.", behavior()));
+            "Set preferences, configure optional harnesses, and review local data storage.", null));
+        inner.getChildren().add(new SectionCard("Appearance",
+            "Choose the workspace theme. The change applies immediately.", appearance()));
+        inner.getChildren().add(new SectionCard("Model routing",
+            "Control whether unavailable models may be replaced by discovered alternatives.",
+            routing()));
         inner.getChildren().add(new SectionCard("Optional harnesses",
             "Paths and URLs are stored locally. Restart to register any change.", harnesses()));
         inner.getChildren().add(new SectionCard("Data and privacy",
@@ -91,9 +90,14 @@ public class SettingsView {
         return root;
     }
 
-    private VBox behavior() {
+    private VBox appearance() {
         VBox box = new VBox(8);
         box.getChildren().add(lightTheme);
+        return box;
+    }
+
+    private VBox routing() {
+        VBox box = new VBox(8);
         box.getChildren().add(fallback);
         box.getChildren().add(Ui.muted(
             "With fallback enabled, an unavailable model may be replaced by a discovered "
@@ -143,24 +147,6 @@ public class SettingsView {
         } catch (RejectedExecutionException error) {
             Ui.setStatusError(saveStatus, "Too many pending tasks; try again shortly.");
             return false;
-        }
-    }
-
-    // Mirrors MainShell.ThemeHandler so the header switch and this check box stay in sync.
-    private class ThemeHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            Scene scene = root.getScene();
-            if (scene == null) {
-                return;
-            }
-            String light = getClass().getResource("/styles/light.css").toExternalForm();
-            boolean isLight = scene.getStylesheets().contains(light);
-            state.setTheme(isLight ? "dark" : "light");
-            if (isLight) {
-                scene.getStylesheets().remove(light);
-            } else {
-                scene.getStylesheets().add(light);
-            }
         }
     }
 
