@@ -8,11 +8,16 @@
 
 $ErrorActionPreference = "Stop"
 
-# mvnw is checked in without the executable bit, so invoke it through bash on Unix.
-$wrapper = if ($IsWindows -or $env:OS -eq "Windows_NT") { @(".\mvnw.cmd") } else { @("bash", "./mvnw") }
 $tests = "ComplexityBenchmarkTest,MemoryBenchmarkTest,DatabaseBenchmarkTest,BudgetProbeTest,MemoryBudgetProbe"
 
-& $wrapper -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true"
+if ($IsWindows -or $env:OS -eq "Windows_NT") {
+    & .\mvnw.cmd -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true"
+}
+else {
+    # Keep bash as the executable and pass ./mvnw as its argument. A combined
+    # command string is interpreted as one unresolvable command name by pwsh.
+    & bash ./mvnw -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true"
+}
 if ($LASTEXITCODE -ne 0) {
     throw "Benchmark or budget test failed with exit code $LASTEXITCODE (see Maven output above)."
 }
