@@ -1,0 +1,143 @@
+package com.tetherolide.ui.theme;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+/** Guards the application-wide typography, geometry and theme contrast contract. */
+public class ThemeStylesTest {
+
+    private static final Path BASE_CSS = Paths.get("src/main/resources/styles/app.css");
+    private static final Path LIGHT_CSS = Paths.get("src/main/resources/styles/light.css");
+
+    @Test
+    public void bundledNotoSansAndTenPixelRadiusRemainGlobal() throws IOException {
+        String base = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        Matcher fonts = Pattern.compile("(?m)^\\s*-fx-font-family\\s*:\\s*([^;]+);")
+            .matcher(base);
+        int fontDeclarations = 0;
+        while (fonts.find()) {
+            fontDeclarations++;
+            Assertions.assertEquals("\"Noto Sans\"", fonts.group(1).trim());
+        }
+        Assertions.assertTrue(fontDeclarations > 0);
+        Assertions.assertTrue(Files.isRegularFile(Paths.get(
+            "src/main/resources/fonts/NotoSans-Variable.ttf")));
+
+        Matcher radii = Pattern.compile(
+            "(?m)^\\s*-fx-(?:background|border)-radius\\s*:\\s*([^;]+);")
+            .matcher(base);
+        List<String> values = new ArrayList<String>();
+        while (radii.find()) {
+            values.add(radii.group(1).trim());
+        }
+        Assertions.assertEquals(2, values.size(), "Only the shared geometry token may set radii");
+        Assertions.assertTrue(values.stream().allMatch("10"::equals));
+        Assertions.assertFalse(Pattern.compile(
+            "(?m)^\\s*-fx-(?:background|border)-radius\\s*:").matcher(light).find(),
+            "The light theme must not override shared geometry");
+    }
+
+    @Test
+    public void themesKeepPureBackgroundsAndReadableSelectedNavigationIcons() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        Assertions.assertEquals("#000000", rootToken(dark, "-fx-background"));
+        Assertions.assertEquals("#000000", rootToken(dark, "-t-bg"));
+        Assertions.assertEquals("#ffffff", rootToken(light, "-fx-background"));
+        Assertions.assertEquals("#ffffff", rootToken(light, "-t-bg"));
+
+        String darkForeground = rootToken(dark, "-t-strong-foreground");
+        String darkSurface = rootToken(dark, "-t-accent");
+        String lightForeground = rootToken(light, "-t-strong-foreground");
+        String lightSurface = declaration(rule(light, ".nav-button:selected"),
+            "-fx-background-color");
+        Assertions.assertTrue(contrastRatio(darkForeground, darkSurface) >= 4.5,
+            "Dark selected navigation must meet readable contrast");
+        Assertions.assertTrue(contrastRatio(lightForeground, lightSurface) >= 4.5,
+            "Light selected navigation must meet readable contrast");
+
+        String lightStroke = rule(light, ".nav-button:selected .icon .icon-stroke");
+        String lightFill = rule(light, ".nav-button:selected .icon .icon-fill");
+        Assertions.assertEquals("-t-strong-foreground", declaration(lightStroke, "-fx-stroke"));
+        Assertions.assertEquals("-t-strong-foreground", declaration(lightFill, "-fx-fill"));
+    }
+
+    @Test
+    public void themePaletteUsesOnlyNeutralOrWarmColors() throws IOException {
+        for (Path stylesheet : new Path[] {BASE_CSS, LIGHT_CSS}) {
+            Matcher colors = Pattern.compile("#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?")
+                .matcher(read(stylesheet));
+            while (colors.find()) {
+                String color = colors.group(1);
+                int red = Integer.parseInt(color.substring(0, 2), 16);
+                int green = Integer.parseInt(color.substring(2, 4), 16);
+                int blue = Integer.parseInt(color.substring(4, 6), 16);
+                Assertions.assertTrue(red >= green && green >= blue,
+                    "Color must remain neutral or warm: #" + color);
+            }
+        }
+    }
+
+    private static String read(Path path) throws IOException {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
+
+    private static String rootToken(String css, String name) {
+        Matcher root = Pattern.compile("(?s)\\.root\\s*\\{([^}]*)\\}").matcher(css);
+        Assertions.assertTrue(root.find(), "Theme stylesheet must define a root block");
+        return declaration(root.group(1), name);
+    }
+
+    private static String declaration(String block, String name) {
+        Matcher declaration = Pattern.compile("(?m)^\\s*" + Pattern.quote(name)
+            + "\\s*:\\s*([^;]+);").matcher(block);
+        Assertions.assertTrue(declaration.find(), "Missing CSS declaration: " + name);
+        return declaration.group(1).trim().toLowerCase();
+    }
+
+    private static String rule(String css, String selector) {
+        Matcher rules = Pattern.compile("(?s)([^{}]+)\\{([^{}]*)\\}").matcher(css);
+        while (rules.find()) {
+            String[] selectors = rules.group(1).split(",");
+            for (String candidate : selectors) {
+                if (candidate.trim().equals(selector)) {
+                    return rules.group(2);
+                }
+            }
+        }
+        Assertions.fail("Missing CSS rule for " + selector);
+        return "";
+    }
+
+    private static double contrastRatio(String foreground, String background) {
+        double first = luminance(foreground);
+        double second = luminance(background);
+        double lighter = Math.max(first, second);
+        double darker = Math.min(first, second);
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    private static double luminance(String color) {
+        String hex = color.substring(1);
+        double red = channel(hex.substring(0, 2));
+        double green = channel(hex.substring(2, 4));
+        double blue = channel(hex.substring(4, 6));
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    }
+
+    private static double channel(String value) {
+        double normalized = Integer.parseInt(value, 16) / 255.0;
+        return normalized <= 0.04045 ? normalized / 12.92
+            : Math.pow((normalized + 0.055) / 1.055, 2.4);
+    }
+}
