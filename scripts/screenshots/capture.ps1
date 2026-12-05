@@ -36,35 +36,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $mavenClasspath = (Get-Content $classpathFile -Raw).Trim()
-$controlsEntry = $mavenClasspath -split ';' | Where-Object { $_ -match 'javafx-controls[\\/]([0-9][^\\/]*)[\\/]' } | Select-Object -First 1
-if ($controlsEntry -match 'javafx-controls[\\/]([0-9][^\\/]*)[\\/]') {
-    $javafxVersion = $Matches[1]
-}
-else {
-    throw "Could not determine the JavaFX version from the Maven classpath."
-}
-$repository = Join-Path $env:USERPROFILE ".m2\repository"
-$swingDirectory = Join-Path $repository ("org\openjfx\javafx-swing\" + $javafxVersion)
-$swingCandidates = @(Get-ChildItem -Path $swingDirectory -Filter "javafx-swing-$javafxVersion-*.jar" |
-    Where-Object { $_.Name -notmatch 'sources|javadoc' })
-$preferredSwing = @($swingCandidates | Where-Object { $_.Name -like "*-win.jar" } | Select-Object -First 1)
-if ($preferredSwing.Count -gt 0) {
-    $swingJar = $preferredSwing[0].FullName
-}
-elseif ($swingCandidates.Count -gt 0) {
-    $swingJar = $swingCandidates[0].FullName
-}
-else {
-    throw "No javafx-swing platform jar was found in $swingDirectory."
-}
-
 $classes = Join-Path $repoRoot "target\screenshots-classes"
 if (Test-Path $classes) {
     Remove-Item -Recurse -Force $classes
 }
 New-Item -ItemType Directory -Force -Path $classes | Out-Null
 $sources = @(Get-ChildItem -Path $PSScriptRoot -Filter "*.java" -File | ForEach-Object { $_.FullName })
-$buildClasspath = $repoRoot + "\target\classes;" + $mavenClasspath + ";" + $swingJar
+$buildClasspath = $repoRoot + "\target\classes;" + $mavenClasspath
 & javac -encoding UTF-8 -cp $buildClasspath -d $classes $sources
 if ($LASTEXITCODE -ne 0) {
     throw "Capture sources did not compile."
