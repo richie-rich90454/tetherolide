@@ -779,7 +779,9 @@
 .library-tag, .library-source-tag {
     -fx-background-color: -t-elevated;
     -fx-text-fill: -t-text;
-    -fx-padding: 2 7 2 7;
+    -fx-padding: 4 8 4 8;
+    -fx-min-height: 24;
+    -fx-alignment: center;
     -fx-font-size: 10px;
 }
 .library-tag-overflow { -fx-text-fill: -t-muted; }
