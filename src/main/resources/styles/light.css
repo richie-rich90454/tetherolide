@@ -1,59 +1,59 @@
 .root {
-    -fx-base: #ffffff;
-    -fx-background: #ffffff;
-    -fx-text-fill: #1f2328;
-    -fx-control-inner-background: #ffffff;
-    -fx-accent: #0969da;
-    -fx-focus-color: #b6d7ff;
-    -fx-faint-focus-color: #b6d7ff33;
-    -t-bg: #ffffff;
-    -t-panel: #f6f8fa;
-    -t-elevated: #ffffff;
-    -t-border: #d0d7de;
-    -t-text: #1f2328;
-    -t-muted: #57606a;
-    -t-accent: #0969da;
-    -t-accent-soft: #ddf4ff;
-    -t-success: #1a7f37;
-    -t-warning: #9a6700;
-    -t-danger: #cf222e;
+    -fx-base: #f7f5f0;
+    -fx-background: #f7f5f0;
+    -fx-text-fill: #302e2a;
+    -fx-control-inner-background: #efede7;
+    -fx-accent: #8e6e49;
+    -fx-focus-color: #8e6e49;
+    -fx-faint-focus-color: #8e6e4933;
+
+    -t-bg: #f7f5f0;
+    -t-panel: #fcfbf8;
+    -t-surface: #f3f1eb;
+    -t-elevated: #efede7;
+    -t-border: #d9d5cc;
+    -t-text: #302e2a;
+    -t-muted: #736e64;
+    -t-disabled: #a19b91;
+    -t-accent: #8e6e49;
+    -t-accent-strong: #765a3d;
+    -t-accent-soft: #eee5d9;
+    -t-positive: #79654a;
+    -t-danger: #a7644d;
+    -t-focus: #8e6e49;
+    -t-shadow: #50483b14;
 }
 
-.primary-button {
-    -fx-text-fill: #ffffff;
+.primary-button, .send-button {
+    -fx-text-fill: #fffdf9;
 }
 
-.primary-button:hover {
-    -fx-background-color: #0550ae;
-}
-
-.send-button .icon .icon-stroke, .send-button .icon .icon-fill {
-    -fx-stroke: #ffffff;
-    -fx-fill: #ffffff;
+.primary-button:hover, .send-button:hover {
+    -fx-background-color: #765a3d;
+    -fx-border-color: #765a3d;
 }
 
 .message-user {
-    -fx-background-color: #eef2f7;
+    -fx-background-color: #efede7;
 }
 
 .approval-card {
-    -fx-background-color: #fff8e5;
-    -fx-border-color: #e3b341;
+    -fx-background-color: #eee5d9;
+    -fx-border-color: #b99a70;
 }
 
-.badge-experimental {
-    -fx-background-color: #fff8e5;
+.nav-button:selected, .nav-button.nav-selected, .nav-more.nav-selected {
+    -fx-background-color: #e9e5dc;
 }
 
-.root .prompt-text,
-.root .text-field .prompt-text, .root .password-field .prompt-text,
-.root .combo-box .prompt-text, .root .search-field .prompt-text,
-.root .text-area .prompt-text {
-    -fx-fill: #57606a;
-    -fx-text-fill: #57606a;
-    -fx-opacity: 1;
+.table-row-cell:odd {
+    -fx-background-color: #faf9f6;
 }
 
-.text-input {
-    -fx-prompt-text-fill: #57606a;
+.dialog-pane {
+    -fx-background-color: -t-panel;
+}
+
+.dialog-pane .header-panel {
+    -fx-background-color: -t-panel;
 }
