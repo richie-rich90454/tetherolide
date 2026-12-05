@@ -7,9 +7,9 @@ on:
 permissions:
   contents: read
 
-# Scope: CI verifies source policy, bytecode target and runtime compatibility only.
-# Platform packaging is not built or claimed verified here. Use the manual
-# Release workflow to produce Windows, macOS and Linux distributions.
+# Scope: CI verifies source policy, bytecode/runtime compatibility and a real
+# JavaFX desktop capture. Platform packaging is not claimed verified here; use
+# the manual Release workflow to produce Windows, macOS and Linux distributions.
 
 jobs:
   build:
@@ -113,3 +113,37 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/**
           if-no-files-found: warn
+
+  ui-theme:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Verify theme contrast and geometry contract
+        shell: pwsh
+        run: .\mvnw.cmd -B -Dtest=ThemeStylesTest test
+
+      - name: Compile application resources for desktop capture
+        shell: pwsh
+        run: .\mvnw.cmd -B -DskipTests compile
+
+      - name: Capture real JavaFX light and dark workspaces
+        shell: pwsh
+        run: .\scripts\screenshots\capture.ps1 -OutputDirectory target\ui-screenshots
+
+      - name: Upload desktop captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-theme-captures
+          path: target/ui-screenshots/**
+          if-no-files-found: warn
+          retention-days: 14
