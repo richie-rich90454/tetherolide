@@ -41,7 +41,9 @@ public class ThemeStylesTest {
             values.add(radii.group(1).trim());
         }
         Assertions.assertEquals(2, values.size(), "Only the shared geometry token may set radii");
-        Assertions.assertTrue(values.stream().allMatch("10"::equals));
+        for (String value : values) {
+            Assertions.assertEquals("10", value);
+        }
         Assertions.assertFalse(Pattern.compile(
             "(?m)^\\s*-fx-(?:background|border)-radius\\s*:").matcher(light).find(),
             "The light theme must not override shared geometry");
