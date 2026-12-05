@@ -47,7 +47,7 @@ public final class AgentsView {
     private final VBox recoveryArea = new VBox(6);
     private final Label activeChip = Ui.chip("Active runs: 0");
     private final Label persistedChip = Ui.chip("Persisted runs: 0");
-    private final Label status = Ui.status("Ready");
+    private final Label status = Ui.status("");
     private final Button refreshButton = Ui.button("Refresh", "ghost-button",
         new RefreshHandler());
     private final Button resumeButton = Ui.button("Resume", "ghost-button",
