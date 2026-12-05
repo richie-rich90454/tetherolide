@@ -1,25 +1,26 @@
 # Implementation Status
 
-Latest full-suite run: 2026-12-05, Windows, JDK 25.0.1 — 389 tests, 0 failures, 0 errors, 6 assumption skips (4 live-provider, 1 read-only-directory, 1 gated budget probe), using `mvnw -B test`. The last 9-step `scripts/verification/prove.ps1` run was 2026-12-04 and passed on its committed tree; a separate `mvn -B clean test-compile` succeeded with zero compiler warnings under `-Xlint:all -Werror`. See `TEST_RESULTS.md`.
+Latest full-suite run: 2026-12-05, Windows, JDK 25.0.1 — 403 tests, 0 failures, 0 errors, 6 assumption skips (4 live-provider, 1 read-only-directory, 1 gated budget probe). `scripts/verification/prove.ps1` passed all nine steps on the worktree: strict lint, gated benchmarks, 22 screenshots, JAR packaging, Windows app-image, notices, and parity. See `TEST_RESULTS.md` and `ACCEPTANCE_PROOF.md`.
 
 Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verification pending" means the implementation exists but is not claimed as verified.
 
 | Subsystem | Status | Location | Tests | Known issues |
 |---|---|---|---|---|
 | Maven build, wrapper, GPL license | VERIFIED | `pom.xml`, `mvnw`, `LICENSE` | compile + full suite; zero-warning `-Xlint:all -Werror` test-compile | none |
-| Application-wide UI redesign | VERIFIED | `ui/shell`, `ui/theme`, `ui/library`, shared styles, all workspace views | 389-test full suite; 3 theme contract tests; 22 valid JavaFX captures at 700 and 1440 px across light and dark themes | Capture rows are synthetic data in an isolated temporary database; user data and product startup remain untouched |
+| Application-wide UI redesign | VERIFIED | `ui/shell`, `ui/theme`, `ui/library`, shared styles, all workspace views | 403-test full suite; 3 theme contract tests; 22 valid JavaFX captures at 700 and 1440 px across light and dark themes | Capture rows are synthetic data in an isolated temporary database; user data and product startup remain untouched |
 | Shared domain contracts | VERIFIED | `domain` | full suite | none |
 | AP CSA syntax enforcement | VERIFIED | `quality/ApCsaSyntaxTest` | 1 test | scans all Java sources |
-| H2 migrations V1–V3, repositories, attachments, backups | VERIFIED | `storage`, `database/migrations` | 19 tests | backup rotation deletes old backups beyond configured count |
+| H2 migrations V1–V5, repositories, attachments, backups | VERIFIED | `storage`, `database/migrations` | migration and account persistence tests | backup rotation deletes old backups beyond configured count |
 | Projects persistence and workspace selection | VERIFIED | `storage`, `domain`, `ui/edit`, V3 migration | `ProjectRepositoryTest`, `AppStateTest`, `MigrationTest`, `tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest` | the folder chosen in the UI now scopes native filesystem/terminal/Git tools via `AppState.toolsFor` and `EditView.run` |
 | Workspace-scoped tools at runtime | VERIFIED | `app.AppState.toolsFor`, `ui.edit.EditView.run`, `ui.agents.AgentsView` | `tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest`, `ui.agents.AgentsResumeWiringTest` | scoping is per request/run; no OS-level sandbox |
-| Provider protocol adapters and dynamic discovery | VERIFIED | `provider` | 18 tests | live providers not called; profiles are not verification claims |
+| Provider protocol adapters and dynamic discovery | VERIFIED | `provider` | 21 fixture-based tests, including tool call/result serialization for OpenAI-compatible, Anthropic, and Ollama | live providers not called; profiles are not verification claims |
 | Provider routing policy | VERIFIED | `app/ProviderRouter` | `ProviderRoutingTest` (5 tests) | fixture-based policy checks only |
 | Provider compatibility matrix | VERIFIED (local fixtures) | `provider/compatibility/ProviderCompatibilityMatrixTest`, `PROVIDER_COMPATIBILITY.md` | 1 test; every documented profile against a local fixture | adapter-family fixture PASS only; no live credentials, no vendor-specific auth, signing, error format or payload quirks |
-| Provider profiles and runtime profiles | VERIFIED | `provider/ProviderProfilesTest`, `platform/RuntimeProfileTest` | 7 tests | counts included in the protocol (18) and platform (11) rows |
+| Provider profiles and runtime profiles | VERIFIED | `provider/ProviderProfilesTest`, `platform/RuntimeProfileTest` | 7 tests | counts included in the protocol (21) and platform (11) rows |
 | Credential encryption and OAuth2 flows | VERIFIED | `security`, `provider/auth`, `ui/providers` | 22 tests | native OS stores are hooks only; live OAuth with real credentials unverified; the encrypted-file key is stored in local settings, so it resists casual inspection but not a full-profile attacker |
 | One-click local provider runtime setup | VERIFIED (UI wiring) | `ui.providers.ProvidersView` | `ui.integrations.IntegrationsWiringTest` | adds or reuses an account and runs discovery for Ollama, LM Studio, LocalAI/llama.cpp and vLLM; no local model is bundled |
 | Chat persistence, prompt storage and regeneration | VERIFIED | `ui/chat`, `conversation` | `ConversationPersistenceTest`, `ConversationBrancherTest` | regeneration creates a new branch; the superseded answer remains in stored history by design |
+| Chat native tool execution | VERIFIED | `conversation.ChatToolRunner`, `ui.chat.ChatApprovalHandler`, provider adapters | `ChatToolRunnerTest`, `ToolOperationTest`, `ToolSchemaBuilderTest`, adapter request serialization tests, `ChatFlowWiringTest` | scoped by the selected workspace; writes, commands, network, Git add, and commit use permission decisions; no OS-level sandbox |
 | Edit environment and native harness | VERIFIED | `ui/edit`, `agent` | agent engine and failure tests; scoped-tool tests above | external harnesses are optional and fixture-tested; Edit runs use workspace-scoped tools |
 | Native subagent delegation | VERIFIED | `agent/subagent` | 11 tests | bounds are per manager instance |
 | Planning and task decomposition | VERIFIED | `agent/AgentPlanner`, `AgentPlan`, `PlanStep` | `AgentPlannerTest` (4 tests) | bounded plan size and resume support; no live-provider planning run |
@@ -54,4 +55,4 @@ Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verifi
 | Live provider compatibility | NOT STARTED | `live` | 4 env-gated skips | no credentials here; `PROVIDER_COMPATIBILITY.md` records local fixtures only |
 | Legal sign-off (JDK, H2, OpenJFX, fonts, assets, trademarks) | BLOCKED | `licenses`, `NOTICE`, `licenses/third-party/BUNDLED_JDK.md` | none | professional legal review and trademark clearance required before release; OpenJFX pinned to 21.0.13.1 (the audit flag on 21.0.10 is resolved) |
 
-External harness results are from local fixtures, not live provider or harness accounts. The 389-test result is the latest local Windows Maven suite. Theme and AP CSA checks were rerun after the final screenshot and tag-layout changes; the Windows CI job now runs the same theme contract test and captures the 22 JavaFX screens on every push and pull request.
+External harness results are from local fixtures, not live provider or harness accounts. The 403-test result is the latest local Windows Maven suite. Theme and AP CSA checks pass; the Windows CI job runs the theme contract test and captures the 22 JavaFX screens on every push and pull request.
