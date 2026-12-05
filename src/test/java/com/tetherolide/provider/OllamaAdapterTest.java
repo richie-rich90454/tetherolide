@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.domain.TokenUsage;
+import java.util.Map;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -67,6 +68,47 @@ class OllamaAdapterTest {
             assertTrue(listener.complete);
             assertTrue(handler.requestBody.contains("\"stream\":true"));
             assertTrue(handler.requestBody.contains("\"system\":\"Be brief\""));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    void serializesToolCallsAndMatchingResultForTheNextTurn() throws Exception {
+        StubHandler handler = new StubHandler();
+        handler.responseBody = NDJSON;
+        TestHttpServer server = new TestHttpServer(handler);
+        try {
+            OllamaAdapter adapter = new OllamaAdapter(descriptor(server.baseUrl()),
+                new MemoryCredentialStore());
+            InferenceRequest request = request(account());
+            RequestMessage assistant = new RequestMessage("assistant", "Inspecting the note.");
+            assistant.getToolCalls().add(new ToolCall("call_1", "read_file",
+                "{\"path\":\"note.txt\"}"));
+            request.getMessages().add(assistant);
+            RequestMessage result = new RequestMessage("tool", "file contents");
+            result.setToolCallId("call_1");
+            result.setToolName("read_file");
+            request.getMessages().add(result);
+            request.setToolsJson("[{\"type\":\"function\",\"function\":{"
+                + "\"name\":\"read_file\",\"description\":\"Read a file\","
+                + "\"parameters\":{\"type\":\"object\"}}}]");
+
+            RecordingListener listener = new RecordingListener();
+            adapter.execute(request, listener);
+            assertTrue(listener.finished.await(5, TimeUnit.SECONDS));
+            List<String> messages = Json.elements(Json.object(handler.requestBody).get("messages"));
+            Map<String, String> assistantJson = Json.object(messages.get(1));
+            Map<String, String> toolCall = Json.object(Json.elements(
+                assistantJson.get("tool_calls")).get(0));
+            Map<String, String> function = Json.object(toolCall.get("function"));
+            assertEquals("read_file", function.get("name"));
+            assertEquals("{\"path\":\"note.txt\"}", function.get("arguments"));
+            Map<String, String> toolResult = Json.object(messages.get(2));
+            assertEquals("tool", toolResult.get("role"));
+            assertEquals("read_file", toolResult.get("name"));
+            assertEquals("file contents", toolResult.get("content"));
+            assertTrue(handler.requestBody.contains("\"tools\":[{\"type\":\"function\""));
         } finally {
             server.stop();
         }
