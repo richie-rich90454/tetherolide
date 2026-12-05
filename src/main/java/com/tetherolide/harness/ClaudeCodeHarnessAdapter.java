@@ -8,6 +8,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -139,7 +140,10 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
 
     private static void stopProcess(Process process) {
         ArrayList<ProcessHandle> descendants = new ArrayList<ProcessHandle>();
-        process.toHandle().descendants().forEach(descendants::add);
+        Iterator<ProcessHandle> handles = process.toHandle().descendants().iterator();
+        while (handles.hasNext()) {
+            descendants.add(handles.next());
+        }
         Collections.reverse(descendants);
         for (ProcessHandle descendant : descendants) {
             descendant.destroy();
