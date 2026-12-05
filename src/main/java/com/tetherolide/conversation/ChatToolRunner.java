@@ -1,0 +1,383 @@
+package com.tetherolide.conversation;
+
+import com.tetherolide.agent.ApprovalHandler;
+import com.tetherolide.domain.Ids;
+import com.tetherolide.policy.ErrorText;
+import com.tetherolide.policy.PermissionDecision;
+import com.tetherolide.policy.PermissionEngine;
+import com.tetherolide.policy.PermissionOutcome;
+import com.tetherolide.policy.PermissionRequest;
+import com.tetherolide.policy.ToolOperation;
+import com.tetherolide.policy.PathGuard;
+import com.tetherolide.provider.InferenceChunk;
+import com.tetherolide.provider.InferenceHandle;
+import com.tetherolide.provider.InferenceRequest;
+import com.tetherolide.provider.ProviderAdapter;
+import com.tetherolide.provider.RequestMessage;
+import com.tetherolide.provider.StreamListener;
+import com.tetherolide.provider.ToolCall;
+import com.tetherolide.provider.ToolCallParser;
+import com.tetherolide.provider.ToolSchemaBuilder;
+import com.tetherolide.tool.Tool;
+import com.tetherolide.tool.ToolRegistry;
+import com.tetherolide.tool.ToolResult;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Executes bounded native tool calls requested during a normal Chat turn. */
+public final class ChatToolRunner {
+
+    private static final int MAX_TURNS = 8;
+    private static final int MAX_TOOL_CALLS = 24;
+    private static final int MAX_CALLS_PER_TURN = 8;
+    private static final int MAX_TOOL_OUTPUT_CHARS = 32768;
+    private static final int MAX_TURN_WAIT_SECONDS = 180;
+
+    public void run(InferenceRequest request, ProviderAdapter adapter, ToolRegistry tools,
+            PermissionEngine permissions, ApprovalHandler approvals, String workspace,
+            StreamListener listener, HandleListener handleListener, AtomicBoolean cancelled) {
+        int toolCallCount = 0;
+        try {
+            for (int turn = 0; turn < MAX_TURNS; turn++) {
+                if (cancelled.get()) {
+                    listener.onComplete();
+                    return;
+                }
+                TurnCollector collector = new TurnCollector(listener);
+                InferenceHandle handle = adapter.execute(request, collector);
+                handleListener.onHandle(handle);
+                if (cancelled.get()) {
+                    handle.cancel();
+                }
+                boolean completed;
+                try {
+                    completed = collector.await(handle, cancelled);
+                } catch (InterruptedException error) {
+                    handle.cancel();
+                    Thread.currentThread().interrupt();
+                    listener.onComplete();
+                    return;
+                }
+                if (cancelled.get()) {
+                    handle.cancel();
+                    listener.onComplete();
+                    return;
+                }
+                if (!completed) {
+                    handle.cancel();
+                    fail(listener, "The model did not finish within the 180 second turn limit.");
+                    return;
+                }
+                if (collector.getError() != null) {
+                    fail(listener, ErrorText.safe(collector.getError(),
+                        "The provider returned an error. Check provider diagnostics."));
+                    return;
+                }
+                List<ToolCall> calls = collector.getCalls();
+                if (calls.isEmpty()) {
+                    listener.onComplete();
+                    return;
+                }
+                if (calls.size() > MAX_CALLS_PER_TURN
+                        || toolCallCount + calls.size() > MAX_TOOL_CALLS) {
+                    fail(listener, "The conversation reached its native tool-call limit.");
+                    return;
+                }
+                RequestMessage assistant = new RequestMessage("assistant", collector.getText());
+                assistant.getToolCalls().addAll(calls);
+                request.getMessages().add(assistant);
+                for (int index = 0; index < calls.size(); index++) {
+                    if (cancelled.get()) {
+                        listener.onComplete();
+                        return;
+                    }
+                    ToolCall call = calls.get(index);
+                    boolean error = false;
+                    String output = execute(call, workspace, tools, permissions, approvals);
+                    if (output.startsWith("Denied:") || output.startsWith("Error:")) {
+                        error = true;
+                    }
+                    RequestMessage result = new RequestMessage("tool", output);
+                    result.setToolCallId(call.getId());
+                    result.setToolName(call.getName());
+                    result.setToolError(error);
+                    request.getMessages().add(result);
+                    toolCallCount++;
+                    emitResult(listener, call, output, error);
+                }
+            }
+            fail(listener, "The conversation reached its native tool-turn limit.");
+        } catch (Exception error) {
+            fail(listener, ErrorText.safe(error.getMessage(),
+                "The native tool request could not be completed."));
+        }
+    }
+
+    public static String toolSchemas(ToolRegistry tools, ProviderAdapter adapter)
+            throws IOException {
+        if (adapter == null || adapter.descriptor() == null) {
+            throw new IOException("Provider protocol is unavailable");
+        }
+        return ToolSchemaBuilder.build(tools, adapter.descriptor().getProtocol());
+    }
+
+    private String execute(ToolCall call, String workspace, ToolRegistry tools,
+            PermissionEngine permissions, ApprovalHandler approvals) {
+        Tool tool = tools == null ? null : tools.find(call.getName());
+        if (tool == null) {
+            return "Denied: this tool is not available in the selected workspace.";
+        }
+        if (permissions == null) {
+            return "Denied: no permission engine is available for native tools.";
+        }
+        PermissionRequest permission = permission(call, workspace);
+        PermissionDecision decision = permissions.evaluate(permission);
+        permissions.record(permission, decision);
+        PermissionOutcome outcome = decision.getOutcome();
+        boolean allowed = outcome == PermissionOutcome.ALLOW
+            || outcome == PermissionOutcome.ALLOW_ONCE
+            || outcome == PermissionOutcome.ALLOW_WITHIN_SCOPE;
+        if (outcome == PermissionOutcome.ASK) {
+            allowed = approvals != null && approvals.approve(permission);
+            PermissionDecision approval = new PermissionDecision(
+                allowed ? PermissionOutcome.ALLOW_ONCE : PermissionOutcome.DENY,
+                allowed ? "allow once: approved in Chat" : "deny: approval declined in Chat");
+            permissions.record(permission, approval);
+        }
+        if (!allowed) {
+            return "Denied: " + ErrorText.safe(decision.getReason(),
+                "permission policy denied this operation");
+        }
+        try {
+            ToolResult result = tool.execute(call.getArguments());
+            if (!result.isOk()) {
+                return "Error: " + ErrorText.safe(result.getError(), "tool execution failed");
+            }
+            return cap(result.getOutput());
+        } catch (RuntimeException error) {
+            return "Error: " + ErrorText.safe(error.getMessage(), "tool execution failed");
+        }
+    }
+
+    private PermissionRequest permission(ToolCall call, String workspace) {
+        PermissionRequest request = new PermissionRequest();
+        request.setWorkspace(workspace == null ? "" : workspace);
+        request.setAgentId("chat-" + Ids.text(Ids.newId()));
+        request.setTool(call.getName());
+        request.setOperation(ToolOperation.forCall(call.getName(), call.getArguments()));
+        request.setPath(permissionPath(call));
+        request.setCommand(permissionCommand(call));
+        request.setNetworkDestination(firstField(call.getArguments(), "url", "destination"));
+        request.setOutsideWorkspace(hasOutsidePath(workspace, call));
+        request.setDestructive("delete_file".equals(call.getName())
+            || "move_file".equals(call.getName()));
+        return request;
+    }
+
+    private String permissionPath(ToolCall call) {
+        String name = call.getName();
+        String arguments = call.getArguments();
+        if ("move_file".equals(name)) {
+            return field(arguments, "from") + " -> " + field(arguments, "to");
+        }
+        String path = firstField(arguments, "path", "file_path");
+        if ("git".equals(name)) {
+            String paths = field(arguments, "paths");
+            if (paths.length() > 0) {
+                return path.length() == 0 ? paths : path + ", " + paths;
+            }
+        }
+        return path;
+    }
+
+    private String permissionCommand(ToolCall call) {
+        String command = field(call.getArguments(), "command");
+        if (command.length() > 0) {
+            return command;
+        }
+        String executable = field(call.getArguments(), "executable");
+        if (executable.length() == 0) {
+            return "";
+        }
+        StringBuilder display = new StringBuilder(executable);
+        for (int index = 0; index < 256; index++) {
+            String argument = field(call.getArguments(), "arg" + index);
+            if (argument.length() == 0) {
+                break;
+            }
+            display.append(' ').append(argument);
+        }
+        return display.toString();
+    }
+
+    private String firstField(String arguments, String first, String second) {
+        String value = field(arguments, first);
+        return value.length() == 0 ? field(arguments, second) : value;
+    }
+
+    private boolean hasOutsidePath(String workspace, ToolCall call) {
+        ArrayList<String> paths = new ArrayList<String>();
+        addPath(paths, field(call.getArguments(), "path"));
+        addPath(paths, field(call.getArguments(), "file_path"));
+        addPath(paths, field(call.getArguments(), "from"));
+        addPath(paths, field(call.getArguments(), "to"));
+        if ("git".equals(call.getName())) {
+            String[] entries = field(call.getArguments(), "paths").split(",");
+            for (int index = 0; index < entries.length; index++) {
+                addPath(paths, entries[index].trim());
+            }
+        }
+        for (int index = 0; index < paths.size(); index++) {
+            if (isOutside(workspace, paths.get(index))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void addPath(List<String> paths, String path) {
+        if (path != null && path.length() > 0) {
+            paths.add(path);
+        }
+    }
+
+    private String field(String json, String name) {
+        try {
+            return com.tetherolide.provider.Json.field(json, name);
+        } catch (IOException error) {
+            return "";
+        }
+    }
+
+    private boolean isOutside(String workspace, String path) {
+        if (path == null || path.length() == 0) {
+            return false;
+        }
+        if (workspace == null || workspace.length() == 0) {
+            return true;
+        }
+        try {
+            Path root = Paths.get(workspace);
+            return PathGuard.resolveWithin(root, path) == null;
+        } catch (RuntimeException error) {
+            return true;
+        }
+    }
+
+    private String cap(String output) {
+        String value = output == null ? "" : output;
+        if (value.length() > MAX_TOOL_OUTPUT_CHARS) {
+            return value.substring(0, MAX_TOOL_OUTPUT_CHARS) + "\n[output truncated]";
+        }
+        return value;
+    }
+
+    private void emitResult(StreamListener listener, ToolCall call, String result, boolean error) {
+        InferenceChunk chunk = new InferenceChunk();
+        chunk.setType(InferenceChunk.TOOL_RESULT);
+        chunk.setText((error ? "Denied or failed " : "Completed ") + call.getName()
+            + " (" + result.length() + " result characters)");
+        listener.onChunk(chunk);
+    }
+
+    private void fail(StreamListener listener, String message) {
+        InferenceChunk chunk = new InferenceChunk();
+        chunk.setType(InferenceChunk.ERROR);
+        chunk.setText(message);
+        listener.onChunk(chunk);
+        listener.onComplete();
+    }
+
+    public interface HandleListener {
+        void onHandle(InferenceHandle handle);
+    }
+
+    private static final class TurnCollector implements StreamListener {
+
+        private final StreamListener delegate;
+        private final CountDownLatch finished = new CountDownLatch(1);
+        private final StringBuilder text = new StringBuilder();
+        private final ArrayList<ToolCall> calls = new ArrayList<ToolCall>();
+        private String error;
+
+        TurnCollector(StreamListener value) {
+            this.delegate = value;
+        }
+
+        public void onChunk(InferenceChunk chunk) {
+            if (chunk == null) {
+                return;
+            }
+            if (InferenceChunk.DELTA.equals(chunk.getType())) {
+                String delta = chunk.getText();
+                if (delta != null && text.length() < 262144) {
+                    int room = 262144 - text.length();
+                    text.append(delta, 0, Math.min(delta.length(), room));
+                }
+            } else if (InferenceChunk.TOOL_CALL.equals(chunk.getType())) {
+                if (calls.size() >= MAX_CALLS_PER_TURN + 1) {
+                    error = "The provider returned too many tool calls in one turn.";
+                } else {
+                    try {
+                        calls.add(ToolCallParser.parse(chunk.getToolCallJson()));
+                    } catch (IOException invalidCall) {
+                        error = "The provider returned an invalid tool call.";
+                    }
+                }
+            } else if (InferenceChunk.ERROR.equals(chunk.getType())) {
+                error = ErrorText.safe(chunk.getText(), "The provider returned an error.");
+            }
+            if (!InferenceChunk.DONE.equals(chunk.getType())
+                    && !InferenceChunk.ERROR.equals(chunk.getType())) {
+                delegate.onChunk(chunk);
+            }
+        }
+
+        public void onError(Throwable failure) {
+            error = ErrorText.safe(failure == null ? null : failure.getMessage(),
+                "The provider request failed.");
+            finished.countDown();
+        }
+
+        public void onComplete() {
+            finished.countDown();
+        }
+
+        boolean await(InferenceHandle handle, AtomicBoolean cancelled) throws InterruptedException {
+            long remaining = TimeUnit.SECONDS.toNanos(MAX_TURN_WAIT_SECONDS);
+            long interval = TimeUnit.MILLISECONDS.toNanos(250);
+            while (remaining > 0L && !cancelled.get()) {
+                long wait = Math.min(interval, remaining);
+                if (finished.await(wait, TimeUnit.NANOSECONDS)) {
+                    return true;
+                }
+                remaining -= wait;
+                if (handle.isDone()) {
+                    // Some adapters mark the handle done immediately before the final callback.
+                    if (finished.await(250L, TimeUnit.MILLISECONDS)) {
+                        return true;
+                    }
+                }
+            }
+            return finished.getCount() == 0L;
+        }
+
+        String getText() {
+            return text.toString();
+        }
+
+        String getError() {
+            return error;
+        }
+
+        List<ToolCall> getCalls() {
+            return calls;
+        }
+    }
+}
