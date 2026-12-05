@@ -81,6 +81,28 @@ public final class AccountRepositoryTest {
         Assertions.assertEquals(8192L, models.get(0).getContextWindow());
         Assertions.assertTrue(models.get(0).getCapabilities().isStreaming());
         Assertions.assertTrue(models.get(0).getCapabilities().isTools());
+        Assertions.assertTrue(models.get(0).getCapabilities().isToolsKnown());
         Assertions.assertFalse(models.get(0).getCapabilities().isVision());
+        Assertions.assertTrue(models.get(0).getCapabilities().isVisionKnown());
+    }
+
+    @Test
+    public void unknownModelCapabilitiesRemainUnknownAfterPersistence() {
+        ProviderAccount account = new ProviderAccount();
+        account.setProviderId("custom");
+        this.accounts.save(account);
+
+        ModelDescriptor model = new ModelDescriptor();
+        model.setId("unclassified-model");
+        model.setProviderId("custom");
+        model.setAccountId(Ids.text(account.getId()));
+        ModelCapabilities capabilities = new ModelCapabilities();
+        model.setCapabilities(capabilities);
+        this.accounts.saveModel(model);
+
+        ModelCapabilities loaded = this.accounts.models(account.getId()).get(0).getCapabilities();
+        Assertions.assertFalse(loaded.isTools());
+        Assertions.assertFalse(loaded.isToolsKnown());
+        Assertions.assertFalse(loaded.isVisionKnown());
     }
 }
