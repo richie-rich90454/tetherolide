@@ -11,6 +11,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -37,17 +38,44 @@ public final class KnowledgeRepository {
         if (item == null) {
             throw new IllegalArgumentException("Knowledge item is required");
         }
+        ArrayList<KnowledgeItem> items = new ArrayList<KnowledgeItem>();
+        items.add(item);
+        this.saveAll(items);
+    }
+
+    /** Saves a group of items and their search postings in one database transaction. */
+    public void saveAll(List<KnowledgeItem> items) {
+        if (items == null) {
+            throw new IllegalArgumentException("Knowledge items are required");
+        }
+        ArrayList<KnowledgeItem> validated = new ArrayList<KnowledgeItem>(items);
+        for (int index = 0; index < validated.size(); index++) {
+            KnowledgeItem item = validated.get(index);
+            if (item == null || item.getId() == null) {
+                throw new IllegalArgumentException("Knowledge items need a non-null id");
+            }
+        }
+        if (validated.isEmpty()) {
+            return;
+        }
         synchronized (this.writeLock) {
             Connection connection = null;
             try {
                 connection = this.database.connection();
                 connection.setAutoCommit(false);
-                this.writeItem(connection, item);
-                this.indexItem(connection, item);
+                for (int index = 0; index < validated.size(); index++) {
+                    KnowledgeItem item = validated.get(index);
+                    item.setUpdatedAt(System.currentTimeMillis());
+                    this.writeItem(connection, item);
+                    this.indexItem(connection, item);
+                }
                 connection.commit();
             } catch (SQLException error) {
                 this.rollback(connection);
-                throw new IllegalStateException("Could not save knowledge item " + item.getId(), error);
+                throw new IllegalStateException("Could not save knowledge items", error);
+            } catch (RuntimeException error) {
+                this.rollback(connection);
+                throw error;
             } finally {
                 this.restoreAndClose(connection);
             }
@@ -62,7 +90,8 @@ public final class KnowledgeRepository {
         try {
             connection = this.database.connection();
             PreparedStatement statement = this.prepare(connection,
-                "SELECT id, title, source_type, source_id, text, tags_json, created_at "
+                "SELECT id, title, source_type, source_id, text, tags_json, created_at, "
+                + "updated_at, favorite, archived "
                 + "FROM knowledge_entries WHERE id = ?");
             try {
                 statement.setBytes(1, this.bytes(id));
@@ -90,7 +119,8 @@ public final class KnowledgeRepository {
         try {
             connection = this.database.connection();
             PreparedStatement statement = this.prepare(connection,
-                "SELECT id, title, source_type, source_id, text, tags_json, created_at "
+                "SELECT id, title, source_type, source_id, text, tags_json, created_at, "
+                + "updated_at, favorite, archived "
                 + "FROM knowledge_entries ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?");
             try {
                 statement.setInt(1, limit);
@@ -116,7 +146,8 @@ public final class KnowledgeRepository {
         if (terms.size() == 0 || limit <= 0) {
             return items;
         }
-        String sql = "SELECT id, title, source_type, source_id, text, tags_json, created_at "
+        String sql = "SELECT id, title, source_type, source_id, text, tags_json, created_at, "
+            + "updated_at, favorite, archived "
             + "FROM knowledge_entries WHERE id IN (" + this.matchSql(terms.size()) + ") "
             + "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?";
         Connection connection = null;
@@ -143,6 +174,155 @@ public final class KnowledgeRepository {
             this.closeQuietly(connection);
         }
         return items;
+    }
+
+    /** Returns active items by default, or archived items when archivedOnly is true. */
+    public List<KnowledgeItem> list(boolean favoritesOnly, boolean archivedOnly, String tag,
+                                    String sort, boolean ascending, int limit, int offset) {
+        return this.list("", favoritesOnly, archivedOnly, tag, sort, ascending, limit, offset);
+    }
+
+    /** Returns items matching a text query and optional Library filters. */
+    public List<KnowledgeItem> list(String query, boolean favoritesOnly, boolean archivedOnly,
+                                    String tag, String sort, boolean ascending, int limit, int offset) {
+        ArrayList<KnowledgeItem> items = new ArrayList<KnowledgeItem>();
+        List<String> terms = this.tokens(query);
+        if (limit <= 0) {
+            return items;
+        }
+        String sql = "SELECT id, title, source_type, source_id, text, tags_json, created_at, "
+            + "updated_at, favorite, archived FROM knowledge_entries "
+            + this.whereSql(terms, favoritesOnly, archivedOnly, tag)
+            + " ORDER BY " + this.sortColumn(sort) + (ascending ? " ASC" : " DESC")
+            + ", id" + (ascending ? " ASC" : " DESC") + " LIMIT ? OFFSET ?";
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = this.prepare(connection, sql);
+            try {
+                int parameter = this.bindFilters(statement, terms, favoritesOnly,
+                    archivedOnly, tag, 1);
+                statement.setInt(parameter++, limit);
+                statement.setInt(parameter, Math.max(offset, 0));
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    items.add(this.readItem(result));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not list library knowledge items", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return items;
+    }
+
+    /** Counts active or archived entries matching the same filters as {@link #list}. */
+    public int count(boolean favoritesOnly, boolean archivedOnly, String tag) {
+        return this.count("", favoritesOnly, archivedOnly, tag);
+    }
+
+    public int count(String query, boolean favoritesOnly, boolean archivedOnly, String tag) {
+        List<String> terms = this.tokens(query);
+        String sql = "SELECT COUNT(*) FROM knowledge_entries "
+            + this.whereSql(terms, favoritesOnly, archivedOnly, tag);
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = this.prepare(connection, sql);
+            try {
+                this.bindFilters(statement, terms, favoritesOnly, archivedOnly, tag, 1);
+                ResultSet result = statement.executeQuery();
+                return result.next() ? result.getInt(1) : 0;
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not count library knowledge items", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    /** Returns the distinct tags across saved items, ordered case-insensitively. */
+    public List<String> tags() {
+        LinkedHashMap<String, String> unique = new LinkedHashMap<String, String>();
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = this.prepare(connection,
+                "SELECT tags_json FROM knowledge_entries ORDER BY title, id");
+            try {
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    List<String> itemTags = this.tags(result.getString(1));
+                    for (int index = 0; index < itemTags.size(); index++) {
+                        String value = itemTags.get(index).trim();
+                        if (value.length() > 0) {
+                            String key = value.toLowerCase(Locale.ROOT);
+                            if (!unique.containsKey(key)) {
+                                unique.put(key, value);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not list knowledge tags", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        ArrayList<String> result = new ArrayList<String>(unique.values());
+        java.util.Collections.sort(result, String.CASE_INSENSITIVE_ORDER);
+        return result;
+    }
+
+    public boolean setFavorite(UUID id, boolean favorite) {
+        return this.updateFlag(id, "favorite", favorite);
+    }
+
+    public boolean setArchived(UUID id, boolean archived) {
+        return this.updateFlag(id, "archived", archived);
+    }
+
+    /** Updates an existing item and refreshes its indexed searchable content. */
+    public boolean update(KnowledgeItem item) {
+        if (item == null || item.getId() == null) {
+            return false;
+        }
+        synchronized (this.writeLock) {
+            Connection connection = null;
+            try {
+                connection = this.database.connection();
+                connection.setAutoCommit(false);
+                item.setUpdatedAt(System.currentTimeMillis());
+                PreparedStatement statement = this.prepare(connection,
+                    "UPDATE knowledge_entries SET title = ?, source_type = ?, source_id = ?, "
+                    + "text = ?, tags_json = ?, created_at = ?, updated_at = ?, favorite = ?, "
+                    + "archived = ? WHERE id = ?");
+                int changed;
+                try {
+                    this.bindItem(statement, item, false);
+                    changed = statement.executeUpdate();
+                } finally {
+                    statement.close();
+                }
+                if (changed > 0) {
+                    this.indexItem(connection, item);
+                }
+                connection.commit();
+                return changed > 0;
+            } catch (SQLException error) {
+                this.rollback(connection);
+                throw new IllegalStateException("Could not update knowledge item " + item.getId(), error);
+            } finally {
+                this.restoreAndClose(connection);
+            }
+        }
     }
 
     public int delete(UUID id) {
@@ -185,19 +365,107 @@ public final class KnowledgeRepository {
     private void writeItem(Connection connection, KnowledgeItem item) throws SQLException {
         PreparedStatement statement = this.prepare(connection,
             "MERGE INTO knowledge_entries (id, title, source_type, source_id, text, tags_json, "
-            + "created_at) KEY(id) VALUES (?, ?, ?, ?, ?, ?, ?)");
+            + "created_at, updated_at, favorite, archived) KEY(id) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         try {
-            statement.setBytes(1, this.bytes(item.getId()));
-            statement.setString(2, item.getTitle());
-            statement.setString(3, item.getSourceType());
-            statement.setString(4, item.getSourceId());
-            statement.setString(5, item.getText());
-            statement.setString(6, this.tagsJson(item.getTags()));
-            statement.setLong(7, item.getCreatedAt());
+            this.bindItem(statement, item, true);
             statement.executeUpdate();
         } finally {
             statement.close();
         }
+    }
+
+    private void bindItem(PreparedStatement statement, KnowledgeItem item, boolean includeId)
+            throws SQLException {
+        int index = 1;
+        if (includeId) {
+            statement.setBytes(index++, this.bytes(item.getId()));
+        }
+        statement.setString(index++, item.getTitle());
+        statement.setString(index++, item.getSourceType());
+        statement.setString(index++, item.getSourceId());
+        statement.setString(index++, item.getText());
+        statement.setString(index++, this.tagsJson(item.getTags()));
+        statement.setLong(index++, item.getCreatedAt());
+        statement.setLong(index++, item.getUpdatedAt());
+        statement.setBoolean(index++, item.isFavorite());
+        statement.setBoolean(index++, item.isArchived());
+        if (!includeId) {
+            statement.setBytes(index, this.bytes(item.getId()));
+        }
+    }
+
+    private boolean updateFlag(UUID id, String column, boolean value) {
+        if (id == null) {
+            return false;
+        }
+        synchronized (this.writeLock) {
+            Connection connection = null;
+            try {
+                connection = this.database.connection();
+                PreparedStatement statement = this.prepare(connection,
+                    "UPDATE knowledge_entries SET " + column + " = ?, updated_at = ? WHERE id = ?");
+                try {
+                    statement.setBoolean(1, value);
+                    statement.setLong(2, System.currentTimeMillis());
+                    statement.setBytes(3, this.bytes(id));
+                    return statement.executeUpdate() > 0;
+                } finally {
+                    statement.close();
+                }
+            } catch (SQLException error) {
+                throw new IllegalStateException("Could not update knowledge item " + id, error);
+            } finally {
+                this.closeQuietly(connection);
+            }
+        }
+    }
+
+    private String whereSql(List<String> terms, boolean favoritesOnly, boolean archivedOnly,
+                            String tag) {
+        StringBuilder sql = new StringBuilder("WHERE archived = ?");
+        if (favoritesOnly) {
+            sql.append(" AND favorite = ?");
+        }
+        if (tag != null && tag.trim().length() > 0) {
+            sql.append(" AND LOCATE(?, LOWER(tags_json)) > 0");
+        }
+        if (terms.size() > 0) {
+            sql.append(" AND id IN (").append(this.matchSql(terms.size())).append(')');
+        }
+        return sql.toString();
+    }
+
+    private int bindFilters(PreparedStatement statement, List<String> terms, boolean favoritesOnly,
+                            boolean archivedOnly, String tag, int start) throws SQLException {
+        int index = start;
+        statement.setBoolean(index++, archivedOnly);
+        if (favoritesOnly) {
+            statement.setBoolean(index++, true);
+        }
+        if (tag != null && tag.trim().length() > 0) {
+            statement.setString(index++, Json.quote(tag.trim()).toLowerCase(Locale.ROOT));
+        }
+        if (terms.size() > 0) {
+            for (int term = 0; term < terms.size(); term++) {
+                statement.setString(index++, terms.get(term));
+            }
+            statement.setInt(index++, terms.size());
+        }
+        return index;
+    }
+
+    private String sortColumn(String sort) {
+        if ("title".equalsIgnoreCase(sort)) {
+            return "title";
+        }
+        if ("created".equalsIgnoreCase(sort) || "createdAt".equalsIgnoreCase(sort)) {
+            return "created_at";
+        }
+        if ("source".equalsIgnoreCase(sort) || "sourceType".equalsIgnoreCase(sort)) {
+            return "source_type";
+        }
+        return "updated_at";
     }
 
     private void indexItem(Connection connection, KnowledgeItem item) throws SQLException {
@@ -221,7 +489,12 @@ public final class KnowledgeRepository {
         } finally {
             document.close();
         }
-        List<String> terms = this.tokens(item.getTitle() + " " + item.getText());
+        StringBuilder content = new StringBuilder(item.getTitle()).append(' ').append(item.getText());
+        List<String> tags = item.getTags();
+        for (int index = 0; index < tags.size(); index++) {
+            content.append(' ').append(tags.get(index));
+        }
+        List<String> terms = this.tokens(content.toString());
         for (int index = 0; index < terms.size(); index++) {
             byte[] termId = this.termId(connection, terms.get(index));
             PreparedStatement posting = this.prepare(connection,
@@ -272,6 +545,9 @@ public final class KnowledgeRepository {
         item.setText(result.getString(5));
         item.setTags(this.tags(result.getString(6)));
         item.setCreatedAt(result.getLong(7));
+        item.setUpdatedAt(result.getLong(8));
+        item.setFavorite(result.getBoolean(9));
+        item.setArchived(result.getBoolean(10));
         return item;
     }
 
