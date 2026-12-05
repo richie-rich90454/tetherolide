@@ -19,18 +19,23 @@ import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.collections.ListChangeListener;
+import javafx.scene.effect.ColorAdjust;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.geometry.Side;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Separator;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
@@ -92,18 +97,21 @@ public final class LibraryView {
     private final BorderPane root = new BorderPane();
     private final VBox libraryNavigation = new VBox(4);
     private final VBox tagNavigation = new VBox(3);
+    private Button libraryHomeButton;
     private Button allItemsNavButton;
     private Button favoritesNavButton;
+    private Button tagsNavButton;
     private Button archivedNavButton;
+    private MenuButton narrowFilterChoice;
     private final VBox mainWorkspace = new VBox(14);
     private final VBox rightRail = new VBox(12);
     private final HBox columns = new HBox(16);
     private SectionCard formCard;
-    private Label entriesTitle;
     private Button newItemButton;
+    private HBox searchControl;
     private final TextField queryField = new TextField();
     private final TextField titleField = new TextField();
-    private final TextField sourceField = new TextField();
+    private final ComboBox<String> sourceField = new ComboBox<String>();
     private final TextField tagsField = new TextField();
     private final TextArea contentField = new TextArea();
     private final Label status = Ui.status("");
@@ -111,20 +119,15 @@ public final class LibraryView {
     private final Label totalValue = new Label("—");
     private final Label favoriteValue = new Label("—");
     private final Label tagValue = new Label("—");
-    private final Label detailTitle = new Label("Select an entry");
-    private final Label detailMeta = Ui.muted("Its full content will appear here.");
-    private final TextArea detailText = new TextArea();
-    private final Button saveButton = libraryButton("Save item", "primary-button", "save");
-    private final Button searchButton = libraryButton("Search", "subtle-button", "refresh");
+    private final Button saveButton = libraryButton("Save", "primary-button", "save");
     private final Button clearButton = libraryButton("Clear", "ghost-button", "clear");
     private final Button previousButton = libraryButton("Previous", "subtle-button", "previous");
     private final Button nextButton = libraryButton("Next", "subtle-button", "next");
     private final ToggleGroup modeGroup = new ToggleGroup();
     private final ToggleButton itemsTab = new ToggleButton("All items");
     private final ToggleButton conversationsTab = new ToggleButton("Conversations");
-    private final MenuButton sortChoice = new MenuButton("Recently updated");
-    private final MenuButton filterChoice = new MenuButton("All items");
-    private final ToggleButton oldestFirst = new ToggleButton("Oldest first");
+    private final MenuButton sortChoice = new MenuButton();
+    private boolean oldestFirst;
     private final TableView<KnowledgeItem> knowledgeTable = new TableView<KnowledgeItem>();
     private final TableView<SearchHit> conversationTable = new TableView<SearchHit>();
     private final ObservableList<KnowledgeItem> knowledgeRows =
@@ -132,12 +135,9 @@ public final class LibraryView {
     private final ObservableList<SearchHit> conversationRows =
         FXCollections.observableArrayList();
     private final StackPane tableStack = new StackPane();
-    private final Button editButton = libraryButton("Edit entry", "subtle-button", "edit");
-    private final Button favoriteButton = libraryButton("Favorite", "ghost-button", "favorite");
-    private final Button archiveButton = libraryButton("Archive", "ghost-button", "archive");
-    private final Button deleteButton = libraryButton("Delete", "danger-button", "delete");
-    private final Button saveConversationButton = libraryButton("Save to library",
-        "primary-button", "save-conversation");
+    private final ImageView branchImage = new ImageView();
+    private final ImageView mountainImage = new ImageView();
+    private boolean tagsExpanded;
     private boolean conversationMode;
     private boolean favoritesOnly;
     private boolean archivedOnly;
@@ -155,6 +155,12 @@ public final class LibraryView {
     private Scene shortcutScene;
     private Runnable previousShortcut;
     private Runnable previousMetaShortcut;
+    private final ListChangeListener<String> themeStylesheetListener =
+        new ListChangeListener<String>() {
+            public void onChanged(ListChangeListener.Change<? extends String> change) {
+                applyArtworkTheme();
+            }
+        };
     private final Runnable searchAccelerator = new Runnable() {
         public void run() {
             queryField.requestFocus();
@@ -242,18 +248,18 @@ public final class LibraryView {
 
     private void buildControls() {
         queryField.getStyleClass().add("search-field");
-        queryField.setPromptText("Search titles, tags, content, or conversations");
+        queryField.setPromptText("Search by title, tag, or content");
         queryField.setOnAction(action("refresh"));
         titleField.setPromptText("A concise title");
+        sourceField.setEditable(true);
+        sourceField.getItems().setAll("text", "notes", "article", "book", "conversation",
+            "markdown", "import");
         sourceField.setPromptText("e.g. book, article, notes");
+        sourceField.getEditor().setPromptText("e.g. book, article, notes");
         contentField.setPromptText("Write your knowledge here...");
         contentField.setWrapText(true);
         contentField.setPrefRowCount(4);
         tagsField.setPromptText("Add tags, separated by commas");
-        detailText.setEditable(false);
-        detailText.setWrapText(true);
-        detailText.setPrefRowCount(10);
-        detailText.getStyleClass().add("library-detail-text");
         itemsTab.setToggleGroup(modeGroup);
         conversationsTab.setToggleGroup(modeGroup);
         itemsTab.setSelected(true);
@@ -263,20 +269,21 @@ public final class LibraryView {
         conversationsTab.setOnAction(action("conversations"));
         sortChoice.getItems().setAll(sortItem("Recently updated", "updated"),
             sortItem("Title A–Z", "title"), sortItem("Source A–Z", "source"),
-            sortItem("Created", "created"));
-        filterChoice.setText("All items");
-        filterChoice.getStyleClass().add("library-filter-choice");
+            sortItem("Created", "created"), new javafx.scene.control.SeparatorMenuItem(),
+            sortDirectionItem("Newest first", false), sortDirectionItem("Oldest first", true));
         sortChoice.getStyleClass().add("library-sort-choice");
-        filterChoice.setPrefWidth(140);
-        sortChoice.setPrefWidth(160);
-        oldestFirst.getStyleClass().add("library-sort-direction");
-        oldestFirst.setOnAction(action("refresh"));
-        FocusSupport.install(searchButton, "Search saved knowledge and conversations");
+        sortChoice.setPrefWidth(112);
+        narrowFilterChoice = new MenuButton("Filter");
+        narrowFilterChoice.getStyleClass().addAll("library-filter-choice", "library-narrow-filter");
+        narrowFilterChoice.setVisible(false);
+        narrowFilterChoice.setManaged(false);
+        FocusSupport.install(queryField, "Search saved knowledge and conversations");
+        FocusSupport.install(sortChoice, "Sort knowledge entries");
+        FocusSupport.install(narrowFilterChoice, "Filter knowledge entries");
         FocusSupport.install(saveButton, "Save the knowledge entry");
         FocusSupport.install(clearButton, "Clear the knowledge form");
         FocusSupport.install(previousButton, "Previous page of results");
         FocusSupport.install(nextButton, "Next page of results");
-        FocusSupport.install(saveConversationButton, "Save selected conversation message");
     }
 
     private void buildTables() {
@@ -305,7 +312,6 @@ public final class LibraryView {
                                     KnowledgeItem oldItem, KnowledgeItem newItem) {
                     selectedKnowledge = newItem;
                     selectedHit = null;
-                    updateDetails();
                 }
             });
 
@@ -321,11 +327,29 @@ public final class LibraryView {
                     @Override
                     protected void updateItem(String value, boolean empty) {
                         super.updateItem(value, empty);
-                        setText(empty ? null : value);
-                        getStyleClass().remove("favorite-mark");
-                        if (!empty) {
-                            getStyleClass().add("favorite-mark");
+                        if (empty || getTableRow() == null || getTableRow().getItem() == null) {
+                            setGraphic(null);
+                            setText(null);
+                            return;
                         }
+                        final KnowledgeItem item = getTableRow().getItem();
+                        Button favorite = new Button();
+                        favorite.setGraphic(AppIcons.create(item.isFavorite()
+                            ? "star-filled" : "star"));
+                        favorite.getStyleClass().add("library-favorite-button");
+                        favorite.setAccessibleText(item.isFavorite()
+                            ? "Remove from favorites" : "Add to favorites");
+                        favorite.setTooltip(new javafx.scene.control.Tooltip(
+                            item.isFavorite() ? "Remove from favorites" : "Add to favorites"));
+                        favorite.setOnAction(new EventHandler<ActionEvent>() {
+                            public void handle(ActionEvent event) {
+                                selectedKnowledge = item;
+                                knowledgeTable.getSelectionModel().select(item);
+                                toggleFavorite();
+                            }
+                        });
+                        setGraphic(favorite);
+                        setText(null);
                         setAlignment(Pos.CENTER);
                     }
                 };
@@ -343,11 +367,101 @@ public final class LibraryView {
         TableColumn<KnowledgeItem, String> updatedColumn = knowledgeColumn("Updated", 4);
         updatedColumn.setPrefWidth(125);
         updatedColumn.setMinWidth(100);
+        titleColumn.setSortable(false);
+        sourceColumn.setSortable(false);
+        tagsColumn.setSortable(false);
+        updatedColumn.setSortable(false);
+        HBox titleHeader = new HBox(8, AppIcons.create("document"), new Label("Title"));
+        titleHeader.setAlignment(Pos.CENTER_LEFT);
+        titleColumn.setText("");
+        titleColumn.setGraphic(titleHeader);
+        titleColumn.setCellFactory(new Callback<TableColumn<KnowledgeItem, String>,
+                TableCell<KnowledgeItem, String>>() {
+            public TableCell<KnowledgeItem, String> call(TableColumn<KnowledgeItem, String> column) {
+                return new TableCell<KnowledgeItem, String>() {
+                    @Override
+                    protected void updateItem(String value, boolean empty) {
+                        super.updateItem(value, empty);
+                        if (empty) {
+                            setGraphic(null);
+                            setText(null);
+                        } else {
+                            Label title = new Label(value);
+                            title.getStyleClass().add("library-title-label");
+                            HBox content = new HBox(9, AppIcons.create("document"), title);
+                            content.setAlignment(Pos.CENTER_LEFT);
+                            setGraphic(content);
+                            setText(null);
+                        }
+                    }
+                };
+            }
+        });
+        sourceColumn.setCellFactory(new Callback<TableColumn<KnowledgeItem, String>,
+                TableCell<KnowledgeItem, String>>() {
+            public TableCell<KnowledgeItem, String> call(TableColumn<KnowledgeItem, String> column) {
+                return tagCell("library-source-tag");
+            }
+        });
+        tagsColumn.setCellFactory(new Callback<TableColumn<KnowledgeItem, String>,
+                TableCell<KnowledgeItem, String>>() {
+            public TableCell<KnowledgeItem, String> call(TableColumn<KnowledgeItem, String> column) {
+                return tagsCell();
+            }
+        });
+        HBox updatedHeader = new HBox(2, new Label("Updated"), sortChoice);
+        updatedHeader.setAlignment(Pos.CENTER_LEFT);
+        updatedColumn.setText("");
+        updatedColumn.setGraphic(updatedHeader);
+        TableColumn<KnowledgeItem, String> actionsColumn = new TableColumn<KnowledgeItem, String>("");
+        actionsColumn.setPrefWidth(42);
+        actionsColumn.setMinWidth(38);
+        actionsColumn.setMaxWidth(44);
+        actionsColumn.setSortable(false);
+        actionsColumn.setCellValueFactory(new Callback<
+                TableColumn.CellDataFeatures<KnowledgeItem, String>, ObservableValue<String>>() {
+            public ObservableValue<String> call(
+                    TableColumn.CellDataFeatures<KnowledgeItem, String> cell) {
+                return new ReadOnlyStringWrapper("");
+            }
+        });
+        actionsColumn.setCellFactory(new Callback<TableColumn<KnowledgeItem, String>,
+                TableCell<KnowledgeItem, String>>() {
+            public TableCell<KnowledgeItem, String> call(TableColumn<KnowledgeItem, String> column) {
+                return new TableCell<KnowledgeItem, String>() {
+                    @Override
+                    protected void updateItem(String value, boolean empty) {
+                        super.updateItem(value, empty);
+                        if (empty) {
+                            setGraphic(null);
+                            return;
+                        }
+                        Button more = new Button();
+                        more.setGraphic(AppIcons.create("more"));
+                        more.getStyleClass().add("library-row-action");
+                        more.setAccessibleText("Entry actions");
+                        more.setTooltip(new javafx.scene.control.Tooltip("Entry actions"));
+                        more.setOnAction(new EventHandler<ActionEvent>() {
+                            public void handle(ActionEvent event) {
+                                TableRow<KnowledgeItem> row = getTableRow();
+                                if (row != null && !row.isEmpty()) {
+                                    knowledgeMenu(row).show(more, Side.BOTTOM, 0, 0);
+                                }
+                            }
+                        });
+                        setGraphic(more);
+                        setText(null);
+                        setAlignment(Pos.CENTER);
+                    }
+                };
+            }
+        });
         knowledgeTable.getColumns().add(favoriteColumn);
         knowledgeTable.getColumns().add(titleColumn);
         knowledgeTable.getColumns().add(sourceColumn);
         knowledgeTable.getColumns().add(tagsColumn);
         knowledgeTable.getColumns().add(updatedColumn);
+        knowledgeTable.getColumns().add(actionsColumn);
 
         conversationTable.setItems(conversationRows);
         conversationTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
@@ -373,7 +487,6 @@ public final class LibraryView {
                                     SearchHit oldItem, SearchHit newItem) {
                     selectedHit = newItem;
                     selectedKnowledge = null;
-                    updateDetails();
                 }
             });
         TableColumn<SearchHit, String> resultColumn = conversationColumn("Message", 0);
@@ -399,7 +512,21 @@ public final class LibraryView {
             public void handle(ActionEvent event) {
                 activeSort = sortKey;
                 activeSortLabel = displayedLabel;
-                sortChoice.setText(activeSortLabel);
+                sortChoice.setTooltip(new javafx.scene.control.Tooltip(
+                    "Sort by " + activeSortLabel));
+                sortChoice.setAccessibleText("Sort by " + activeSortLabel);
+                offset = 0;
+                refresh();
+            }
+        });
+        return item;
+    }
+
+    private MenuItem sortDirectionItem(String label, final boolean ascending) {
+        MenuItem item = new MenuItem(label);
+        item.setOnAction(new EventHandler<ActionEvent>() {
+            public void handle(ActionEvent event) {
+                oldestFirst = ascending;
                 offset = 0;
                 refresh();
             }
@@ -444,6 +571,57 @@ public final class LibraryView {
         return column;
     }
 
+    private TableCell<KnowledgeItem, String> tagCell(final String extraStyle) {
+        return new TableCell<KnowledgeItem, String>() {
+            @Override
+            protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                if (empty || value == null || value.length() == 0) {
+                    setGraphic(null);
+                    setText(null);
+                    return;
+                }
+                Label tag = new Label(value);
+                tag.getStyleClass().addAll("library-tag", extraStyle);
+                setGraphic(tag);
+                setText(null);
+                setTooltip(new javafx.scene.control.Tooltip(value));
+            }
+        };
+    }
+
+    private TableCell<KnowledgeItem, String> tagsCell() {
+        return new TableCell<KnowledgeItem, String>() {
+            @Override
+            protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                if (empty || value == null || value.length() == 0) {
+                    setGraphic(null);
+                    setText(null);
+                    setTooltip(null);
+                    return;
+                }
+                String[] tags = value.split(", ");
+                HBox chips = new HBox(4);
+                chips.setAlignment(Pos.CENTER_LEFT);
+                int shown = Math.min(tags.length, 3);
+                for (int index = 0; index < shown; index++) {
+                    Label chip = new Label(tags[index]);
+                    chip.getStyleClass().add("library-tag");
+                    chips.getChildren().add(chip);
+                }
+                if (tags.length > shown) {
+                    Label overflow = new Label("+" + (tags.length - shown));
+                    overflow.getStyleClass().addAll("library-tag", "library-tag-overflow");
+                    chips.getChildren().add(overflow);
+                }
+                setGraphic(chips);
+                setText(null);
+                setTooltip(new javafx.scene.control.Tooltip(value));
+            }
+        };
+    }
+
     private TableColumn<SearchHit, String> conversationColumn(String title, final int field) {
         TableColumn<SearchHit, String> column = new TableColumn<SearchHit, String>(title);
         column.setCellValueFactory(new Callback<
@@ -466,10 +644,12 @@ public final class LibraryView {
     }
 
     private Parent buildSidebar() {
-        Label eyebrow = new Label("LIBRARY");
-        eyebrow.getStyleClass().add("library-eyebrow");
-        Label heading = new Label("Browse");
-        heading.getStyleClass().add("library-sidebar-title");
+        libraryHomeButton = sidebarButton("Library", "library", new Runnable() {
+            public void run() {
+                applyFilter("All items", false, false, null);
+            }
+        });
+        libraryHomeButton.getStyleClass().addAll("library-home", "active");
         allItemsNavButton = sidebarButton("All items", "library", new Runnable() {
             public void run() {
                 applyFilter("All items", false, false, null);
@@ -485,25 +665,47 @@ public final class LibraryView {
                 applyFilter("Archived", false, true, null);
             }
         });
+        tagsNavButton = sidebarButton("Tags", "tag", new Runnable() {
+            public void run() {
+                tagsExpanded = !tagsExpanded;
+                tagNavigation.setVisible(tagsExpanded);
+                tagNavigation.setManaged(tagsExpanded);
+                updateSidebarSelection();
+            }
+        });
         libraryNavigation.getChildren().setAll(allItemsNavButton, favoritesNavButton,
-            archivedNavButton);
-        allItemsNavButton.getStyleClass().add("active");
-        Label tagsHeading = new Label("TAGS");
-        tagsHeading.getStyleClass().add("library-eyebrow");
-        VBox navBody = new VBox(14, eyebrow, heading, libraryNavigation,
-            new Separator(), tagsHeading, tagNavigation);
+            tagsNavButton, archivedNavButton);
+        tagNavigation.setVisible(false);
+        tagNavigation.setManaged(false);
+        Image mountain = new Image(getClass().getResource("/images/library-mountains.png")
+            .toExternalForm());
+        mountainImage.setImage(mountain);
+        mountainImage.setFitWidth(180);
+        mountainImage.setFitHeight(100);
+        mountainImage.setPreserveRatio(true);
+        mountainImage.getStyleClass().add("library-mountain-art");
+        VBox navBody = new VBox(8, libraryHomeButton, libraryNavigation, tagNavigation);
         navBody.getStyleClass().add("library-sidebar-inner");
-        navBody.setPadding(new Insets(8, 12, 12, 0));
+        navBody.setPadding(new Insets(0, 8, 8, 0));
         navBody.setMinWidth(168);
         navBody.setPrefWidth(188);
         ScrollPane scroll = new ScrollPane(navBody);
         scroll.setFitToWidth(true);
+        scroll.setFitToHeight(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
         scroll.getStyleClass().add("library-sidebar-scroll");
         scroll.setMinWidth(168);
         scroll.setPrefWidth(188);
-        return scroll;
+        BorderPane sidebar = new BorderPane();
+        sidebar.setCenter(scroll);
+        sidebar.setBottom(mountainImage);
+        BorderPane.setAlignment(mountainImage, Pos.CENTER);
+        BorderPane.setMargin(mountainImage, new Insets(8, 6, 8, 0));
+        sidebar.getStyleClass().add("library-sidebar");
+        sidebar.setMinWidth(168);
+        sidebar.setPrefWidth(188);
+        return sidebar;
     }
 
     private Button sidebarButton(String name, String icon, Runnable action) {
@@ -523,42 +725,53 @@ public final class LibraryView {
     private void buildWorkspace() {
         PageHeader header = new PageHeader("Knowledge Library",
             "Capture, organize, and reuse important knowledge across your work.", null);
-        HBox tabs = new HBox(6, itemsTab, conversationsTab, filterChoice);
-        MenuButton actions = new MenuButton("Actions");
-        MenuItem importAction = new MenuItem("Import files");
-        importAction.setOnAction(action("import"));
-        MenuItem conversationAction = new MenuItem("From conversation");
-        conversationAction.setOnAction(action("conversation-action"));
-        MenuItem exportAction = new MenuItem("Export library");
-        exportAction.setOnAction(action("export"));
-        actions.getItems().setAll(importAction, conversationAction, exportAction);
+        header.setPadding(new Insets(0, 0, 12, 0));
+        branchImage.setImage(new Image(getClass().getResource("/images/library-branch.png")
+            .toExternalForm()));
+        branchImage.setFitWidth(230);
+        branchImage.setFitHeight(78);
+        branchImage.setPreserveRatio(true);
+        branchImage.getStyleClass().add("library-branch-art");
+        StackPane headerComposition = new StackPane(header, branchImage);
+        headerComposition.getStyleClass().add("library-header");
+        headerComposition.setMinHeight(72);
+        StackPane.setAlignment(header, Pos.CENTER_LEFT);
+        StackPane.setAlignment(branchImage, Pos.TOP_RIGHT);
+
+        Label shortcut = new Label("Ctrl K");
+        shortcut.getStyleClass().add("library-search-shortcut");
+        searchControl = new HBox(8, AppIcons.create("search"), queryField, shortcut);
+        searchControl.getStyleClass().add("library-search-control");
+        searchControl.setAlignment(Pos.CENTER_LEFT);
+        queryField.getStyleClass().add("library-search-input");
+        queryField.setPrefWidth(300);
+        queryField.setMinWidth(90);
+        itemsTab.setMinWidth(76);
+        conversationsTab.setMinWidth(112);
         newItemButton = libraryButton("Add", "primary-button", "add");
-        HBox actionButtons = new HBox(8, queryField, searchButton, Ui.spacer(), actions,
-            newItemButton);
-        HBox.setHgrow(queryField, Priority.ALWAYS);
-        actionButtons.setAlignment(Pos.CENTER_LEFT);
-        VBox actionRow = new VBox(8, tabs, actionButtons);
-        queryField.setPrefWidth(380);
+        newItemButton.setGraphic(AppIcons.create("plus"));
+        newItemButton.setMinWidth(78);
+        newItemButton.setAccessibleText("Add knowledge");
+        searchControl.setMinWidth(195);
+        HBox toolbar = new HBox(9, narrowFilterChoice, itemsTab, conversationsTab,
+            Ui.spacer(), searchControl, newItemButton);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(searchControl, Priority.ALWAYS);
 
-        formCard = new SectionCard("Add knowledge",
-            "Store useful material with a source and searchable tags.", buildForm());
+        formCard = new SectionCard("Add knowledge", null, buildForm(),
+            AppIcons.create("document"));
         formCard.getStyleClass().add("library-form-card");
-
-        HBox listHeading = new HBox(10);
-        entriesTitle = new Label("Knowledge entries");
-        entriesTitle.getStyleClass().add("library-section-title");
-        oldestFirst.setMinHeight(34);
-        listHeading.getChildren().setAll(entriesTitle, Ui.spacer(), sortChoice, oldestFirst);
-        listHeading.setAlignment(Pos.CENTER_LEFT);
 
         HBox paging = new HBox(10, pageStatus, Ui.spacer(), previousButton, nextButton);
         paging.setAlignment(Pos.CENTER_LEFT);
         status.getStyleClass().add("library-status");
-        VBox results = new VBox(9, listHeading, tableStack, paging, status);
+        status.setVisible(false);
+        status.setManaged(false);
+        VBox results = new VBox(8, tableStack, paging, status);
         results.getStyleClass().add("library-results");
         VBox.setVgrow(tableStack, Priority.ALWAYS);
 
-        mainWorkspace.getChildren().setAll(header, actionRow, formCard, results);
+        mainWorkspace.getChildren().setAll(headerComposition, toolbar, formCard, results);
         VBox.setVgrow(results, Priority.ALWAYS);
         buildRightRail();
     }
@@ -594,7 +807,7 @@ public final class LibraryView {
         ColumnConstraints bodyField = new ColumnConstraints();
         bodyField.setHgrow(Priority.ALWAYS);
         body.getColumnConstraints().setAll(bodyLabel, bodyField);
-        contentField.setPrefHeight(112);
+        contentField.setPrefHeight(126);
         body.add(fieldLabel("Content"), 0, 0);
         body.add(contentField, 1, 0);
         body.add(fieldLabel("Tags"), 0, 1);
@@ -621,7 +834,8 @@ public final class LibraryView {
             action("conversation-action"));
         Button exportButton = actionButton("Export library", "export", action("export"));
         VBox quickActions = new VBox(2, importButton, fromConversationButton, exportButton);
-        SectionCard actionsCard = new SectionCard("Quick actions", null, quickActions);
+        SectionCard actionsCard = new SectionCard("Quick actions", null, quickActions,
+            AppIcons.create("models"));
         actionsCard.getStyleClass().add("library-rail-card");
 
         HBox stats = new HBox(0, statistic("Items", totalValue), statistic("Favorites", favoriteValue),
@@ -629,21 +843,14 @@ public final class LibraryView {
         stats.getChildren().get(1).getStyleClass().add("separated");
         stats.getChildren().get(2).getStyleClass().add("separated");
         stats.getStyleClass().add("library-statistics");
-        SectionCard statsCard = new SectionCard("In your library", null, stats);
+        SectionCard statsCard = new SectionCard("Stats", null, stats,
+            AppIcons.create("usage"));
         statsCard.getStyleClass().add("library-rail-card");
 
-        detailTitle.getStyleClass().add("library-detail-title");
-        detailText.setMinHeight(170);
-        VBox details = new VBox(8, detailTitle, detailMeta, detailText,
-            new HBox(6, editButton, favoriteButton),
-            new HBox(6, archiveButton, deleteButton), saveConversationButton);
-        details.getStyleClass().add("library-detail");
-        SectionCard detailCard = new SectionCard("Entry details", null, details);
-        detailCard.getStyleClass().add("library-rail-card");
-        rightRail.getChildren().setAll(actionsCard, statsCard, detailCard);
-        rightRail.setPrefWidth(242);
-        rightRail.setMinWidth(220);
-        rightRail.setMaxWidth(272);
+        rightRail.getChildren().setAll(actionsCard, statsCard);
+        rightRail.setPrefWidth(296);
+        rightRail.setMinWidth(280);
+        rightRail.setMaxWidth(310);
     }
 
     private Button actionButton(String title, String icon,
@@ -661,7 +868,7 @@ public final class LibraryView {
         Label caption = new Label(label);
         caption.getStyleClass().add("library-stat-label");
         VBox box = new VBox(2, value, caption);
-        box.setAlignment(Pos.CENTER_LEFT);
+        box.setAlignment(Pos.CENTER);
         box.getStyleClass().add("library-stat");
         HBox.setHgrow(box, Priority.ALWAYS);
         return box;
@@ -674,23 +881,18 @@ public final class LibraryView {
         conversationsTab.setSelected(false);
         tableStack.getChildren().setAll(knowledgeTable);
         sortChoice.setDisable(false);
-        oldestFirst.setDisable(false);
-        filterChoice.setDisable(false);
+        narrowFilterChoice.setDisable(false);
         formCard.setVisible(true);
         formCard.setManaged(true);
         newItemButton.setVisible(true);
         newItemButton.setManaged(true);
-        entriesTitle.setText("Knowledge entries");
-        saveConversationButton.setVisible(false);
-        saveConversationButton.setManaged(false);
         selectedKnowledge = null;
         selectedHit = null;
-        updateDetails();
         favoritesOnly = favoriteOnly;
         archivedOnly = archiveOnly;
         selectedTag = tag;
         activeFilter = filter;
-        filterChoice.setText(filter);
+        narrowFilterChoice.setText("All items".equals(filter) ? "Filter" : filter);
         offset = 0;
         updateSidebarSelection();
         refresh();
@@ -701,7 +903,12 @@ public final class LibraryView {
             if (node instanceof Button) {
                 Button button = (Button) node;
                 button.getStyleClass().remove("active");
-                if (activeFilter.equals(button.getUserData())) {
+                if (button == tagsNavButton) {
+                    if (selectedTag != null || tagsExpanded) {
+                        button.getStyleClass().add("active");
+                    }
+                } else if (button != allItemsNavButton
+                        && activeFilter.equals(button.getUserData())) {
                     button.getStyleClass().add("active");
                 }
             }
@@ -726,18 +933,11 @@ public final class LibraryView {
         selectedHit = null;
         tableStack.getChildren().setAll(value ? conversationTable : knowledgeTable);
         sortChoice.setDisable(value);
-        oldestFirst.setDisable(value);
-        filterChoice.setDisable(value);
-        filterChoice.setText(activeFilter);
-        sortChoice.setText(activeSortLabel);
+        narrowFilterChoice.setDisable(value);
         formCard.setVisible(!value);
         formCard.setManaged(!value);
         newItemButton.setVisible(!value);
         newItemButton.setManaged(!value);
-        entriesTitle.setText(value ? "Conversation search results" : "Knowledge entries");
-        saveConversationButton.setVisible(value);
-        saveConversationButton.setManaged(value);
-        updateDetails();
         refresh();
     }
 
@@ -747,17 +947,15 @@ public final class LibraryView {
             return;
         }
         requestRunning = true;
-        searchButton.setDisable(true);
+        clearStatus();
         final String term = queryField.getText() == null ? "" : queryField.getText().trim();
         final boolean conversations = conversationMode;
         final boolean favoriteOnly = favoritesOnly;
         final boolean archiveOnly = archivedOnly;
         final String tag = selectedTag;
         final String sort = sortKey();
-        final boolean ascending = oldestFirst.isSelected();
+        final boolean ascending = oldestFirst;
         final int resultOffset = offset;
-        Ui.setStatus(status, conversations ? "Searching indexed conversations..."
-            : "Loading library entries...");
         try {
             background.execute(new Runnable() {
                 public void run() {
@@ -805,15 +1003,13 @@ public final class LibraryView {
             });
         } catch (RejectedExecutionException error) {
             requestRunning = false;
-            searchButton.setDisable(false);
-            Ui.setStatusError(status, "Library is busy. Try again in a moment.");
+            showError("Library is busy. Try again in a moment.");
         }
     }
 
     private void applyKnowledgePage(List<KnowledgeItem> items, int count, int itemCount,
                                     int favoriteCount, int archivedCount, List<String> tags) {
         requestRunning = false;
-        searchButton.setDisable(false);
         UUID previousSelection = selectedKnowledge == null ? null : selectedKnowledge.getId();
         currentResultCount = count;
         knowledgeRows.setAll(items);
@@ -826,7 +1022,7 @@ public final class LibraryView {
         archivedNavButton.setText("Archived   " + archivedCount);
         rebuildTagNavigation(tags);
         updatePagination(count, items.size());
-        Ui.setStatus(status, "");
+        clearStatus();
         if (previousSelection != null) {
             KnowledgeItem reloaded = findRow(previousSelection);
             if (reloaded != null) {
@@ -834,7 +1030,6 @@ public final class LibraryView {
                 knowledgeTable.getSelectionModel().select(reloaded);
             } else {
                 selectedKnowledge = null;
-                updateDetails();
             }
         }
         runPendingRefresh();
@@ -842,7 +1037,6 @@ public final class LibraryView {
 
     private void applyConversationPage(List<SearchHit> hits, String term) {
         requestRunning = false;
-        searchButton.setDisable(false);
         UUID previousSelection = selectedHit == null ? null : selectedHit.getMessageId();
         boolean hasMore = hits.size() > PAGE_SIZE;
         ArrayList<SearchHit> visibleHits = new ArrayList<SearchHit>();
@@ -857,9 +1051,7 @@ public final class LibraryView {
             : "Page " + (offset / PAGE_SIZE + 1) + " · " + visibleHits.size() + " messages");
         previousButton.setDisable(offset <= 0);
         nextButton.setDisable(!hasMore);
-        Ui.setStatus(status, term.length() == 0
-            ? "Search conversation messages by phrase, role, or topic."
-            : (visibleHits.isEmpty() ? "No conversation messages match this search." : ""));
+        clearStatus();
         if (previousSelection != null) {
             SearchHit reloaded = findHit(previousSelection);
             if (reloaded != null) {
@@ -867,7 +1059,6 @@ public final class LibraryView {
                 conversationTable.getSelectionModel().select(reloaded);
             } else {
                 selectedHit = null;
-                updateDetails();
             }
         }
         runPendingRefresh();
@@ -875,8 +1066,7 @@ public final class LibraryView {
 
     private void failRequest(RuntimeException error) {
         requestRunning = false;
-        searchButton.setDisable(false);
-        Ui.setStatusError(status, "Could not load the library: " + error.getMessage());
+        showError("Could not load the library: " + error.getMessage());
         runPendingRefresh();
     }
 
@@ -906,10 +1096,28 @@ public final class LibraryView {
             }
             nodes.add(button);
         }
-        filterChoice.getItems().setAll(filters);
-        filterChoice.setText(activeFilter);
+        narrowFilterChoice.getItems().setAll(filters);
+        narrowFilterChoice.setText("All items".equals(activeFilter) ? "Filter" : activeFilter);
         tagNavigation.getChildren().setAll(nodes);
         updateSidebarSelection();
+    }
+
+    private void applyArtworkTheme() {
+        boolean light = false;
+        Scene scene = root.getScene();
+        if (scene != null) {
+            for (String stylesheet : scene.getStylesheets()) {
+                if (stylesheet != null && stylesheet.endsWith("/light.css")) {
+                    light = true;
+                    break;
+                }
+            }
+        }
+        ColorAdjust tone = new ColorAdjust(0, -1, light ? 0 : 0.78, 0);
+        branchImage.setEffect(tone);
+        mountainImage.setEffect(new ColorAdjust(0, -1, light ? 0 : 0.78, 0));
+        branchImage.setOpacity(light ? 0.7 : 0.56);
+        mountainImage.setOpacity(light ? 0.68 : 0.58);
     }
 
     private void updatePagination(int count, int pageItems) {
@@ -933,12 +1141,13 @@ public final class LibraryView {
         String title = titleField.getText() == null ? "" : titleField.getText().trim();
         String text = contentField.getText() == null ? "" : contentField.getText().trim();
         if (title.length() == 0 && text.length() == 0) {
-            Ui.setStatusError(status, "Add a title or some content before saving.");
+            showError("Add a title or some content before saving.");
             return;
         }
         final String itemTitle = title;
         final String itemText = text;
-        final String source = sourceField.getText() == null ? "text" : sourceField.getText().trim();
+        final String source = sourceField.getEditor().getText() == null ? "text"
+            : sourceField.getEditor().getText().trim();
         final List<String> tags = parseTags(tagsField.getText());
         final KnowledgeItem editItem = editing ? selectedKnowledge : null;
         submit("Saving knowledge entry...", new Work() {
@@ -957,7 +1166,7 @@ public final class LibraryView {
                         clearForm();
                         offset = 0;
                         refresh();
-                        Ui.setStatusSuccess(status, editItem == null
+                        showSuccess(editItem == null
                             ? "Knowledge entry saved." : "Knowledge entry updated.");
                     }
                 });
@@ -971,22 +1180,24 @@ public final class LibraryView {
         }
         editing = true;
         titleField.setText(selectedKnowledge.getTitle());
-        sourceField.setText(selectedKnowledge.getSourceType());
+        sourceField.setValue(selectedKnowledge.getSourceType());
+        sourceField.getEditor().setText(selectedKnowledge.getSourceType());
         contentField.setText(selectedKnowledge.getText());
         tagsField.setText(joinTags(selectedKnowledge.getTags()));
         saveButton.setText("Save changes");
-        ((Label) formCard.getChildren().get(0)).setText("Edit knowledge");
+        formCard.setTitle("Edit knowledge");
         titleField.requestFocus();
     }
 
     private void clearForm() {
         editing = false;
         titleField.clear();
-        sourceField.clear();
+        sourceField.setValue(null);
+        sourceField.getEditor().clear();
         contentField.clear();
         tagsField.clear();
-        saveButton.setText("Save item");
-        ((Label) formCard.getChildren().get(0)).setText("Add knowledge");
+        saveButton.setText("Save");
+        formCard.setTitle("Add knowledge");
         titleField.requestFocus();
     }
 
@@ -1081,7 +1292,7 @@ public final class LibraryView {
                 Platform.runLater(new Runnable() {
                     public void run() {
                         applyFilter("All items", false, false, null);
-                        Ui.setStatusSuccess(status, "Message saved to the library.");
+                        showSuccess("Message saved to the library.");
                     }
                 });
             }
@@ -1094,7 +1305,6 @@ public final class LibraryView {
         }
         selectedKnowledge = item;
         selectedHit = null;
-        updateDetails();
         Alert dialog = new Alert(Alert.AlertType.INFORMATION);
         dialog.setTitle(item.getTitle());
         dialog.setHeaderText(item.getTitle());
@@ -1117,7 +1327,6 @@ public final class LibraryView {
         }
         selectedHit = hit;
         selectedKnowledge = null;
-        updateDetails();
         Alert dialog = new Alert(Alert.AlertType.INFORMATION);
         dialog.setTitle("Conversation message");
         dialog.setHeaderText("Conversation · " + hit.getRole());
@@ -1204,41 +1413,6 @@ public final class LibraryView {
         return menu;
     }
 
-    private void updateDetails() {
-        if (selectedKnowledge != null) {
-            detailTitle.setText(selectedKnowledge.getTitle());
-            detailMeta.setText(selectedKnowledge.getSourceType() + " · Updated "
-                + formatDate(selectedKnowledge.getUpdatedAt()) + " · "
-                + joinTags(selectedKnowledge.getTags()));
-            detailText.setText(selectedKnowledge.getText());
-            editButton.setDisable(false);
-            favoriteButton.setDisable(false);
-            favoriteButton.setText(selectedKnowledge.isFavorite() ? "Unfavorite" : "Favorite");
-            archiveButton.setDisable(false);
-            archiveButton.setText(selectedKnowledge.isArchived() ? "Restore" : "Archive");
-            deleteButton.setDisable(false);
-            saveConversationButton.setDisable(true);
-        } else if (selectedHit != null) {
-            detailTitle.setText("Conversation message");
-            detailMeta.setText(selectedHit.getRole() + " · " + formatDate(selectedHit.getCreatedAt()));
-            detailText.setText(selectedHit.getSnippet());
-            editButton.setDisable(true);
-            favoriteButton.setDisable(true);
-            archiveButton.setDisable(true);
-            deleteButton.setDisable(true);
-            saveConversationButton.setDisable(false);
-        } else {
-            detailTitle.setText("Select an entry");
-            detailMeta.setText("Its full content will appear here.");
-            detailText.clear();
-            editButton.setDisable(true);
-            favoriteButton.setDisable(true);
-            archiveButton.setDisable(true);
-            deleteButton.setDisable(true);
-            saveConversationButton.setDisable(true);
-        }
-    }
-
     private void importFiles() {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Import knowledge files");
@@ -1261,7 +1435,7 @@ public final class LibraryView {
                 Platform.runLater(new Runnable() {
                     public void run() {
                         applyFilter("All items", false, false, null);
-                        Ui.setStatusSuccess(status,
+                        showSuccess(
                             "Imported " + count + " knowledge item(s).");
                     }
                 });
@@ -1336,7 +1510,7 @@ public final class LibraryView {
                 writeExportAtomically(file.toPath(), json);
                 Platform.runLater(new Runnable() {
                     public void run() {
-                        Ui.setStatusSuccess(status,
+                        showSuccess(
                             "Exported " + all.size() + " entries to " + file.getName() + ".");
                     }
                 });
@@ -1390,7 +1564,6 @@ public final class LibraryView {
     }
 
     private void submit(String activity, Work work) {
-        Ui.setStatus(status, activity);
         try {
             background.execute(new Runnable() {
                 public void run() {
@@ -1399,15 +1572,33 @@ public final class LibraryView {
                     } catch (final Exception error) {
                         Platform.runLater(new Runnable() {
                             public void run() {
-                                Ui.setStatusError(status, activity + " " + error.getMessage());
+                                showError(activity + " " + error.getMessage());
                             }
                         });
                     }
                 }
             });
         } catch (RejectedExecutionException error) {
-            Ui.setStatusError(status, "Library is busy. Try again in a moment.");
+            showError("Library is busy. Try again in a moment.");
         }
+    }
+
+    private void clearStatus() {
+        Ui.setStatus(status, "");
+        status.setVisible(false);
+        status.setManaged(false);
+    }
+
+    private void showError(String message) {
+        Ui.setStatusError(status, message);
+        status.setVisible(true);
+        status.setManaged(true);
+    }
+
+    private void showSuccess(String message) {
+        Ui.setStatusSuccess(status, message);
+        status.setVisible(true);
+        status.setManaged(true);
     }
 
     private Window ownerWindow() {
@@ -1487,15 +1678,31 @@ public final class LibraryView {
     private class ResponsiveListener implements ChangeListener<Number> {
         public void changed(javafx.beans.value.ObservableValue<? extends Number> observable,
                             Number oldWidth, Number newWidth) {
-            boolean compact = newWidth.doubleValue() < 1060;
+            double width = newWidth.doubleValue();
+            boolean compact = width < 1180;
+            boolean condensed = width < 680;
             rightRail.setVisible(!compact);
             rightRail.setManaged(!compact);
-            boolean narrow = newWidth.doubleValue() < 760;
+            boolean narrow = width < 760;
             javafx.scene.Node sidebar = root.getLeft();
             if (sidebar != null) {
                 sidebar.setVisible(!narrow);
                 sidebar.setManaged(!narrow);
             }
+            narrowFilterChoice.setVisible(narrow);
+            narrowFilterChoice.setManaged(narrow);
+            narrowFilterChoice.setPrefWidth(condensed ? 102 : 136);
+            narrowFilterChoice.setMinWidth(condensed ? 102 : 136);
+            itemsTab.setMinWidth(76);
+            conversationsTab.setMinWidth(112);
+            newItemButton.setText(condensed ? "" : "Add");
+            newItemButton.setMinWidth(condensed ? 42 : 78);
+            queryField.setMinWidth(condensed ? 40 : 90);
+            queryField.setPromptText(condensed ? "Search"
+                : narrow ? "Search library" : "Search by title, tag, or content");
+            searchControl.setMinWidth(condensed ? 145 : 195);
+            branchImage.setVisible(width >= 1100);
+            branchImage.setManaged(width >= 1100);
             root.setPadding(narrow ? new Insets(14) : new Insets(22, 26, 24, 26));
         }
     }
@@ -1504,13 +1711,18 @@ public final class LibraryView {
         public void changed(javafx.beans.value.ObservableValue<? extends Scene> observable,
                             Scene oldScene, Scene newScene) {
             detachShortcut();
+            if (oldScene != null) {
+                oldScene.getStylesheets().removeListener(themeStylesheetListener);
+            }
             if (newScene != null) {
                 shortcutScene = newScene;
+                newScene.getStylesheets().addListener(themeStylesheetListener);
                 previousShortcut = newScene.getAccelerators().get(SEARCH_SHORTCUT);
                 previousMetaShortcut = newScene.getAccelerators().get(SEARCH_META_SHORTCUT);
                 newScene.getAccelerators().put(SEARCH_SHORTCUT, searchAccelerator);
                 newScene.getAccelerators().put(SEARCH_META_SHORTCUT, searchAccelerator);
             }
+            applyArtworkTheme();
         }
 
         private void detachShortcut() {
