@@ -42,8 +42,8 @@ jobs:
       - name: Run full test suite
         run: bash ./mvnw -B test
 
-      # Runs the controlled budget probes, including the 100k-message history budget.
-      - name: Run benchmark and memory budget probes
+      # Runs the controlled 100k-message memory budget and million-message history workload.
+      - name: Run benchmark, memory-budget, and history-scale checks
         run: pwsh -NoProfile -File ./scripts/development/ci-benchmarks.ps1
 
       # javap-based check; no pom changes and no relaxed syntax rules.
@@ -56,6 +56,11 @@ jobs:
           org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath
           -Dmdep.outputFile=target/runtime-classpath.txt
 
+      - name: Install virtual display for JavaFX runtime checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xvfb
+
       - name: Runtime smoke on JDK 17
         shell: bash
         run: |
@@ -64,17 +69,25 @@ jobs:
           LOG="target/smoke-jdk17.log"
           CP="target/classes:$(cat target/runtime-classpath.txt)"
           set +e
-          timeout -k 5s 25s "${{ steps.java17.outputs.path }}/bin/java" \
+          xvfb-run -a timeout -k 5s 25s "${{ steps.java17.outputs.path }}/bin/java" \
             -Dtetherolide.data.dir="$DATA_DIR" -cp "$CP" \
             com.tetherolide.bootstrap.Launcher --data-dir="$DATA_DIR" \
             > "$LOG" 2>&1
           STATUS=$?
           set -e
           if [ "$STATUS" -eq 124 ] || [ "$STATUS" -eq 137 ]; then
-            echo "JDK 17 runtime smoke: Launcher stayed alive for the bounded window."
-          elif grep -Eqi 'Unable to open DISPLAY|Cannot open display|no DISPLAY|JavaFX runtime components|Toolkit not initialized' "$LOG"; then
-            echo "::warning::JDK 17 runtime smoke attempted, but JavaFX needs a display that this headless runner does not provide. Bytecode compatibility is verified by the javap check; full UI startup is NOT verified here."
-            cat "$LOG"
+            echo "JDK 17 JavaFX runtime smoke: Launcher stayed alive under Xvfb for the bounded window."
+            if [ ! -s "$DATA_DIR/tetherolide.mv.db" ]; then
+              echo "JDK 17 JavaFX runtime smoke did not create the application database:"
+              cat "$LOG"
+              exit 1
+            fi
+            if grep -Eqi 'Exception in thread|Caused by:|SEVERE' "$LOG"; then
+              echo "JDK 17 JavaFX runtime smoke logged a startup exception:"
+              cat "$LOG"
+              exit 1
+            fi
+            echo "JDK 17 JavaFX runtime smoke created the application database without startup exceptions."
           else
             echo "JDK 17 runtime smoke failed with exit code $STATUS:"
             cat "$LOG"
@@ -89,17 +102,25 @@ jobs:
           LOG="target/smoke-jdk25.log"
           CP="target/classes:$(cat target/runtime-classpath.txt)"
           set +e
-          timeout -k 5s 25s "${{ steps.java25.outputs.path }}/bin/java" \
+          xvfb-run -a timeout -k 5s 25s "${{ steps.java25.outputs.path }}/bin/java" \
             -Dtetherolide.data.dir="$DATA_DIR" -cp "$CP" \
             com.tetherolide.bootstrap.Launcher --data-dir="$DATA_DIR" \
             > "$LOG" 2>&1
           STATUS=$?
           set -e
           if [ "$STATUS" -eq 124 ] || [ "$STATUS" -eq 137 ]; then
-            echo "JDK 25 runtime smoke: Launcher stayed alive for the bounded window."
-          elif grep -Eqi 'Unable to open DISPLAY|Cannot open display|no DISPLAY|JavaFX runtime components|Toolkit not initialized' "$LOG"; then
-            echo "::warning::JDK 25 runtime smoke attempted, but JavaFX needs a display that this headless runner does not provide. Bytecode compatibility is verified by the javap check; full UI startup is NOT verified here."
-            cat "$LOG"
+            echo "JDK 25 JavaFX runtime smoke: Launcher stayed alive under Xvfb for the bounded window."
+            if [ ! -s "$DATA_DIR/tetherolide.mv.db" ]; then
+              echo "JDK 25 JavaFX runtime smoke did not create the application database:"
+              cat "$LOG"
+              exit 1
+            fi
+            if grep -Eqi 'Exception in thread|Caused by:|SEVERE' "$LOG"; then
+              echo "JDK 25 JavaFX runtime smoke logged a startup exception:"
+              cat "$LOG"
+              exit 1
+            fi
+            echo "JDK 25 JavaFX runtime smoke created the application database without startup exceptions."
           else
             echo "JDK 25 runtime smoke failed with exit code $STATUS:"
             cat "$LOG"
