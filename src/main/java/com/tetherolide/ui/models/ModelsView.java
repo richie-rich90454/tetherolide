@@ -81,7 +81,7 @@ public class ModelsView {
     private final ObservableList<String> presetNames = FXCollections.observableArrayList();
     private final ComboBox<String> presetChoice = new ComboBox<String>(presetNames);
     private final ArrayList<PromptPreset> presets = new ArrayList<PromptPreset>();
-    private final Label status = Ui.status("Ready");
+    private final Label status = Ui.status("");
     // A bounded queue keeps repeated clicks from accumulating network work.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
@@ -768,7 +768,7 @@ public class ModelsView {
             if (this.message != null) {
                 Ui.setStatusError(status, this.message);
             } else {
-                Ui.setStatus(status, "Ready");
+                Ui.setStatus(status, "");
             }
         }
     }
