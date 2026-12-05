@@ -2,9 +2,11 @@ package com.tetherolide;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.ui.shell.MainShell;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.text.Font;
 import javafx.stage.Stage;
 import java.nio.file.Path;
 
@@ -28,8 +30,17 @@ public class TetherolideApp extends Application {
     }
 
     public void start(Stage stage) {
+        try (java.io.InputStream fontStream = getClass().getResourceAsStream(
+                "/fonts/NotoSans-Variable.ttf")) {
+            if (fontStream == null || Font.loadFont(fontStream, 13) == null) {
+                throw new IllegalStateException("Bundled Noto Sans font could not be loaded");
+            }
+        } catch (java.io.IOException error) {
+            throw new IllegalStateException("Bundled Noto Sans font could not be loaded", error);
+        }
         if (startupError != null) {
             Alert alert = new Alert(Alert.AlertType.ERROR);
+            ThemeManager.install(alert);
             alert.setTitle("Tetherolide startup failed");
             alert.setHeaderText("Tetherolide could not initialize its local data store");
             alert.setContentText(String.valueOf(startupError.getMessage()));
@@ -40,11 +51,7 @@ public class TetherolideApp extends Application {
         this.shell = shell;
         Scene scene = new Scene(shell.root(), 1360, 820);
         installAccelerators(scene);
-        scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
-        if ("light".equals(state.getTheme())) {
-            scene.getStylesheets().add(getClass().getResource("/styles/light.css")
-                .toExternalForm());
-        }
+        ThemeManager.install(scene, state);
         stage.setTitle("Tetherolide");
         stage.getIcons().add(com.tetherolide.ui.components.AppBrand.icon(64));
         stage.getIcons().add(com.tetherolide.ui.components.AppBrand.icon(32));
