@@ -68,7 +68,8 @@ public class ClaudeCodeHarnessAdapterTest {
         thread.join(5000);
         long elapsed = System.currentTimeMillis() - started;
         Assertions.assertNull(canceller.failure);
-        Assertions.assertTrue(elapsed < 10000, "submit did not return after cancellation");
+        Assertions.assertTrue(elapsed < 2500,
+            "submit did not stop the child process promptly after cancellation: " + elapsed);
         Assertions.assertFalse(listener.errors.isEmpty());
         Assertions.assertEquals("Claude Code cancelled", listener.errors.get(0),
             listener.errors.get(0));
