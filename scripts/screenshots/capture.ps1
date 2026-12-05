@@ -103,6 +103,7 @@ $expected = @(
     @{ Name = "agents-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "models-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "library-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
+    @{ Name = "library-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "providers-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "integrations-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "usage-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
