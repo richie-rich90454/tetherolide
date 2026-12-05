@@ -19,6 +19,7 @@
     -t-disabled: #707070;
     -t-accent: #c2a066;
     -t-accent-strong: #d8ba7d;
+    -t-strong-foreground: #080808;
     -t-accent-soft: #252525;
     -t-positive: #a3a3a3;
     -t-danger: #b79e76;
@@ -76,17 +77,17 @@
 
 .nav-button:selected, .nav-button.nav-selected, .nav-more.nav-selected {
     -fx-background-color: -t-accent;
-    -fx-text-fill: #080808;
+    -fx-text-fill: -t-strong-foreground;
 }
 
 .nav-button:selected .icon .icon-stroke,
 .nav-button.nav-selected .icon .icon-stroke {
-    -fx-stroke: #080808;
+    -fx-stroke: -t-strong-foreground;
 }
 
 .nav-button:selected .icon .icon-fill,
 .nav-button.nav-selected .icon .icon-fill {
-    -fx-fill: #080808;
+    -fx-fill: -t-strong-foreground;
 }
 
 .content-surface {
@@ -204,7 +205,7 @@
 .primary-button, .send-button {
     -fx-background-color: -t-accent;
     -fx-border-color: -t-accent;
-    -fx-text-fill: #080808;
+    -fx-text-fill: -t-strong-foreground;
     -fx-font-weight: 700;
 }
 
@@ -662,19 +663,19 @@
 }
 .library-home.active {
     -fx-background-color: -t-accent;
-    -fx-text-fill: #080808;
+    -fx-text-fill: -t-strong-foreground;
     -fx-font-weight: 600;
 }
 .library-home.active .icon .icon-stroke,
-.library-home.active .icon .icon-fill { -fx-stroke: #080808; -fx-fill: #080808; }
+.library-home.active .icon .icon-fill { -fx-stroke: -t-strong-foreground; -fx-fill: -t-strong-foreground; }
 .library-nav-item.library-home.active {
     -fx-background-color: -t-accent;
-    -fx-text-fill: #080808;
+    -fx-text-fill: -t-strong-foreground;
 }
 .library-nav-item.library-home.active .icon .icon-stroke,
 .library-nav-item.library-home.active .icon .icon-fill {
-    -fx-stroke: #080808;
-    -fx-fill: #080808;
+    -fx-stroke: -t-strong-foreground;
+    -fx-fill: -t-strong-foreground;
 }
 .library-nav-item.active {
     -fx-background-color: -t-elevated;
@@ -691,7 +692,7 @@
     -fx-min-height: 34;
     -fx-font-size: 12px;
 }
-.library-tab:selected { -fx-background-color: -t-accent; -fx-text-fill: #080808; }
+.library-tab:selected { -fx-background-color: -t-accent; -fx-text-fill: -t-strong-foreground; }
 .library-header {
     -fx-border-color: transparent transparent -t-border transparent;
     -fx-border-width: 0 0 1 0;
