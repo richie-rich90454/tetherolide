@@ -18,7 +18,7 @@ See the [full screenshot gallery](docs/SCREENSHOTS.md) for Chat, Edit, Providers
 
 ## What you can do
 
-- **Chat**: keep multiple conversations, stream provider responses, save prompts, branch and regenerate answers, and optionally let the model use workspace-scoped native tools with explicit approval for writes and commands
+- **Chat**: keep multiple conversations, stream provider responses, save prompts, branch and regenerate answers, and optionally let the model use workspace-scoped native tools with explicit approval; tool calls and results persist with the conversation
 - **Edit and Agents**: run native plans against a selected workspace, review permission requests, inspect events, and resume supported runs
 - **Library**: search saved knowledge, organize tags, favorite or archive entries, import and export files, and capture content from conversations
 - **Providers and Models**: configure provider accounts, discover models, add models manually, and compare two models
@@ -53,9 +53,9 @@ The package goal creates the application JAR. For a platform app-image, follow t
 
 ## Verification
 
-GitHub Actions runs the full test suite, benchmark and memory-budget probes, Java 17 bytecode checks, bounded runtime smoke checks, and a Windows JavaFX capture job. The capture job verifies all 22 documented PNGs and uploads them as a workflow artifact.
+GitHub Actions runs the full test suite, benchmark and memory-budget probes, a one-million-message indexed-history workload, Java 17 bytecode checks, JDK 17 and 25 JavaFX startup checks under Xvfb, and a Windows JavaFX capture job. The capture job validates all 22 documented PNGs and uploads them as a workflow artifact.
 
-The latest full local suite recorded 403 tests, 0 failures, 0 errors, and 6 conditional skips. The 2026-12-05 proof also passed all nine verification stages, including strict lint, benchmarks, all 22 screenshots, Windows packaging, and package parity. See [test results](docs/TEST_RESULTS.md) for skip reasons and verification limits.
+The latest local Windows suite passed 406 tests with 0 failures and 6 environment-gated skips; the full nine-step local proof also passed, including Windows packaging and parity. [GitHub Actions run 47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486) passed both jobs, including the million-message workload and both JavaFX runtime checks. See [test results](docs/TEST_RESULTS.md) for skip reasons and verification limits.
 
 ## Project status
 
