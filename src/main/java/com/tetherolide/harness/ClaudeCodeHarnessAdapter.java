@@ -3,18 +3,25 @@ package com.tetherolide.harness;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 
 /** Headless CLI adapter for Claude Code with bounded output and explicit arguments. */
 public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
 
+    private static final int MAX_OUTPUT_CHARACTERS = 262144;
+    private static final long TIMEOUT_SECONDS = 600L;
     private final String executable;
-    private final Map<String, Process> active = new HashMap<String, Process>();
+    private final Map<String, Process> active = new ConcurrentHashMap<String, Process>();
+    private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
 
     public ClaudeCodeHarnessAdapter(String executableValue) {
         this.executable = executableValue;
@@ -43,39 +50,132 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
         command.add("json");
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(new File(sessionId));
+        builder.redirectErrorStream(true);
         final Process process = builder.start();
-        active.put(sessionId, process);
-        BufferedReader reader = new BufferedReader(new InputStreamReader(
-            process.getInputStream(), StandardCharsets.UTF_8));
-        StringBuilder output = new StringBuilder();
-        String line = reader.readLine();
-        while (line != null && output.length() < 262144) {
-            output.append(line).append('\n');
-            listener.onEvent("stdout", line);
-            line = reader.readLine();
+        if (active.putIfAbsent(sessionId, process) != null) {
+            stopProcess(process);
+            throw new IllegalStateException("Claude Code session is already running");
         }
-        boolean finished = process.waitFor(600, TimeUnit.SECONDS);
-        if (!finished) {
-            process.destroyForcibly();
-            listener.onError("Claude Code timed out");
-            return;
+        final StringBuilder output = new StringBuilder();
+        final AtomicReference<IOException> outputFailure = new AtomicReference<IOException>();
+        Thread outputReader = new Thread(new Runnable() {
+            public void run() {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        process.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line = reader.readLine();
+                    while (line != null) {
+                        synchronized (output) {
+                            if (output.length() < MAX_OUTPUT_CHARACTERS) {
+                                output.append(line).append('\n');
+                            }
+                        }
+                        listener.onEvent("stdout", line);
+                        line = reader.readLine();
+                    }
+                } catch (IOException error) {
+                    outputFailure.set(error);
+                }
+            }
+        }, "claude-code-output");
+        outputReader.setDaemon(true);
+        try {
+            outputReader.start();
+            boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (!finished) {
+                stopProcess(process);
+                outputReader.join(1000L);
+                if (outputReader.isAlive()) {
+                    closeQuietly(process.getInputStream());
+                    outputReader.join(1000L);
+                }
+                listener.onError("Claude Code timed out");
+                return;
+            }
+            outputReader.join(1000L);
+            if (outputReader.isAlive()) {
+                closeQuietly(process.getInputStream());
+                outputReader.join(1000L);
+            }
+            if (cancelled.remove(sessionId)) {
+                listener.onError("Claude Code cancelled");
+                return;
+            }
+            if (outputReader.isAlive()) {
+                listener.onError("Claude Code output did not close after process exit");
+                return;
+            }
+            IOException error = outputFailure.get();
+            if (error != null) {
+                listener.onError("Claude Code output failed: " + error.getMessage());
+                return;
+            }
+            if (process.exitValue() != 0) {
+                listener.onError("Claude Code exited with code " + process.exitValue());
+                return;
+            }
+            synchronized (output) {
+                listener.onComplete(output.toString());
+            }
+        } finally {
+            active.remove(sessionId, process);
+            cancelled.remove(sessionId);
+            if (process.isAlive()) {
+                stopProcess(process);
+            }
         }
-        active.remove(sessionId);
-        if (process.exitValue() != 0) {
-            listener.onError("Claude Code exited with code " + process.exitValue());
-            return;
-        }
-        listener.onComplete(output.toString());
     }
 
     public void cancel(String sessionId) throws Exception {
         Process process = active.get(sessionId);
-        if (process != null) {
-            process.destroy();
+        if (process != null && process.isAlive()) {
+            cancelled.add(sessionId);
+            stopProcess(process);
         }
     }
 
     public void terminate(String sessionId) throws Exception {
         cancel(sessionId);
+    }
+
+    private static void stopProcess(Process process) {
+        ArrayList<ProcessHandle> descendants = new ArrayList<ProcessHandle>();
+        process.toHandle().descendants().forEach(descendants::add);
+        Collections.reverse(descendants);
+        for (ProcessHandle descendant : descendants) {
+            descendant.destroy();
+        }
+        process.destroy();
+        try {
+            if (!process.waitFor(1L, TimeUnit.SECONDS)) {
+                for (ProcessHandle descendant : descendants) {
+                    if (descendant.isAlive()) {
+                        descendant.destroyForcibly();
+                    }
+                }
+                process.destroyForcibly();
+                process.waitFor(1L, TimeUnit.SECONDS);
+            }
+            for (ProcessHandle descendant : descendants) {
+                if (descendant.isAlive()) {
+                    descendant.destroyForcibly();
+                }
+            }
+        } catch (InterruptedException interrupted) {
+            for (ProcessHandle descendant : descendants) {
+                if (descendant.isAlive()) {
+                    descendant.destroyForcibly();
+                }
+            }
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void closeQuietly(InputStream stream) {
+        try {
+            stream.close();
+        } catch (IOException ignored) {
+            // The process has exited; closing its stream only unblocks the reader thread.
+        }
     }
 }
