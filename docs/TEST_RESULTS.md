@@ -12,6 +12,7 @@ BUILD SUCCESS
 Surefire counts skipped tests in `Tests run`: **389 is the latest full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged: four require live-provider credentials, one depends on read-only-directory behavior unavailable under Windows ACLs, and one is the gated heap-budget probe. The suite covers deterministic workspace scoping and integrations (`tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest`, UI wiring, MCP configuration, plugin discovery, and HTTP MCP session handling), the end-to-end `ApplicationEndToEndTest`, hardening and error paths, and the theme-specific UI invariants. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 `.github/workflows/ci.yml` runs the full suite on Ubuntu and an additional Windows UI job. That UI job runs `ThemeStylesTest`, compiles the JavaFX resources, captures all 22 light/dark and responsive views, and uploads them as a workflow artifact.
+Both workflow files also pass `actionlint` validation.
 
 ## The six skips
 
