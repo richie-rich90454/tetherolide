@@ -15,6 +15,9 @@ public class KnowledgeItem {
     private String text;
     private final List<String> tags = new ArrayList<String>();
     private long createdAt;
+    private long updatedAt;
+    private boolean favorite;
+    private boolean archived;
 
     public KnowledgeItem() {
         this.id = Ids.newId();
@@ -23,6 +26,7 @@ public class KnowledgeItem {
         this.sourceId = "";
         this.text = "";
         this.createdAt = System.currentTimeMillis();
+        this.updatedAt = this.createdAt;
     }
 
     public UUID getId() {
@@ -86,5 +90,29 @@ public class KnowledgeItem {
 
     public void setCreatedAt(long value) {
         this.createdAt = value;
+    }
+
+    public long getUpdatedAt() {
+        return this.updatedAt;
+    }
+
+    public void setUpdatedAt(long value) {
+        this.updatedAt = value;
+    }
+
+    public boolean isFavorite() {
+        return this.favorite;
+    }
+
+    public void setFavorite(boolean value) {
+        this.favorite = value;
+    }
+
+    public boolean isArchived() {
+        return this.archived;
+    }
+
+    public void setArchived(boolean value) {
+        this.archived = value;
     }
 }
