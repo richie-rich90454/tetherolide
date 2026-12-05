@@ -7,9 +7,9 @@ on:
 permissions:
   contents: read
 
-# Scope: CI verifies source policy, bytecode/runtime compatibility and a real
-# JavaFX desktop capture. Platform packaging is not claimed verified here; use
-# the manual Release workflow to produce Windows, macOS and Linux distributions.
+# CI verifies source policy, bytecode/runtime compatibility, real Windows
+# captures, and native JavaFX startup on GitHub-hosted macOS/Linux architectures.
+# Platform packaging is not claimed verified here; use the manual Release workflow.
 
 jobs:
   build:
@@ -168,3 +168,68 @@ jobs:
           path: target/ui-screenshots/**
           if-no-files-found: warn
           retention-days: 14
+
+  platform-runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            platform: macOS x64
+          - os: macos-15
+            platform: macOS ARM64
+          - os: ubuntu-24.04-arm
+            platform: Linux ARM64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        id: java17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build JavaFX 21 runtime and resolve dependencies on JDK 17
+        run: |
+          bash ./mvnw -B clean -DskipTests compile
+          bash ./mvnw -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+            -Dmdep.outputFile=target/runtime-classpath-17.txt
+
+      - name: Install virtual display on Linux ARM64
+        if: matrix.platform == 'Linux ARM64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xvfb
+
+      - name: Launch JavaFX 21 on JDK 17
+        run: >-
+          python3 scripts/verification/platform-startup.py
+          --java "${{ steps.java17.outputs.path }}/bin/java"
+          --classpath-file target/runtime-classpath-17.txt
+          --label "${{ matrix.platform }} / JDK 17 / JavaFX 21"
+
+      - name: Set up JDK 25
+        id: java25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build JavaFX 25 runtime and resolve dependencies on JDK 25
+        run: |
+          bash ./mvnw -B -Pjavafx25 clean -DskipTests compile
+          bash ./mvnw -B -Pjavafx25 \
+            org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+            -Dmdep.outputFile=target/runtime-classpath-25.txt
+
+      - name: Launch JavaFX 25 on JDK 25
+        run: >-
+          python3 scripts/verification/platform-startup.py
+          --java "${{ steps.java25.outputs.path }}/bin/java"
+          --classpath-file target/runtime-classpath-25.txt
+          --label "${{ matrix.platform }} / JDK 25 / JavaFX 25"
