@@ -36,7 +36,7 @@ If the screenshots do not render, the image set may still be generating. See [do
 | Diagnostics | Health sources, bounded credential-safe error history, and process RSS | [Dark view](docs/screenshots/diagnostics-dark-1440.png) |
 | Settings | Credentials, theme, keyboard shortcuts, and workspace options | [Dark view](docs/screenshots/settings-dark-1440.png) |
 
-More views: [usage](docs/screenshots/usage-dark-1440.png), [chat in light theme](docs/screenshots/chat-light-1440.png), and [chat at 700 px](docs/screenshots/chat-narrow-700.png).
+More views: [usage](docs/screenshots/usage-dark-1440.png), [Edit in light theme](docs/screenshots/edit-light-1440.png), [Providers in light theme](docs/screenshots/providers-light-1440.png), [Tools in light theme](docs/screenshots/integrations-light-1440.png), [Settings in light theme](docs/screenshots/settings-light-1440.png), and [Library at 700 px](docs/screenshots/library-narrow-700.png).
 
 Keyboard shortcuts: Ctrl/Cmd+Enter sends a message, Escape cancels, Ctrl/Cmd+1 through Ctrl/Cmd+0 switch environments, and Ctrl/Cmd+N starts a new chat. See [UI guide](docs/UI_GUIDE.md).
 
