@@ -1,13 +1,13 @@
 # Implementation Status
 
-Last recorded full-suite run: 2026-12-04, on the committed tree (`ca33e88` plus screenshot refresh `02c10be`), Windows, JDK 25.0.1 — 383 tests, 0 failures, 0 errors, 6 assumption skips (4 live-provider, 1 read-only-directory, 1 gated budget probe). Confirmed by the 9-step PASS of `scripts/verification/prove.ps1`; a separate `mvn -B clean test-compile` succeeded with zero compiler warnings under `-Xlint:all -Werror`. See `TEST_RESULTS.md`.
+Latest full-suite run: 2026-12-05, Windows, JDK 25.0.1 — 389 tests, 0 failures, 0 errors, 6 assumption skips (4 live-provider, 1 read-only-directory, 1 gated budget probe), using `mvnw -B test`. The last 9-step `scripts/verification/prove.ps1` run was 2026-12-04 and passed on its committed tree; a separate `mvn -B clean test-compile` succeeded with zero compiler warnings under `-Xlint:all -Werror`. See `TEST_RESULTS.md`.
 
 Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verification pending" means the implementation exists but is not claimed as verified.
 
 | Subsystem | Status | Location | Tests | Known issues |
 |---|---|---|---|---|
 | Maven build, wrapper, GPL license | VERIFIED | `pom.xml`, `mvnw`, `LICENSE` | compile + full suite; zero-warning `-Xlint:all -Werror` test-compile | none |
-| Application-wide UI redesign | IMPLEMENTED | `ui/shell`, `ui/theme`, `ui/library`, shared styles, all workspace views | `mvn compile`; 28 selected knowledge, migration, wiring, shortcut and accessibility tests; 15 valid JavaFX snapshots at 700 and 1440 px | `DataViewCleanupTest` hit sandbox `AccessDeniedException` during a temp-file rename; full suite not rerun for this redesign; snapshots use an empty temporary library |
+| Application-wide UI redesign | VERIFIED | `ui/shell`, `ui/theme`, `ui/library`, shared styles, all workspace views | 389-test full suite; 3 theme contract tests; 22 valid JavaFX captures at 700 and 1440 px across light and dark themes | Capture rows are synthetic data in an isolated temporary database; user data and product startup remain untouched |
 | Shared domain contracts | VERIFIED | `domain` | full suite | none |
 | AP CSA syntax enforcement | VERIFIED | `quality/ApCsaSyntaxTest` | 1 test | scans all Java sources |
 | H2 migrations V1–V3, repositories, attachments, backups | VERIFIED | `storage`, `database/migrations` | 19 tests | backup rotation deletes old backups beyond configured count |
@@ -54,4 +54,4 @@ Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED. "Verifi
 | Live provider compatibility | NOT STARTED | `live` | 4 env-gated skips | no credentials here; `PROVIDER_COMPATIBILITY.md` records local fixtures only |
 | Legal sign-off (JDK, H2, OpenJFX, fonts, assets, trademarks) | BLOCKED | `licenses`, `NOTICE`, `licenses/third-party/BUNDLED_JDK.md` | none | professional legal review and trademark clearance required before release; OpenJFX pinned to 21.0.13.1 (the audit flag on 21.0.10 is resolved) |
 
-External harness results are from local fixtures, not live provider or harness accounts. The 383-test result and zero-warning `-Xlint:all -Werror` compile are from the committed-tree verification run of `scripts/verification/prove.ps1`; this documentation update did not re-run Maven.
+External harness results are from local fixtures, not live provider or harness accounts. The 389-test result is the latest local Windows Maven suite. Theme and AP CSA checks were rerun after the final screenshot and tag-layout changes; the Windows CI job now runs the same theme contract test and captures the 22 JavaFX screens on every push and pull request.
