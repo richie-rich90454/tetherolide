@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or get setup help
+    url: https://github.com/richie-rich90454/tetherolide/discussions
+    about: Use Discussions for questions and ideas that are not bug reports.
+  - name: Report a security vulnerability
+    url: https://github.com/richie-rich90454/tetherolide/blob/main/SECURITY.md
+    about: Read the private reporting process. Do not disclose vulnerabilities in public issues.
