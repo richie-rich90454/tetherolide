@@ -29,7 +29,7 @@ If the screenshots do not render, the image set may still be generating. See [do
 | Edit | A local workspace, bounded plans, approval requests, an event timeline, and resumable runs; native tools are scoped to the project folder chosen in the UI | [Dark view](docs/screenshots/edit-dark-1440.png) |
 | Agents | Running and recovered agent sessions with bounded concurrency, startup notices, and a Resume action for paused, waiting, cancelled, and failed runs | [Dark view](docs/screenshots/agents-dark-1440.png) |
 | Models | Dynamic model discovery, manual entries, and side-by-side model comparison | [Dark view](docs/screenshots/models-dark-1440.png) |
-| Library | Indexed knowledge with accent- and case-insensitive search and saved material | [Dark view](docs/screenshots/library-dark-1440.png) |
+| Library | Searchable knowledge with favorites, tags, archive, sorting, import/export, and conversation capture | [Dark view](docs/screenshots/library-dark-1440.png) · [Light view](docs/screenshots/library-light-1440.png) |
 | Providers | Provider profiles, accounts, credential references, routing policy, and one-click setup for Ollama, LM Studio, LocalAI/llama.cpp and vLLM | [Dark view](docs/screenshots/providers-dark-1440.png) |
 | Integrations | Add/test/remove MCP servers, run an external harness prompt, rescan and start/stop stdio plugins, and discover plugin tools at runtime with explicit trust boundaries | [Dark view](docs/screenshots/integrations-dark-1440.png) |
 | Data | Local database, attachments, verified backup restore, and off-thread cleanup | [Dark view](docs/screenshots/data-dark-1440.png) |
@@ -69,7 +69,7 @@ Layering runs from `ui` to `app`, then to the engines, and finally to adapters a
 - `knowledge`, `search`, `lab` - library, indexed search, and model comparison
 - `provider`, `security` - protocol adapters, dynamic discovery, and credential references
 - `storage` - H2, migrations, attachments, and repositories
-- `ui` - JavaFX environments with an icon rail, conversation sidebar, and reading canvas
+- `ui` - JavaFX environments with a shared horizontal shell, warm-neutral design system, and responsive workspaces
 - `mcp`, `harness`, `plugin` - optional integrations with explicit trust boundaries
 - `platform`, `diagnostics` - bounded executors, runtime profiles, and health
 - `app`, `bootstrap` - composition root and launcher
