@@ -116,7 +116,9 @@ $expected = @(
     @{ Name = "integrations-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "settings-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "library-narrow-700.png"; Width = 700; Height = 620; Minimum = 8192 },
+    @{ Name = "library-narrow-light-700.png"; Width = 700; Height = 620; Minimum = 8192 },
     @{ Name = "chat-narrow-700.png"; Width = 700; Height = 620; Minimum = 8192 },
+    @{ Name = "chat-narrow-light-700.png"; Width = 700; Height = 620; Minimum = 8192 },
     @{ Name = "favicon-preview.png"; Width = 256; Height = 256; Minimum = 1024 }
 )
 
