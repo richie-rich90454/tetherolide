@@ -1,15 +1,15 @@
 # Test Results
 
-Latest full-suite run: 2026-12-05, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. `mvnw -B test` completed with 389 tests, 0 failures, 0 errors and 6 assumption skips in 2:57. This includes the theme regression tests. After the final tag and capture refinements, `ThemeStylesTest` and `ApCsaSyntaxTest` passed again, and the screenshot script produced 22 valid PNGs. The last full nine-step `scripts/verification/prove.ps1` run was 2026-12-04 and passed on its then-committed tree. Historical 2026-11-30 attempts failed on concurrent source edits (a `this-escape` warning promoted by `-Werror`, missing symbols in `ChatView.java`, and a symlink-path backup test that was later removed); no check was weakened.
+Latest full-suite run: 2026-12-05, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The clean full suite completed with 403 tests, 0 failures, 0 errors, and 6 assumption skips. The same day's nine-step `scripts/verification/prove.ps1` run passed: full suite, strict Java 17 lint, six gated benchmark probes, all 22 screenshots, JAR packaging, Windows app-image, notice staging, and parity. Historical 2026-11-30 failures came from concurrent source edits and are superseded; no check was weakened.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
 .\mvnw.cmd -B test
-Tests run: 389, Failures: 0, Errors: 0, Skipped: 6
+Tests run: 403, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-Surefire counts skipped tests in `Tests run`: **389 is the latest full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged: four require live-provider credentials, one depends on read-only-directory behavior unavailable under Windows ACLs, and one is the gated heap-budget probe. The suite covers deterministic workspace scoping and integrations (`tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest`, UI wiring, MCP configuration, plugin discovery, and HTTP MCP session handling), the end-to-end `ApplicationEndToEndTest`, hardening and error paths, and the theme-specific UI invariants. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+Surefire counts skipped tests in `Tests run`: **403 is the latest full ordinary-suite count**, with zero failures and zero errors. The six skips are unchanged: four require live-provider credentials, one depends on read-only-directory behavior unavailable under Windows ACLs, and one is the gated heap-budget probe. The suite covers Chat tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, hardening and error paths, and theme invariants. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 `.github/workflows/ci.yml` runs the full suite on Ubuntu and an additional Windows UI job. That UI job runs `ThemeStylesTest`, compiles the JavaFX resources, captures all 22 light/dark and responsive views, and uploads them as a workflow artifact.
 Both workflow files also pass `actionlint` validation.
@@ -32,9 +32,9 @@ No credential value is printed or written to reports by the live-provider gate. 
 Two gated probes exist, but only one belongs to `mvn -B clean test`:
 
 - `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It is run separately with that flag by `ci-benchmarks.ps1` and passed in the proof run; see `ACCEPTANCE_PROOF.md`.
-- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 389 nor in the six skips.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 403 nor in the six skips.
 
-Neither probe's heap threshold was measured in the ordinary 389-test run; the separate gated runs
+Neither probe's heap threshold was measured in the ordinary 403-test run; the separate gated runs
 are recorded below and in `ACCEPTANCE_PROOF.md`, with earlier probe history in `PERFORMANCE_RESULTS.md`.
 
 ## Proof script and compiler check
@@ -50,7 +50,7 @@ warnings and were not suppressed.
 
 ## Gated memory-budget probe (CI benchmark)
 
-The 389-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
+The 403-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
 default include patterns, so plain `mvn test` neither discovers nor skips it. It is gated by
 `-Dtetherolide.stress.memory=true` and enabled by `scripts/development/ci-benchmarks.ps1`, which
 `.github/workflows/ci.yml` calls as a named step. Exact command and result:
@@ -61,9 +61,9 @@ BUILD SUCCESS
 ```
 
 The probe inserts 100,000 indexed messages through `ConversationRepository.appendMessages`, loads
-one 100-row page, runs GC after the load and discards the page before reading heap. In the proof run
-it asserted the 20 MiB budget with heap 6.0704193115234375 MiB before history,
-6.124969482421875 MiB after and a delta of 0.0545501708984375 MiB against a 20.0 MiB ceiling.
+one 100-row page, runs GC after the load and discards the page before reading heap. In the 2026-12-05
+proof it passed the 20 MiB budget; the observed post-GC net delta was -0.06304168701171875 MiB.
+Negative heap deltas reflect garbage-collection and measurement noise; the configured ceiling is 20 MiB.
 This is a gated CI-benchmark assertion, not part of the ordinary suite; all six benchmark and
 budget tests passed with `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0`. Details and the other
 five measurements are in `ACCEPTANCE_PROOF.md`.
@@ -72,16 +72,17 @@ five measurements are in `ACCEPTANCE_PROOF.md`.
 
 | Area | Result |
 |---|---|
-| H2 migrations V1–V3, repositories (including projects), attachments, backup/restore manifest | pass — 19 tests |
-| Provider protocols (OpenAI, Anthropic, Ollama), SSE/NDJSON, cancellation, credentials, profiles | pass — 18 fixture-based tests |
+| H2 migrations V1–V5, repositories (including projects), attachments, backup/restore manifest | pass |
+| Provider protocols (OpenAI, Anthropic, Ollama), SSE/NDJSON, cancellation, credentials, profiles | pass — 21 fixture-based tests, including tool-call request serialization |
 | Provider routing policy (`ProviderRoutingTest`) | pass — 5 tests |
 | Provider compatibility matrix (`ProviderCompatibilityMatrixTest`) | pass — 1 test; discovery, one streaming completion and the error path recorded for every profile in `profiles.json` against a local fixture; results in `PROVIDER_COMPATIBILITY.md`. Adapter-family fixture PASS only, not live-provider verification. |
-| Compatibility and profile support tests (`ProviderProfilesTest`, `RuntimeProfileTest`) | pass — profile loading/lookup (2 tests) and runtime-profile/bounded-executor selection (5 tests); their counts are already included in the provider-protocol (18) and platform-profile (11) rows below |
+| Compatibility and profile support tests (`ProviderProfilesTest`, `RuntimeProfileTest`) | pass — profile loading/lookup (2 tests) and runtime-profile/bounded-executor selection (5 tests); their counts are already included in the provider-protocol (21) and platform-profile (11) rows below |
 | OAuth2 PKCE, device authorization, refresh, token reference storage, OAuth UI | pass — 22 tests |
 | Permission engine, audit hash chain, filesystem/terminal/Git tools, Git conflict analysis | pass — 19 tests |
 | Native agent loop, checkpoints, native subagent delegation, failure propagation | pass |
 | Bounded native planning with dependency ordering and resume (`AgentPlannerTest`) | pass — 4 tests |
 | Chat prompt persistence and regeneration through real conversation branches | pass — `ConversationPersistenceTest`, `ConversationBrancherTest` |
+| Chat native tool loop, permission checks, cancellation and provider continuation | pass — `ChatToolRunnerTest`, `ToolOperationTest`, `ToolSchemaBuilderTest`, `ChatFlowWiringTest`, and serialization cases in all three adapter tests |
 | JavaFX-thread I/O offloading and bounded stream buffers/queues (`ChatStreamCapTest`, `ProviderHttpBoundTest`) | pass — 3 tests |
 | Context budgeting, token estimators and adapters, cache accounting, summarization, retrieval | pass — 46 tests (21 context incl. 9 summarization/retrieval, 23 token, 2 cache) |
 | Indexed search, knowledge library, model comparison, prompt presets | pass — 24 tests; `SearchServiceTest` (9 tests) exercises the live indexer directly, including `diacriticsAndCaseDoNotAffectMatching`, `rankingUsesTermFrequencyAndInverseDocumentFrequency` and `quotedPhrasesRequireAdjacentTermsInOrder` |
@@ -102,7 +103,7 @@ five measurements are in `ACCEPTANCE_PROOF.md`.
 | Stress, restart recovery, failure injection and bounded concurrency | pass |
 | Complexity, database and memory benchmarks | pass — 4 benchmarks; `BudgetProbeTest` skipped here (gated); `MemoryBudgetProbe` not discovered (gated, CI benchmark above) |
 | SVG assets and provenance | present and catalogued — 12 categories / 119 files in `licenses/assets/SVG_CATALOG.md`; structural/provenance check, not a JUnit assertion |
-| Distribution notices and parity script | proof run staged 16 notice files into each parity root; `verify-parity.ps1` compared 25 vs 25 tracked files and 9 jars, exit 0; not a JUnit assertion |
+| Distribution notices and parity script | 2026-12-05 proof staged 17 notice files into each parity root; `verify-parity.ps1` compared 26 vs 26 tracked files and 9 jars, exit 0; not a JUnit assertion |
 
 ### Search indexer tests
 
