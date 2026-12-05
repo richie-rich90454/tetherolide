@@ -47,7 +47,7 @@ public final class MigrationTest {
             try {
                 ResultSet result = history.executeQuery();
                 Assertions.assertTrue(result.next());
-                Assertions.assertEquals(4, result.getInt(1));
+                Assertions.assertEquals(5, result.getInt(1));
             } finally {
                 history.close();
             }
