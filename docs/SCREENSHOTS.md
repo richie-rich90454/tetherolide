@@ -7,7 +7,7 @@ No GUI interaction, mouse input, or keyboard input is used to produce them.
 Regenerate everything from the repository root:
 
 ```text
-powershell -NoProfile -File scripts/screenshots/capture.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/screenshots/capture.ps1
 ```
 
 The script rebuilds the Maven classpath, compiles `scripts/screenshots/Capture.java`, starts the
@@ -24,6 +24,7 @@ It exits nonzero if any image is missing or invalid.
 | `agents-dark-1440.png` | Agent center | 1440 x 900 |
 | `models-dark-1440.png` | Model laboratory | 1440 x 900 |
 | `library-dark-1440.png` | Knowledge library | 1440 x 900 |
+| `library-light-1440.png` | Knowledge library, light theme | 1440 x 900 |
 | `providers-dark-1440.png` | Provider center | 1440 x 900 |
 | `integrations-dark-1440.png` | Tools and integrations | 1440 x 900 |
 | `usage-dark-1440.png` | Usage and cache accounting | 1440 x 900 |
@@ -53,6 +54,8 @@ It exits nonzero if any image is missing or invalid.
 ![Model laboratory](screenshots/models-dark-1440.png)
 
 ![Knowledge library](screenshots/library-dark-1440.png)
+
+![Knowledge library in the light theme](screenshots/library-light-1440.png)
 
 ## Providers and integrations
 
