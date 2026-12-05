@@ -1,4 +1,5 @@
 import com.tetherolide.app.AppState;
+import com.tetherolide.knowledge.KnowledgeItem;
 import com.tetherolide.ui.components.AppBrand;
 import com.tetherolide.ui.shell.MainShell;
 import com.tetherolide.ui.theme.ThemeManager;
@@ -23,6 +24,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Arrays;
+import java.util.Locale;
 import javax.imageio.ImageIO;
 
 /** Offscreen capture of real JavaFX environments; no Stage is shown and no input is sent. */
@@ -32,6 +35,7 @@ public final class Capture {
     }
 
     public static void main(String[] args) {
+        Locale.setDefault(Locale.US);
         String output = "docs/screenshots";
         if (args.length > 0) {
             output = args[0];
@@ -60,6 +64,7 @@ public final class Capture {
                 Files.createDirectories(output);
                 data = Files.createTempDirectory("tetherolide-shots-");
                 AppState state = AppState.create(data);
+                seedLibrary(state);
                 new Session(output, state, data).begin();
             } catch (Throwable error) {
                 System.err.println("CAPTURE FAILED: " + error);
@@ -70,6 +75,20 @@ public final class Capture {
                 Platform.exit();
             }
         }
+    }
+
+    private static void seedLibrary(AppState state) {
+        // Seed only the isolated capture database so snapshots exercise real table states.
+        KnowledgeItem favorite = state.getKnowledge().add("Polar curves review", "notes", "",
+            "Track symmetry, intercepts, and the sign of r while sketching each polar curve.",
+            Arrays.asList("calculus", "ap"));
+        state.getKnowledge().setFavorite(favorite.getId(), true);
+        state.getKnowledge().add("Circular motion key ideas", "notes", "",
+            "Relate tangential speed, angular speed, and centripetal acceleration to radius.",
+            Arrays.asList("physics", "ap"));
+        state.getKnowledge().add("AP Lang evidence strategies", "article", "",
+            "Choose concise evidence, explain its relevance, and connect each example to the claim.",
+            Arrays.asList("writing", "ap"));
     }
 
     private static class Session {
@@ -149,7 +168,7 @@ public final class Capture {
         }
 
         private static Shot[] buildShots() {
-            Shot[] values = new Shot[20];
+            Shot[] values = new Shot[22];
             int at = 0;
             values[at++] = new Shot("chat-dark-1440.png", "Chat", 1440, 900, false, false);
             values[at++] = new Shot("edit-dark-1440.png", "Edit", 1440, 900, false, false);
@@ -172,7 +191,11 @@ public final class Capture {
                 1440, 900, true, false);
             values[at++] = new Shot("settings-light-1440.png", "Settings", 1440, 900, true, false);
             values[at++] = new Shot("library-narrow-700.png", "Library", 700, 620, false, false);
+            values[at++] = new Shot("library-narrow-light-700.png", "Library",
+                700, 620, true, false);
             values[at++] = new Shot("chat-narrow-700.png", "Chat", 700, 620, false, false);
+            values[at++] = new Shot("chat-narrow-light-700.png", "Chat",
+                700, 620, true, false);
             values[at] = new Shot("favicon-preview.png", "", 256, 256, false, true);
             return values;
         }
