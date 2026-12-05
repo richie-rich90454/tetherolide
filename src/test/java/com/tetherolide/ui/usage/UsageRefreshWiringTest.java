@@ -7,7 +7,7 @@ import java.nio.file.Paths;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** Source-level guards for the usage refresh action and the live session footer. */
+/** Source-level guards for the usage refresh action and a focused application header. */
 public final class UsageRefreshWiringTest {
 
     @Test
@@ -21,16 +21,16 @@ public final class UsageRefreshWiringTest {
     }
 
     @Test
-    public void shellRefreshesUsageAndReportsLiveSessionFacts() throws IOException {
+    public void shellRefreshesUsageWithoutGlobalOperationalCounters() throws IOException {
         String shell = read("src/main/java/com/tetherolide/ui/shell/MainShell.java");
         Assertions.assertTrue(shell.contains("usageView = new UsageView(state)"));
         Assertions.assertTrue(shell.contains("usageView.refresh()"));
         Assertions.assertTrue(shell.contains("public void refreshFooter()"));
-        Assertions.assertTrue(shell.contains("state.getAgents().activeCount()"));
-        Assertions.assertTrue(shell.contains("state.getProviders().models("));
-        Assertions.assertTrue(shell.contains("sessionChip.setText("));
-        Assertions.assertTrue(shell.contains("\"Active runs: \""));
-        Assertions.assertTrue(shell.contains("\"  -  Models: \""));
+        Assertions.assertFalse(shell.contains("state.getAgents().activeCount()"));
+        Assertions.assertFalse(shell.contains("state.getProviders().models("));
+        Assertions.assertFalse(shell.contains("sessionChip"));
+        Assertions.assertFalse(shell.contains("Active runs:"));
+        Assertions.assertFalse(shell.contains("Models:"));
         Assertions.assertFalse(shell.contains("Ui.chip(\"Ready\")"));
     }
 
