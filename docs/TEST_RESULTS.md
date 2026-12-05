@@ -1,6 +1,6 @@
 # Test Results
 
-Latest full-suite run: 2026-12-05, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The clean full suite completed with 403 tests, 0 failures, 0 errors, and 6 assumption skips. The same day's nine-step `scripts/verification/prove.ps1` run passed: full suite, strict Java 17 lint, six gated benchmark probes, all 22 screenshots, JAR packaging, Windows app-image, notice staging, and parity. Historical 2026-11-30 failures came from concurrent source edits and are superseded; no check was weakened.
+Latest full-suite run: 2026-12-05, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The clean full suite completed with 403 tests, 0 failures, 0 errors, and 6 assumption skips. The same day's nine-step `scripts/verification/prove.ps1` run passed: full suite, strict Java 17 lint, six gated benchmark probes, all 22 screenshots, JAR packaging, Windows app-image, notice staging, and parity. Pushed HEAD `c03a1e0` also passed [GitHub Actions run 47512396788](https://github.com/richie-rich90454/tetherolide/actions/runs/47512396788); both jobs succeeded, with the headless JavaFX smoke limitation recorded in workflow annotations. Historical 2026-11-30 failures came from concurrent source edits and are superseded; no check was weakened.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
@@ -91,7 +91,7 @@ five measurements are in `ACCEPTANCE_PROOF.md`.
 | OpenCode HTTP and Claude Code CLI adapters against local fixtures | pass — 9 tests |
 | Plugin manifests, integrity, tools and stdio/HTTP/WebSocket transports, trust enforcement, runtime `tools/list` discovery and start/stop control | pass — 40 tests in the earlier tree; added discovery coverage in `PluginDiscoveryTest` |
 | Workspace-scoped native tools | pass — `tool.ScopedToolsTest`, `e2e.ScopedWorkspaceAgentTest` |
-| Agents Resume / Usage Refresh / live shell footer wiring | pass — `ui.agents.AgentsResumeWiringTest`, `ui.usage.UsageRefreshWiringTest` |
+| Agents Resume / Usage Refresh / focused shell header | pass — `ui.agents.AgentsResumeWiringTest`, `ui.usage.UsageRefreshWiringTest`; wiring coverage verifies global run/model counters stay out of the shared header |
 | Integrations control surface: persisted MCP config, plugins, harness prompt run, local provider setup | pass — `mcp.McpManagerConfigTest`, `plugin.PluginDiscoveryTest`, `ui.integrations.IntegrationsWiringTest` |
 | Diagnostics sources, credential-safe bounded error history | pass — `DiagnosticsTest` (4 tests) |
 | Cached process RSS probe (`RssProbeTest`) | pass — 5 tests: fresh-reading cache reuse, 10-second expiry, invalid-reading rejection and retry, and `WorkingSet64` text parsing |
@@ -115,8 +115,8 @@ The live `ConversationRepository` indexer, not a deleted `IndexUpdater`, now bac
 |---|---|
 | JDK 25.0.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
 | Temurin JRE 17.0.21.1, classpath Launcher | healthy for 10 s, no exceptions, on JavaFX 21.0.13.1 (recorded 2026-11-30; see `RUNTIME_COMPATIBILITY.md`) |
-| jlink runtime and jpackage app-image under `target/dist/Tetherolide` | rebuilt by the proof script on Windows 2026-11-30; notices staged and `verify-parity.ps1` exited 0 with `PARITY OK` (see `ACCEPTANCE_PROOF.md`) |
-| JFR, heap and budget probes | executed and recorded in `PERFORMANCE_RESULTS.md`: 20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed (delta 0.0407 MiB against 64 MiB), gated `MemoryBudgetProbe` passed again in the proof run (delta 0.0545501708984375 MiB against 20 MiB for 100,000 messages), packaged `-Xmx96m` run. The 100k/20 MiB target is VERIFIED; warm-idle heap/RSS targets remain unclaimed; proposed RSS revision in `DECISIONS.md`. |
+| jlink runtime and jpackage app-image under `target/dist/Tetherolide` | rebuilt by the proof script on Windows 2026-12-05; 17 notices staged in both parity roots and `verify-parity.ps1` compared 26 vs 26 files and 9 jars with `PARITY OK` (see `ACCEPTANCE_PROOF.md`) |
+| JFR, heap and budget probes | executed and recorded in `PERFORMANCE_RESULTS.md`: 20 s JFR recording, `-Xmx256m` run, gated `BudgetProbeTest` passed (delta 0.02269744873046875 MiB against 64 MiB), gated `MemoryBudgetProbe` passed in the 2026-12-05 proof (delta -0.06304168701171875 MiB against 20 MiB for 100,000 messages), packaged `-Xmx96m` run. The 100k/20 MiB target is VERIFIED; warm-idle heap/RSS targets remain unclaimed; proposed RSS revision in `DECISIONS.md`. |
 | Cross-target bundles, Temurin JDK 17 image, scripted Windows installer | four portable bundles (linux-x64, linux-aarch64, mac-x64, mac-aarch64), a genuine Temurin JDK 17 jlink image and a scripted install/uninstall were produced and checked 2026-11-30; see `docs/DISTRIBUTION.md`. Not JUnit assertions. |
 
 ## Outstanding verification
