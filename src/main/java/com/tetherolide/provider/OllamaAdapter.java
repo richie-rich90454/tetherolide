@@ -94,6 +94,26 @@ public final class OllamaAdapter implements ProviderAdapter {
                 generator.writeStartObject();
                 generator.writeStringField("role", message.getRole());
                 generator.writeStringField("content", message.getContent());
+                if (message.getToolCalls().size() > 0) {
+                    generator.writeArrayFieldStart("tool_calls");
+                    for (int callIndex = 0; callIndex < message.getToolCalls().size(); callIndex++) {
+                        ToolCall call = message.getToolCalls().get(callIndex);
+                        generator.writeStartObject();
+                        generator.writeStringField("id", call.getId());
+                        generator.writeObjectFieldStart("function");
+                        generator.writeStringField("name", call.getName());
+                        generator.writeFieldName("arguments");
+                        generator.writeRawValue(call.getArguments());
+                        generator.writeEndObject();
+                        generator.writeEndObject();
+                    }
+                    generator.writeEndArray();
+                }
+                if ("tool".equals(message.getRole())) {
+                    if (message.getToolName().length() > 0) {
+                        generator.writeStringField("name", message.getToolName());
+                    }
+                }
                 generator.writeEndObject();
             }
             generator.writeEndArray();
