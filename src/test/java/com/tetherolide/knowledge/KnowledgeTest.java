@@ -83,6 +83,81 @@ public final class KnowledgeTest {
     }
 
     @Test
+    public void batchSaveIndexesAllItemsAndRejectsInvalidBatchBeforeWriting() {
+        KnowledgeItem first = new KnowledgeItem();
+        first.setTitle("First import");
+        first.setText("batchalpha searchable");
+        KnowledgeItem second = new KnowledgeItem();
+        second.setTitle("Second import");
+        second.setText("batchbeta searchable");
+        ArrayList<KnowledgeItem> batch = new ArrayList<KnowledgeItem>();
+        batch.add(first);
+        batch.add(second);
+
+        this.service.addAll(batch);
+
+        Assertions.assertEquals(2, this.service.list(10, 0).size());
+        Assertions.assertEquals(1, this.service.search("batchalpha", 10, 0).size());
+        Assertions.assertEquals(1, this.service.search("batchbeta", 10, 0).size());
+
+        KnowledgeItem notSaved = new KnowledgeItem();
+        notSaved.setTitle("Must not be stored");
+        ArrayList<KnowledgeItem> invalidBatch = new ArrayList<KnowledgeItem>();
+        invalidBatch.add(notSaved);
+        invalidBatch.add(null);
+        Assertions.assertThrows(IllegalArgumentException.class,
+            new org.junit.jupiter.api.function.Executable() {
+                public void execute() {
+                    service.addAll(invalidBatch);
+                }
+            });
+        Assertions.assertEquals(2, this.service.list(10, 0).size());
+        Assertions.assertEquals(0, this.service.search("Must not be stored", 10, 0).size());
+    }
+
+    @Test
+    public void libraryStateFiltersCountsAndSortWork() {
+        ArrayList<String> firstTags = new ArrayList<String>();
+        firstTags.add("physics");
+        firstTags.add("cart");
+        KnowledgeItem first = this.service.add("Beta notes", "note", "",
+            "motion and force", firstTags);
+        ArrayList<String> secondTags = new ArrayList<String>();
+        secondTags.add("article");
+        KnowledgeItem second = this.service.add("Alpha article", "article", "",
+            "gravity and motion", secondTags);
+
+        Assertions.assertTrue(this.service.setFavorite(first.getId(), true));
+        Assertions.assertFalse(this.service.setFavorite(null, true));
+        Assertions.assertTrue(this.service.find(first.getId()).isFavorite());
+        Assertions.assertEquals(1, this.service.count(true, false, null));
+        Assertions.assertEquals(1, this.service.count(false, false, "physics"));
+        Assertions.assertEquals(0, this.service.count(false, false, "art"));
+        Assertions.assertEquals(3, this.service.tags().size());
+
+        List<KnowledgeItem> titleSorted = this.service.list(false, false, null,
+            "title", true, 10, 0);
+        Assertions.assertEquals("Alpha article", titleSorted.get(0).getTitle());
+        List<KnowledgeItem> textMatched = this.service.list("physics", false, false,
+            null, "updated", false, 10, 0);
+        Assertions.assertEquals(1, textMatched.size());
+        Assertions.assertEquals(first.getId(), textMatched.get(0).getId());
+
+        first.setText("changed body");
+        Assertions.assertTrue(this.service.update(first));
+        Assertions.assertEquals(1, this.service.search("changed body", 10, 0).size());
+        Assertions.assertEquals(0, this.service.search("motion force", 10, 0).size());
+
+        Assertions.assertTrue(this.service.setArchived(second.getId(), true));
+        Assertions.assertTrue(this.service.find(second.getId()).isArchived());
+        Assertions.assertEquals(1, this.service.count(false, false, null));
+        Assertions.assertEquals(1, this.service.count(false, true, null));
+        Assertions.assertEquals(1, this.service.listAll().size());
+        Assertions.assertEquals(second.getId(), this.service.list(false, true, null,
+            "updated", false, 10, 0).get(0).getId());
+    }
+
+    @Test
     public void snippetIsBounded() {
         StringBuilder builder = new StringBuilder();
         for (int index = 0; index < 100; index++) {
