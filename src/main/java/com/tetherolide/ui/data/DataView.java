@@ -9,6 +9,7 @@ import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -364,6 +365,7 @@ public class DataView {
     private class CleanupHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+            ThemeManager.install(alert, state);
             alert.setTitle("Cleanup unreferenced attachments");
             alert.setHeaderText("Delete unreferenced attachments?");
             alert.setContentText("Attachments with no message reference and older than 24 hours "
