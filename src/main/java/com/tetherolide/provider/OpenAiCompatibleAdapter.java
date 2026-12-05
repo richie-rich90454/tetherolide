@@ -108,6 +108,27 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
                 generator.writeStartObject();
                 generator.writeStringField("role", message.getRole());
                 generator.writeStringField("content", message.getContent());
+                if ("tool".equals(message.getRole())) {
+                    generator.writeStringField("tool_call_id", message.getToolCallId());
+                    if (message.getToolName().length() > 0) {
+                        generator.writeStringField("name", message.getToolName());
+                    }
+                }
+                if (message.getToolCalls().size() > 0) {
+                    generator.writeArrayFieldStart("tool_calls");
+                    for (int callIndex = 0; callIndex < message.getToolCalls().size(); callIndex++) {
+                        ToolCall call = message.getToolCalls().get(callIndex);
+                        generator.writeStartObject();
+                        generator.writeStringField("id", call.getId());
+                        generator.writeStringField("type", "function");
+                        generator.writeObjectFieldStart("function");
+                        generator.writeStringField("name", call.getName());
+                        generator.writeStringField("arguments", call.getArguments());
+                        generator.writeEndObject();
+                        generator.writeEndObject();
+                    }
+                    generator.writeEndArray();
+                }
                 generator.writeEndObject();
             }
             generator.writeEndArray();
