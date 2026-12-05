@@ -64,7 +64,7 @@ public class DiagnosticsView {
     private final Label errorCountValue = new Label();
     private final Label lastErrorValue = new Label();
     private final VBox errorList = new VBox(4);
-    private final Label sampleStatus = Ui.status("Ready");
+    private final Label sampleStatus = Ui.status("");
     private final Button refreshButton = Ui.button("Refresh now", "subtle-button",
         new RefreshHandler());
     private final Timeline timer;
