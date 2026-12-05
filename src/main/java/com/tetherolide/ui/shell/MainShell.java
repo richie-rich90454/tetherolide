@@ -1,33 +1,27 @@
 package com.tetherolide.ui.shell;
 
 import com.tetherolide.app.AppState;
-import com.tetherolide.ui.accessibility.AccessibleActions;
 import com.tetherolide.ui.accessibility.FocusDisposer;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.chat.ChatView;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.Ui;
-import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.ui.usage.UsageView;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
-import javafx.scene.control.Button;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
-import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -59,9 +53,6 @@ public final class MainShell {
     private final HBox navigation = new HBox(3);
     private final ScrollPane navigationViewport = new ScrollPane(navigation);
     private final MenuButton moreMenu = new MenuButton("More");
-    private final Button themeButton = Ui.iconButton("theme", "Toggle light and dark theme",
-        "ghost-button", new ThemeHandler());
-    private final Label sessionChip = new Label();
     private final Map<String, Parent> cache = new HashMap<String, Parent>();
     private final Map<String, ToggleButton> primaryButtons =
         new HashMap<String, ToggleButton>();
@@ -112,7 +103,6 @@ public final class MainShell {
         content.getStyleClass().add("content-surface");
         navigation.getStyleClass().add("nav-group");
         moreMenu.getStyleClass().add("nav-more");
-        sessionChip.getStyleClass().add("session-facts");
         moreMenu.setTooltip(new Tooltip("More workspaces"));
         addSecondaryMenuItems();
         navigationGroup.selectedToggleProperty().addListener(new NavigationListener());
@@ -147,14 +137,7 @@ public final class MainShell {
         navigationViewport.getStyleClass().add("scroll-pane");
 
         FocusSupport.install(moreMenu, "Additional workspaces");
-        FocusSupport.install(themeButton, "Toggle light and dark theme");
-        themeButton.addEventFilter(KeyEvent.KEY_PRESSED,
-            AccessibleActions.activate(new ThemeActivator()));
-        themeButton.addEventFilter(KeyEvent.KEY_PRESSED,
-            AccessibleActions.cancel(new ReturnFocusToChat()));
-
-        HBox header = new HBox(12, navigationViewport, moreMenu, Ui.spacer(),
-            sessionChip, themeButton);
+        HBox header = new HBox(10, navigationViewport, moreMenu, Ui.spacer());
         header.getStyleClass().add("top-bar");
         header.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(navigationViewport, Priority.NEVER);
@@ -206,13 +189,8 @@ public final class MainShell {
     }
 
     public void refreshFooter() {
-        int models = 0;
-        List<com.tetherolide.domain.ProviderAccount> accounts = state.getProviders().listAccounts();
-        for (int index = 0; index < accounts.size(); index++) {
-            models += state.getProviders().models(accounts.get(index).getId()).size();
-        }
-        sessionChip.setText("Active runs: " + state.getAgents().activeCount()
-            + "  -  Models: " + models);
+        // The shared header is reserved for navigation; operational counters belong in
+        // their respective workspaces rather than appearing on every screen.
     }
 
     private int indexOf(String name) {
@@ -272,27 +250,6 @@ public final class MainShell {
         }
     }
 
-    private class ThemeHandler implements javafx.event.EventHandler<javafx.event.ActionEvent> {
-        public void handle(javafx.event.ActionEvent event) {
-            ThemeManager.toggle(root.getScene(), state);
-        }
-    }
-
-    private class ThemeActivator implements Runnable {
-        public void run() {
-            themeButton.fire();
-        }
-    }
-
-    private class ReturnFocusToChat implements Runnable {
-        public void run() {
-            ToggleButton button = primaryButtons.get("Chat");
-            if (button != null) {
-                button.requestFocus();
-            }
-        }
-    }
-
     private class ResponsiveListener implements ChangeListener<Number> {
         public void changed(ObservableValue<? extends Number> source, Number oldValue,
                             Number newValue) {
@@ -303,8 +260,6 @@ public final class MainShell {
             } else if (!compact) {
                 root.getTop().getStyleClass().remove("compact");
             }
-            sessionChip.setVisible(width >= 1020);
-            sessionChip.setManaged(width >= 1020);
         }
     }
 
