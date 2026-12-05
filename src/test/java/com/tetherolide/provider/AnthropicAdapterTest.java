@@ -8,6 +8,7 @@ import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.domain.TokenUsage;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -106,6 +107,46 @@ class AnthropicAdapterTest {
             assertTrue(listener.finished.await(5, TimeUnit.SECONDS));
             assertEquals("Done", text(listener, InferenceChunk.DELTA));
             assertEquals("end_turn", first(listener, InferenceChunk.DONE).getFinishReason());
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    void serializesToolUseAndMatchingResultForTheNextTurn() throws Exception {
+        StubHandler handler = new StubHandler();
+        handler.responseBody = NON_STREAM;
+        TestHttpServer server = new TestHttpServer(handler);
+        try {
+            AnthropicAdapter adapter = new AnthropicAdapter(descriptor(server.baseUrl()), store());
+            InferenceRequest request = request(account(), false);
+            RequestMessage assistant = new RequestMessage("assistant", "Inspecting the note.");
+            assistant.getToolCalls().add(new ToolCall("toolu_1", "read_file",
+                "{\"path\":\"note.txt\"}"));
+            request.getMessages().add(assistant);
+            RequestMessage result = new RequestMessage("tool", "file contents");
+            result.setToolCallId("toolu_1");
+            request.getMessages().add(result);
+            request.setToolsJson("[{\"name\":\"read_file\",\"description\":\"Read a file\",\"input_schema\":{\"type\":\"object\"}}]");
+
+            RecordingListener listener = new RecordingListener();
+            adapter.execute(request, listener);
+            assertTrue(listener.finished.await(5, TimeUnit.SECONDS));
+            List<String> messages = Json.elements(Json.object(handler.requestBody).get("messages"));
+            Map<String, String> assistantJson = Json.object(messages.get(1));
+            List<String> blocks = Json.elements(assistantJson.get("content"));
+            Map<String, String> toolUse = Json.object(blocks.get(1));
+            assertEquals("tool_use", toolUse.get("type"));
+            assertEquals("toolu_1", toolUse.get("id"));
+            assertEquals("read_file", toolUse.get("name"));
+            assertEquals("{\"path\":\"note.txt\"}", toolUse.get("input"));
+            Map<String, String> resultMessage = Json.object(messages.get(2));
+            Map<String, String> toolResult = Json.object(Json.elements(
+                resultMessage.get("content")).get(0));
+            assertEquals("tool_result", toolResult.get("type"));
+            assertEquals("toolu_1", toolResult.get("tool_use_id"));
+            assertEquals("file contents", toolResult.get("content"));
+            assertTrue(handler.requestBody.contains("\"tools\":[{\"name\":\"read_file\""));
         } finally {
             server.stop();
         }
