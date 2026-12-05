@@ -70,7 +70,7 @@ public class ClaudeCodeHarnessAdapterTest {
         Assertions.assertNull(canceller.failure);
         Assertions.assertTrue(elapsed < 10000, "submit did not return after cancellation");
         Assertions.assertFalse(listener.errors.isEmpty());
-        Assertions.assertTrue(listener.errors.get(0).contains("exited with code"),
+        Assertions.assertEquals("Claude Code cancelled", listener.errors.get(0),
             listener.errors.get(0));
         Assertions.assertEquals("", listener.completeOutput);
     }
