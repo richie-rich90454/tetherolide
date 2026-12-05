@@ -10,8 +10,9 @@ The shell has no product wordmark, runtime chip, or synthetic activity counters.
 
 - The JavaFX application bundles and loads Noto Sans. It is the only application typeface.
 - Every styled node uses the shared 10 px background and border radius from `styles/app.css`.
-- Dark and light palettes share the same warm charcoal, parchment, and restrained earth accents.
-  The theme is persisted in application settings and applies to the complete scene and dialogs.
+- Light mode uses pure white primary surfaces; dark mode uses pure black primary surfaces. Both
+  use neutral grays and a restrained bronze accent. The preference is persisted in Settings and
+  applies to the complete scene and dialogs.
 - Shared tokens in `app.css` define surfaces, text, borders, focus, accent, typography, spacing,
   and component geometry. `light.css` supplies the light palette without changing layout.
 - Buttons and fields share heights, spacing, focus treatment, and alignment. Tables use consistent
@@ -19,9 +20,10 @@ The shell has no product wordmark, runtime chip, or synthetic activity counters.
 
 ## Library
 
-Library is the reference workspace for the shared system. A compact browse rail sits beside the
-central work area and a contextual rail. The central table receives the available width; the
-context rail collapses at narrower widths, while the filter menu keeps its controls available.
+Library is the reference workspace for the shared system. Its compact left rail contains Library,
+All items, Favorites, Tags, and Archived. The central workspace receives most of the width, with
+Quick actions and backed statistics in a secondary right rail. The right rail collapses at narrower
+widths; when the left rail collapses, a compact filter menu keeps those filters available.
 
 - Browse All items, Favorites, Archived, or a real tag. Counts reflect stored entries and tags.
 - Switch between All items and indexed Conversations. Search finds knowledge titles, content, and
@@ -31,15 +33,16 @@ context rail collapses at narrower widths, while the filter menu keeps its contr
   the entry and refreshes its search index. Clear resets the form.
 - Sort by updated date, title, source, or creation date; choose oldest-first ordering. Results are
   paginated, with source, tags, favorite state, and update date aligned in a table.
-- Open a full entry, edit it, favorite or unfavorite it, archive or restore it, and delete it from
-  the row menu or the details rail. Deletion asks for confirmation.
+- Open a full entry in a dialog, or edit it, favorite or unfavorite it, archive or restore it, and
+  delete it from the row menu. The star in each row toggles favorites directly. Deletion asks for
+  confirmation.
 - Import plain text, Markdown, or a Tetherolide Library JSON export. Export includes active and
   archived entries with source, tags, favorite, and archive state. Imports are parsed before a
   single indexed batch write; exports replace the destination after the complete file is written.
 - From conversation opens indexed message search. Save a selected result to create a knowledge
   entry that retains the source message id and full message text.
-- The Items, Favorites, and Tags figures are read from the local library. Empty libraries show an
-  empty state instead of sample values.
+- The Items, Favorites, and Tags statistics are read from the local library. Empty libraries show
+  an empty state instead of sample values.
 
 ## Other workspaces
 
@@ -54,7 +57,7 @@ context rail collapses at narrower widths, while the filter menu keeps its contr
   external-harness run panel into one workspace. Configuration is not presented as proof of a live
   connection.
 - **Settings** groups appearance, shortcuts, workspace behavior, harness settings, and data/privacy
-  controls. The theme switch in Settings and the shell toggle use the same persisted preference.
+  controls. Its theme switch applies the persisted preference throughout the application.
 - Agents, Models, Usage, Data, and Diagnostics retain their own information architecture under
   More; they use the same palette, typography, spacing, and component geometry.
 
