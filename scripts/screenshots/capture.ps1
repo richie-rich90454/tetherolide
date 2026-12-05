@@ -43,14 +43,23 @@ if (Test-Path $classes) {
 New-Item -ItemType Directory -Force -Path $classes | Out-Null
 $sources = @(Get-ChildItem -Path $PSScriptRoot -Filter "*.java" -File | ForEach-Object { $_.FullName })
 $buildClasspath = $repoRoot + "\target\classes;" + $mavenClasspath
-& javac -encoding UTF-8 -cp $buildClasspath -d $classes $sources
+$javaCommand = Join-Path $env:JAVA_HOME "bin\java"
+$javacCommand = Join-Path $env:JAVA_HOME "bin\javac"
+if ($IsWindows -or $env:OS -eq "Windows_NT") {
+    $javaCommand += ".exe"
+    $javacCommand += ".exe"
+}
+if (-not (Test-Path -LiteralPath $javaCommand -PathType Leaf) -or -not (Test-Path -LiteralPath $javacCommand -PathType Leaf)) {
+    throw "JAVA_HOME does not contain both java and javac executables: $env:JAVA_HOME"
+}
+& $javacCommand -encoding UTF-8 -cp $buildClasspath -d $classes $sources
 if ($LASTEXITCODE -ne 0) {
     throw "Capture sources did not compile."
 }
 
 $runClasspath = $classes + ";" + $buildClasspath
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-$startInfo.FileName = "java"
+$startInfo.FileName = $javaCommand
 $startInfo.Arguments = '-cp "' + $runClasspath + '" Capture "' + $resolvedOutput + '"'
 $startInfo.WorkingDirectory = $repoRoot
 $startInfo.UseShellExecute = $false
