@@ -26,6 +26,7 @@ import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.markdown.MarkdownRenderer;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -79,8 +80,8 @@ public class ChatView {
     private static final int PAGE_SIZE = 100;
     private static final int NARROW_WIDTH = 820;
     private static final double SIDEBAR_WIDTH = 270;
-    private static final double THREAD_WIDTH = 840;
-    private static final double COMPOSER_WIDTH = 900;
+    private static final double THREAD_WIDTH = 900;
+    private static final double COMPOSER_WIDTH = 960;
 
     private final AppState state;
     private final ConversationExporter exporter;
@@ -105,7 +106,7 @@ public class ChatView {
     private final Label accountChip = Ui.chip("No account");
     private final Label modelChip = Ui.chip("No model");
     private final Label usageLabel = new Label("Tokens: 0");
-    private final Label statusLine = Ui.status("Ready");
+    private final Label statusLine = Ui.status("");
     private final Button savePresetButton = new Button("Save preset");
     private final Label streamingLabel = new Label("Thinking...");
     private final Button conversationsButton = new Button("Conversations");
@@ -237,9 +238,11 @@ public class ChatView {
 
     private Parent buildCenter() {
         messageScroll.getStyleClass().add("thread-scroll");
+        messageScroll.setMinWidth(0);
         messageScroll.setFitToWidth(true);
         messages.getStyleClass().add("thread");
         messages.setMaxWidth(THREAD_WIDTH);
+        messages.setMinWidth(0);
         messages.setAlignment(Pos.TOP_CENTER);
         // Top-center keeps the thread centered without clipping its beginning while scrolling.
         StackPane centeredThread = new StackPane(messages);
@@ -279,6 +282,7 @@ public class ChatView {
         VBox composerBox = new VBox(4, composer, statusLine, bar);
         composerBox.getStyleClass().add("composer");
         composerBox.setMaxWidth(COMPOSER_WIDTH);
+        composerBox.setMinWidth(0);
         HBox composerWrapper = new HBox(composerBox);
         composerWrapper.setAlignment(Pos.CENTER);
 
@@ -555,7 +559,7 @@ public class ChatView {
         if (streaming) {
             Ui.setStatus(statusLine, "Thinking...");
         } else {
-            Ui.setStatus(statusLine, lastUsageText.length() == 0 ? "Ready" : lastUsageText);
+            Ui.setStatus(statusLine, lastUsageText);
         }
     }
 
@@ -1271,7 +1275,7 @@ public class ChatView {
             searchField.clear();
             lastUserId = null;
             lastUserPrompt = "";
-            Ui.setStatus(statusLine, "Ready");
+            Ui.setStatus(statusLine, "");
             updateHeader();
         }
     }
@@ -1473,6 +1477,7 @@ public class ChatView {
                 return;
             }
             TextInputDialog dialog = new TextInputDialog();
+            ThemeManager.install(dialog, state);
             dialog.setTitle("Save preset");
             dialog.setHeaderText("Name this prompt preset");
             String chosen = dialog.showAndWait().orElse("");
