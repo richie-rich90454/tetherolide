@@ -21,12 +21,12 @@ public final class AppBrand {
         double scale = size / 64.0;
         context.save();
         context.scale(scale, scale);
-        context.setFill(Color.web("#242320"));
-        context.fillRoundRect(0, 0, 64, 64, 20, 20);
-        context.setStroke(Color.web("#c6a477"));
+        context.setFill(Color.web("#000000"));
+        context.fillRoundRect(0, 0, 64, 64, 10, 10);
+        context.setStroke(Color.web("#c2a066"));
         context.setLineWidth(1.5);
-        context.strokeRoundRect(1, 1, 62, 62, 20, 20);
-        context.setFill(Color.web("#f0eee8"));
+        context.strokeRoundRect(1, 1, 62, 62, 10, 10);
+        context.setFill(Color.web("#f5f5f5"));
         context.setFont(Font.font("Noto Sans", FontWeight.BOLD, 38));
         context.setTextAlign(TextAlignment.CENTER);
         context.setTextBaseline(VPos.CENTER);
