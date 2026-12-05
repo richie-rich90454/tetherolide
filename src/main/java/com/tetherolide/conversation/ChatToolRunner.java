@@ -42,6 +42,14 @@ public final class ChatToolRunner {
     public void run(InferenceRequest request, ProviderAdapter adapter, ToolRegistry tools,
             PermissionEngine permissions, ApprovalHandler approvals, String workspace,
             StreamListener listener, HandleListener handleListener, AtomicBoolean cancelled) {
+        this.run(request, adapter, tools, permissions, approvals, workspace, listener,
+            handleListener, cancelled, null);
+    }
+
+    public void run(InferenceRequest request, ProviderAdapter adapter, ToolRegistry tools,
+            PermissionEngine permissions, ApprovalHandler approvals, String workspace,
+            StreamListener listener, HandleListener handleListener, AtomicBoolean cancelled,
+            ToolEventSink history) {
         int toolCallCount = 0;
         try {
             for (int turn = 0; turn < MAX_TURNS; turn++) {
@@ -92,6 +100,9 @@ public final class ChatToolRunner {
                 RequestMessage assistant = new RequestMessage("assistant", collector.getText());
                 assistant.getToolCalls().addAll(calls);
                 request.getMessages().add(assistant);
+                if (history != null) {
+                    history.onToolCalls(calls, collector.getText());
+                }
                 for (int index = 0; index < calls.size(); index++) {
                     if (cancelled.get()) {
                         listener.onComplete();
@@ -108,6 +119,9 @@ public final class ChatToolRunner {
                     result.setToolName(call.getName());
                     result.setToolError(error);
                     request.getMessages().add(result);
+                    if (history != null) {
+                        history.onToolResult(call, output, error);
+                    }
                     toolCallCount++;
                     emitResult(listener, call, output, error);
                 }
@@ -125,6 +139,31 @@ public final class ChatToolRunner {
             throw new IOException("Provider protocol is unavailable");
         }
         return ToolSchemaBuilder.build(tools, adapter.descriptor().getProtocol());
+    }
+
+    static boolean awaitCompletion(InferenceHandle handle, CountDownLatch finished,
+                                   AtomicBoolean cancelled, long timeout, TimeUnit unit)
+            throws InterruptedException {
+        long remaining = unit.toNanos(timeout);
+        long interval = TimeUnit.MILLISECONDS.toNanos(250);
+        boolean waitedForDoneCallback = false;
+        while (remaining > 0L && !cancelled.get()) {
+            long wait = Math.min(interval, remaining);
+            if (finished.await(wait, TimeUnit.NANOSECONDS)) {
+                return true;
+            }
+            remaining -= wait;
+            if (handle.isDone() && !waitedForDoneCallback) {
+                waitedForDoneCallback = true;
+                // Some adapters mark the handle done immediately before the final callback.
+                long grace = Math.min(interval, remaining);
+                if (grace > 0L && finished.await(grace, TimeUnit.NANOSECONDS)) {
+                    return true;
+                }
+                remaining -= grace;
+            }
+        }
+        return finished.getCount() == 0L;
     }
 
     private String execute(ToolCall call, String workspace, ToolRegistry tools,
@@ -298,6 +337,12 @@ public final class ChatToolRunner {
         void onHandle(InferenceHandle handle);
     }
 
+    public interface ToolEventSink {
+        void onToolCalls(List<ToolCall> calls, String assistantText) throws IOException;
+
+        void onToolResult(ToolCall call, String content, boolean error) throws IOException;
+    }
+
     private static final class TurnCollector implements StreamListener {
 
         private final StreamListener delegate;
@@ -350,22 +395,8 @@ public final class ChatToolRunner {
         }
 
         boolean await(InferenceHandle handle, AtomicBoolean cancelled) throws InterruptedException {
-            long remaining = TimeUnit.SECONDS.toNanos(MAX_TURN_WAIT_SECONDS);
-            long interval = TimeUnit.MILLISECONDS.toNanos(250);
-            while (remaining > 0L && !cancelled.get()) {
-                long wait = Math.min(interval, remaining);
-                if (finished.await(wait, TimeUnit.NANOSECONDS)) {
-                    return true;
-                }
-                remaining -= wait;
-                if (handle.isDone()) {
-                    // Some adapters mark the handle done immediately before the final callback.
-                    if (finished.await(250L, TimeUnit.MILLISECONDS)) {
-                        return true;
-                    }
-                }
-            }
-            return finished.getCount() == 0L;
+            return ChatToolRunner.awaitCompletion(handle, finished, cancelled,
+                MAX_TURN_WAIT_SECONDS, TimeUnit.SECONDS);
         }
 
         String getText() {
