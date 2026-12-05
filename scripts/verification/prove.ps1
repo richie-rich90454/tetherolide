@@ -190,7 +190,11 @@ try {
     Invoke-Step 'tests' 'mvn -B clean test' { Invoke-MavenTests }
     Invoke-Step 'classpath' 'resolve test-scope Maven classpath' { Invoke-ClasspathResolution }
     Invoke-Step 'lint' 'javac -Xlint:all -Werror over main and test sources' { Invoke-LintCompile }
-    Invoke-Step 'benchmarks' 'scripts/development/ci-benchmarks.ps1' { Invoke-PowerShellScript 'benchmarks' 'scripts/development/ci-benchmarks.ps1' }
+    Invoke-Step 'benchmarks' 'scripts/development/ci-benchmarks.ps1' {
+        # The million-message persistence run is intentionally slower than the
+        # short benchmark probes and needs its own bounded, 30-minute budget.
+        Invoke-PowerShellScript 'benchmarks' 'scripts/development/ci-benchmarks.ps1' @() 1800
+    }
     Invoke-Step 'screenshots' 'scripts/screenshots/capture.ps1' { Invoke-PowerShellScript 'screenshots' 'scripts/screenshots/capture.ps1' @() 360 }
     Invoke-Step 'jar' 'mvn -B package -DskipTests' { Invoke-JarBuild }
     Invoke-Step 'package-windows' 'scripts/package/package-windows.ps1' { Invoke-PowerShellScript 'package-windows' 'scripts/package/package-windows.ps1' }
