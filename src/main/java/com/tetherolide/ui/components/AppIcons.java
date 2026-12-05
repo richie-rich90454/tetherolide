@@ -82,6 +82,23 @@ public final class AppIcons {
         } else if ("folder".equals(name)) {
             group.getChildren().add(stroke(2, 6, 8, 6));
             group.getChildren().add(outline(2, 6, 16, 11));
+        } else if ("tag".equals(name)) {
+            group.getChildren().add(polygon(3, 5, 11, 3, 18, 10, 10, 18, 3, 11));
+            group.getChildren().add(dot(7, 8));
+        } else if ("star".equals(name)) {
+            group.getChildren().add(polygon(10, 2, 12, 8, 18, 8, 13, 12, 15, 18,
+                10, 14, 5, 18, 7, 12, 2, 8, 8, 8));
+        } else if ("archive".equals(name)) {
+            group.getChildren().add(outline(3, 5, 14, 12));
+            group.getChildren().add(stroke(2, 3, 18, 3));
+            group.getChildren().add(stroke(7, 9, 13, 9));
+        } else if ("export".equals(name)) {
+            group.getChildren().add(stroke(10, 13, 10, 3));
+            group.getChildren().add(stroke(6, 7, 10, 3));
+            group.getChildren().add(stroke(14, 7, 10, 3));
+            group.getChildren().add(stroke(4, 12, 4, 17));
+            group.getChildren().add(stroke(4, 17, 16, 17));
+            group.getChildren().add(stroke(16, 17, 16, 12));
         } else {
             group.getChildren().add(outline(4, 4, 12, 12));
         }
