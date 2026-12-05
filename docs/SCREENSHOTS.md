@@ -1,8 +1,10 @@
 # Screenshots
 
 All images in this directory are real JavaFX offscreen snapshots of Tetherolide running with a
-temporary data directory. No provider credentials, user accounts, or personal data are present.
-No GUI interaction, mouse input, or keyboard input is used to produce them.
+temporary data directory. The capture seeds three synthetic knowledge records into that isolated
+database so the table, favorite, tags, and counts are visible; product startup and user data are
+untouched. No provider credentials, user accounts, or personal data are present. No GUI
+interaction, mouse input, or keyboard input is used to produce them.
 
 Regenerate everything from the repository root:
 
@@ -14,7 +16,7 @@ The script rebuilds the Maven classpath, compiles `scripts/screenshots/Capture.j
 application with a fresh temporary data directory, waits for each scene to settle, snapshots it
 with `Scene.snapshot`, and verifies that every PNG has the expected dimensions and signature.
 It exits nonzero if any image is missing or invalid. CI runs the same capture on Windows and uploads
-the 20 screenshots as a reviewable workflow artifact.
+the 22 screenshots as a reviewable workflow artifact.
 
 ## Inventory
 
@@ -24,8 +26,8 @@ the 20 screenshots as a reviewable workflow artifact.
 | `edit-dark-1440.png` | Edit workbench | 1440 x 900 |
 | `agents-dark-1440.png` | Agent center | 1440 x 900 |
 | `models-dark-1440.png` | Model laboratory | 1440 x 900 |
-| `library-dark-1440.png` | Knowledge library | 1440 x 900 |
-| `library-light-1440.png` | Knowledge library, light theme | 1440 x 900 |
+| `library-dark-1440.png` | Populated knowledge library | 1440 x 900 |
+| `library-light-1440.png` | Populated knowledge library, light theme | 1440 x 900 |
 | `providers-dark-1440.png` | Provider center | 1440 x 900 |
 | `integrations-dark-1440.png` | Tools and integrations | 1440 x 900 |
 | `usage-dark-1440.png` | Usage and cache accounting | 1440 x 900 |
@@ -37,8 +39,10 @@ the 20 screenshots as a reviewable workflow artifact.
 | `providers-light-1440.png` | Provider center, light theme | 1440 x 900 |
 | `integrations-light-1440.png` | Tools and integrations, light theme | 1440 x 900 |
 | `settings-light-1440.png` | Settings, light theme | 1440 x 900 |
-| `chat-narrow-700.png` | Chat with collapsed sidebar | 700 x 620 |
-| `library-narrow-700.png` | Knowledge library at a narrow window width | 700 x 620 |
+| `chat-narrow-700.png` | Chat with collapsed sidebar, dark theme | 700 x 620 |
+| `chat-narrow-light-700.png` | Chat with collapsed sidebar, light theme | 700 x 620 |
+| `library-narrow-700.png` | Populated knowledge library at a narrow width, dark theme | 700 x 620 |
+| `library-narrow-light-700.png` | Populated knowledge library at a narrow width, light theme | 700 x 620 |
 | `favicon-preview.png` | Rendered application mark | 256 x 256 |
 
 ## Chat
@@ -49,7 +53,11 @@ the 20 screenshots as a reviewable workflow artifact.
 
 ![Chat at a narrow window width](screenshots/chat-narrow-700.png)
 
+![Chat at a narrow window width in the light theme](screenshots/chat-narrow-light-700.png)
+
 ![Knowledge library at a narrow window width](screenshots/library-narrow-700.png)
+
+![Knowledge library at a narrow window width in the light theme](screenshots/library-narrow-light-700.png)
 
 ## Edit and agents
 
