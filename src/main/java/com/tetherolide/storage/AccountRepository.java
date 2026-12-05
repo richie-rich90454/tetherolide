@@ -155,8 +155,9 @@ public final class AccountRepository {
             PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
                     "MERGE INTO model_catalog (account_id, id, provider_id, display_name, context_window, "
                     + "streaming, tools, structured_output, reasoning, vision, prompt_caching, "
-                    + "unknown_fields_json, metadata_json) KEY(account_id, id) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    + "streaming_known, tools_known, structured_output_known, reasoning_known, "
+                    + "vision_known, prompt_caching_known, unknown_fields_json, metadata_json) "
+                    + "KEY(account_id, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ");
             try {
                 ModelCapabilities capabilities = model.getCapabilities();
                 if (capabilities == null) {
@@ -173,8 +174,14 @@ public final class AccountRepository {
                 statement.setBoolean(9, capabilities.isReasoning());
                 statement.setBoolean(10, capabilities.isVision());
                 statement.setBoolean(11, capabilities.isPromptCaching());
-                statement.setString(12, capabilities.getUnknownFieldsJson());
-                statement.setString(13, model.getMetadataJson());
+                statement.setBoolean(12, capabilities.isStreamingKnown());
+                statement.setBoolean(13, capabilities.isToolsKnown());
+                statement.setBoolean(14, capabilities.isStructuredOutputKnown());
+                statement.setBoolean(15, capabilities.isReasoningKnown());
+                statement.setBoolean(16, capabilities.isVisionKnown());
+                statement.setBoolean(17, capabilities.isPromptCachingKnown());
+                statement.setString(18, capabilities.getUnknownFieldsJson());
+                statement.setString(19, model.getMetadataJson());
                 statement.executeUpdate();
             } finally {
                 statement.close();
@@ -202,8 +209,10 @@ public final class AccountRepository {
             connection = this.database.connection();
             PreparedStatement statement = JdbcSupport.prepare(connection,
                     "SELECT id, provider_id, display_name, context_window, streaming, tools, "
-                    + "structured_output, reasoning, vision, prompt_caching, unknown_fields_json, "
-                    + "metadata_json FROM model_catalog WHERE account_id = ? ORDER BY id");
+                    + "structured_output, reasoning, vision, prompt_caching, streaming_known, "
+                    + "tools_known, structured_output_known, reasoning_known, vision_known, "
+                    + "prompt_caching_known, unknown_fields_json, metadata_json "
+                    + "FROM model_catalog WHERE account_id = ? ORDER BY id");
             try {
                 statement.setString(1, Ids.text(accountId));
                 ResultSet result = statement.executeQuery();
@@ -243,6 +252,12 @@ public final class AccountRepository {
         capabilities.setReasoning(result.getBoolean("reasoning"));
         capabilities.setVision(result.getBoolean("vision"));
         capabilities.setPromptCaching(result.getBoolean("prompt_caching"));
+        capabilities.setStreamingKnown(result.getBoolean("streaming_known"));
+        capabilities.setToolsKnown(result.getBoolean("tools_known"));
+        capabilities.setStructuredOutputKnown(result.getBoolean("structured_output_known"));
+        capabilities.setReasoningKnown(result.getBoolean("reasoning_known"));
+        capabilities.setVisionKnown(result.getBoolean("vision_known"));
+        capabilities.setPromptCachingKnown(result.getBoolean("prompt_caching_known"));
         capabilities.setUnknownFieldsJson(result.getString("unknown_fields_json"));
 
         ModelDescriptor model = new ModelDescriptor();
