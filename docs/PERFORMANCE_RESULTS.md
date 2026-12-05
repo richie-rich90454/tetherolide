@@ -103,13 +103,30 @@ a 100-row page load, GC after the load, and the page discarded before the final 
 
 | Fact | Measured |
 |---|---|
-| Heap before history | 5.7459 MiB |
-| Heap after 100,000 indexed messages + one 100-row page load | 6.2856 MiB |
-| Retained delta | 0.5397 MiB |
+| Heap before history | 6.1584 MiB |
+| Heap after 100,000 indexed messages + one 100-row page load | 6.1555 MiB |
+| Retained delta | -0.0029 MiB |
 | Budget asserted | 20.0 MiB |
 
 The test is enabled in `scripts/development/ci-benchmarks.ps1`, which `.github/workflows/ci.yml`
 calls as a named CI step.
+
+### Million-message indexed conversation history (VERIFIED)
+
+`scripts/development/ci-benchmarks.ps1` now follows the six budget/benchmark probes with
+`HistoryStressTest` configured for 1,000,000 messages. The test writes through
+`ConversationRepository.appendMessages` to an on-disk H2 database in batches, then reads a bounded
+50-message page and checks sampled search anchors.
+
+| Environment | Append 1,000,000 | First 50-row page | Observed heap delta |
+|---|---:|---:|---:|
+| Windows 11 x64, Oracle JDK 25.0.1 | 537.3 s | 3.6 s | 649.2 MiB |
+| GitHub Actions Ubuntu x64, Temurin JDK 25.0.5 | 313.5 s | 3.4 s | 383.8 MiB |
+
+The GitHub measurement passed in [run 47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486).
+The heap deltas are descriptive measurements, not limits or warm-idle readings. This workload
+verifies that large indexed histories can be persisted and paged; it does not establish the
+separate 96 MiB warm-idle heap or RSS target.
 
 ### Packaged runtime under -Xmx96m (15 s)
 
