@@ -17,6 +17,7 @@
     -t-disabled: #969696;
     -t-accent: #8c6a32;
     -t-accent-strong: #735426;
+    -t-strong-foreground: #ffffff;
     -t-accent-soft: #ededed;
     -t-positive: #666666;
     -t-danger: #80623a;
@@ -25,7 +26,7 @@
 }
 
 .primary-button, .send-button {
-    -fx-text-fill: #ffffff;
+    -fx-text-fill: -t-strong-foreground;
 }
 
 .primary-button:hover, .send-button:hover {
@@ -36,7 +37,7 @@
 .primary-button, .send-button {
     -fx-background-color: #1a1a1a;
     -fx-border-color: #1a1a1a;
-    -fx-text-fill: #ffffff;
+    -fx-text-fill: -t-strong-foreground;
 }
 
 .message-user {
@@ -50,24 +51,36 @@
 
 .nav-button:selected, .nav-button.nav-selected, .nav-more.nav-selected {
     -fx-background-color: #1a1a1a;
-    -fx-text-fill: #ffffff;
+    -fx-text-fill: -t-strong-foreground;
+}
+
+.nav-button:selected .icon .icon-stroke,
+.nav-button.nav-selected .icon .icon-stroke,
+.nav-more.nav-selected .icon .icon-stroke {
+    -fx-stroke: -t-strong-foreground;
+}
+
+.nav-button:selected .icon .icon-fill,
+.nav-button.nav-selected .icon .icon-fill,
+.nav-more.nav-selected .icon .icon-fill {
+    -fx-fill: -t-strong-foreground;
 }
 
 .library-nav-item.library-home.active, .library-tab:selected {
     -fx-background-color: #1a1a1a;
-    -fx-text-fill: #ffffff;
+    -fx-text-fill: -t-strong-foreground;
 }
 
 .library-home.active .icon .icon-stroke,
 .library-home.active .icon .icon-fill {
-    -fx-stroke: #ffffff;
-    -fx-fill: #ffffff;
+    -fx-stroke: -t-strong-foreground;
+    -fx-fill: -t-strong-foreground;
 }
 
 .library-nav-item.library-home.active .icon .icon-stroke,
 .library-nav-item.library-home.active .icon .icon-fill {
-    -fx-stroke: #ffffff;
-    -fx-fill: #ffffff;
+    -fx-stroke: -t-strong-foreground;
+    -fx-fill: -t-strong-foreground;
 }
 
 .table-row-cell:odd {
