@@ -47,6 +47,8 @@ public class ThemeStylesTest {
         Assertions.assertFalse(Pattern.compile(
             "(?m)^\\s*-fx-(?:background|border)-radius\\s*:").matcher(light).find(),
             "The light theme must not override shared geometry");
+        Assertions.assertEquals("24", declaration(rule(base, ".library-tag"),
+            "-fx-min-height"), "Tags must keep the shared radius without becoming capsules");
     }
 
     @Test
