@@ -310,6 +310,10 @@ public class ModelsView {
         return "no";
     }
 
+    private String reported(boolean value, boolean known) {
+        return known ? yesNo(value) : "unknown";
+    }
+
     private HBox value(String name, String content) {
         Label key = new Label(name + ":");
         key.getStyleClass().add("list-subtitle");
@@ -333,14 +337,18 @@ public class ModelsView {
         detailArea.getChildren().add(value("Provider", text(model.getProviderId())));
         detailArea.getChildren().add(value("Context window",
             Long.toString(model.getContextWindow())));
-        detailArea.getChildren().add(value("Streaming", yesNo(capabilities.isStreaming())));
-        detailArea.getChildren().add(value("Tools", yesNo(capabilities.isTools())));
+        detailArea.getChildren().add(value("Streaming", reported(capabilities.isStreaming(),
+            capabilities.isStreamingKnown())));
+        detailArea.getChildren().add(value("Tools", reported(capabilities.isTools(),
+            capabilities.isToolsKnown())));
         detailArea.getChildren().add(value("Structured output",
-            yesNo(capabilities.isStructuredOutput())));
-        detailArea.getChildren().add(value("Reasoning", yesNo(capabilities.isReasoning())));
-        detailArea.getChildren().add(value("Vision", yesNo(capabilities.isVision())));
+            reported(capabilities.isStructuredOutput(), capabilities.isStructuredOutputKnown())));
+        detailArea.getChildren().add(value("Reasoning", reported(capabilities.isReasoning(),
+            capabilities.isReasoningKnown())));
+        detailArea.getChildren().add(value("Vision", reported(capabilities.isVision(),
+            capabilities.isVisionKnown())));
         detailArea.getChildren().add(value("Prompt caching",
-            yesNo(capabilities.isPromptCaching())));
+            reported(capabilities.isPromptCaching(), capabilities.isPromptCachingKnown())));
         Label metadata = Ui.muted("Metadata: " + text(model.getMetadataJson()));
         metadata.setWrapText(true);
         detailArea.getChildren().add(metadata);
@@ -367,18 +375,22 @@ public class ModelsView {
             Long.toString(left.getContextWindow()), Long.toString(right.getContextWindow()));
         ModelCapabilities leftCaps = left.getCapabilities();
         ModelCapabilities rightCaps = right.getCapabilities();
-        addDifference(differences, "Streaming", yesNo(leftCaps.isStreaming()),
-            yesNo(rightCaps.isStreaming()));
-        addDifference(differences, "Tools", yesNo(leftCaps.isTools()),
-            yesNo(rightCaps.isTools()));
-        addDifference(differences, "Structured output", yesNo(leftCaps.isStructuredOutput()),
-            yesNo(rightCaps.isStructuredOutput()));
-        addDifference(differences, "Reasoning", yesNo(leftCaps.isReasoning()),
-            yesNo(rightCaps.isReasoning()));
-        addDifference(differences, "Vision", yesNo(leftCaps.isVision()),
-            yesNo(rightCaps.isVision()));
-        addDifference(differences, "Prompt caching", yesNo(leftCaps.isPromptCaching()),
-            yesNo(rightCaps.isPromptCaching()));
+        addDifference(differences, "Streaming",
+            reported(leftCaps.isStreaming(), leftCaps.isStreamingKnown()),
+            reported(rightCaps.isStreaming(), rightCaps.isStreamingKnown()));
+        addDifference(differences, "Tools", reported(leftCaps.isTools(), leftCaps.isToolsKnown()),
+            reported(rightCaps.isTools(), rightCaps.isToolsKnown()));
+        addDifference(differences, "Structured output",
+            reported(leftCaps.isStructuredOutput(), leftCaps.isStructuredOutputKnown()),
+            reported(rightCaps.isStructuredOutput(), rightCaps.isStructuredOutputKnown()));
+        addDifference(differences, "Reasoning",
+            reported(leftCaps.isReasoning(), leftCaps.isReasoningKnown()),
+            reported(rightCaps.isReasoning(), rightCaps.isReasoningKnown()));
+        addDifference(differences, "Vision", reported(leftCaps.isVision(), leftCaps.isVisionKnown()),
+            reported(rightCaps.isVision(), rightCaps.isVisionKnown()));
+        addDifference(differences, "Prompt caching",
+            reported(leftCaps.isPromptCaching(), leftCaps.isPromptCachingKnown()),
+            reported(rightCaps.isPromptCaching(), rightCaps.isPromptCachingKnown()));
         if (differences.size() == 0) {
             comparisonArea.getChildren().add(
                 Ui.muted("No reported differences between these models."));
