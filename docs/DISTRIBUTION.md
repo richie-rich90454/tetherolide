@@ -1,5 +1,13 @@
 # Distribution
 
+## Latest Windows distribution proof (2026-12-05)
+
+The nine-step `scripts/verification/prove.ps1` run built the current JAR and Windows app-image, staged 17 notice files into both parity roots, and passed `verify-parity.ps1`: 26 tracked files and 9 jars matched. GitHub Actions run [47512396788](https://github.com/richie-rich90454/tetherolide/actions/runs/47512396788) passed both the build and real JavaFX light/dark capture jobs. This proves app-image versus classpath-staging parity and capture execution; it does not prove installer parity, code signing, notarization, or a final native installer. The image was built with the installed Oracle JDK 25.0.1 and must not be described as Temurin. The current dependency profile uses JavaFX 21.0.13.1.
+
+The detailed hashes, launch transcript, and dependency inventory below document a historical Windows package run from 2026-11-30. Their JavaFX 21.0.10 filenames, 15-notice set, and 24-file parity count are specific to that earlier run; use `ACCEPTANCE_PROOF.md` for the latest artifact evidence.
+
+## Historical Windows package run (2026-11-30)
+
 Status date: 2026-11-30 (this release run). Build machine facts rechecked during this run: Windows 11 x64, Oracle JDK 25.0.1 (`java -version`, `jpackage --version` both report 25.0.1), Maven 3.9.14 (`mvn -version`, home `C:\maven`, runtime `C:\Program Files\Java\jdk-25`), JavaFX 21.0.10 (staged jar names). No Maven profile flag was given, so the default profile was used.
 
 Source had changed again since the previous package, so everything was rebuilt from the current tree with `mvn clean`; no earlier artifact was reused. `target/dist` did not exist before this run, so no stale distribution directory needed manual removal; `mvn clean` and the packaging script each remove/recreate the directories they own. Only the Windows app-image described below was built and launched here. macOS and Linux were not built or executed in that earlier run; see the later section for a WSL2 `linux-x64` execution. No support for macOS or Linux ARM64 execution is claimed. No installer, signing, deployment, or publish action was performed.
