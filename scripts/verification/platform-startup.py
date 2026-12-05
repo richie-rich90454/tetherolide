@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def stop_process(process: subprocess.Popen[bytes]) -> None:
@@ -38,6 +39,8 @@ def main() -> int:
     parser.add_argument("--classpath-file", required=True, type=Path)
     parser.add_argument("--label", required=True)
     parser.add_argument("--timeout-seconds", type=int, default=45)
+    parser.add_argument("--output-directory", type=Path)
+    parser.add_argument("--vm-option", action="append", default=[])
     options = parser.parse_args()
 
     java = options.java.resolve(strict=True)
@@ -48,10 +51,22 @@ def main() -> int:
 
     repository = Path(__file__).resolve().parents[2]
     data_dir = Path(tempfile.mkdtemp(prefix="tetherolide-platform-smoke-"))
-    log_path = data_dir / "startup.log"
+    output_directory = options.output_directory or (
+        Path(tempfile.gettempdir()) / "tetherolide-platform-logs"
+    )
+    output_directory.mkdir(parents=True, exist_ok=True)
+    label_slug = "-".join(
+        part for part in "".join(
+            character.lower() if character.isalnum() else " " for character in options.label
+        ).split() if part
+    )
+    log_path = output_directory / f"{label_slug}.log"
+    error_file = output_directory / f"{label_slug}-hs_err_pid%p.log"
     classpath = os.pathsep.join((str(repository / "target" / "classes"), dependency_classpath))
     command = [
         str(java),
+        *options.vm_option,
+        f"-XX:ErrorFile={error_file}",
         f"-Dtetherolide.data.dir={data_dir}",
         "-cp",
         classpath,
@@ -69,6 +84,7 @@ def main() -> int:
         f"Starting {options.label} on {platform.platform()} with {java} "
         f"for at most {options.timeout_seconds} seconds."
     )
+    started_at = time.time()
     with log_path.open("wb") as log_file:
         process = subprocess.Popen(
             command,
@@ -85,9 +101,22 @@ def main() -> int:
             stop_process(process)
     log = log_path.read_text(encoding="utf-8", errors="replace")
 
+    crash_reports = list(output_directory.glob(f"{label_slug}-hs_err_pid*.log"))
+    if sys.platform == "darwin":
+        system_reports = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+        if system_reports.is_dir():
+            for report in system_reports.glob("java*.ips"):
+                if report.stat().st_mtime >= started_at:
+                    saved_report = output_directory / f"{label_slug}-{report.name}"
+                    shutil.copy2(report, saved_report)
+                    crash_reports.append(saved_report)
+
     if exit_code is not None:
         print(f"{options.label} exited during startup with status {exit_code}.", file=sys.stderr)
         print(log, file=sys.stderr)
+        for report in crash_reports:
+            print(f"Crash report {report}:", file=sys.stderr)
+            print(report.read_text(encoding="utf-8", errors="replace")[-60000:], file=sys.stderr)
         return 1
 
     database = data_dir / "tetherolide.mv.db"
