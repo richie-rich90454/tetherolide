@@ -210,6 +210,7 @@ jobs:
           python3 scripts/verification/platform-startup.py
           --java "${{ steps.java17.outputs.path }}/bin/java"
           --classpath-file target/runtime-classpath-17.txt
+          --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
           --label "${{ matrix.platform }} / JDK 17 / JavaFX 21"
 
       - name: Set up JDK 25
@@ -232,4 +233,15 @@ jobs:
           python3 scripts/verification/platform-startup.py
           --java "${{ steps.java25.outputs.path }}/bin/java"
           --classpath-file target/runtime-classpath-25.txt
+          --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
+          --vm-option=--enable-native-access=ALL-UNNAMED
           --label "${{ matrix.platform }} / JDK 25 / JavaFX 25"
+
+      - name: Upload native startup and crash logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: platform-startup-logs-${{ matrix.os }}
+          path: ${{ runner.temp }}/tetherolide-platform-logs/**
+          if-no-files-found: warn
+          retention-days: 7
