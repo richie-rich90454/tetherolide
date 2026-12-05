@@ -1,6 +1,7 @@
 import com.tetherolide.app.AppState;
 import com.tetherolide.ui.components.AppBrand;
 import com.tetherolide.ui.shell.MainShell;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
@@ -10,10 +11,12 @@ import javafx.event.EventHandler;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
 import javafx.scene.image.WritableImage;
+import javafx.scene.text.Font;
 import javafx.util.Duration;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +35,14 @@ public final class Capture {
         String output = "docs/screenshots";
         if (args.length > 0) {
             output = args[0];
+        }
+        try (InputStream font = Capture.class.getResourceAsStream("/fonts/NotoSans-Variable.ttf")) {
+            if (font == null || Font.loadFont(font, 13) == null) {
+                throw new IOException("Bundled Noto Sans font could not be loaded");
+            }
+        } catch (IOException error) {
+            System.err.println("CAPTURE FAILED: " + error.getMessage());
+            return;
         }
         Platform.startup(new Startup(Paths.get(output)));
     }
@@ -62,7 +73,7 @@ public final class Capture {
     }
 
     private static class Session {
-        private static final int SETTLE_MILLIS = 400;
+        private static final int SETTLE_MILLIS = 1400;
 
         private final Path output;
         private final AppState state;
@@ -95,13 +106,9 @@ public final class Capture {
             }
             MainShell shell = new MainShell(state);
             shell.show(shot.environment);
+            state.setTheme(shot.light ? "light" : "dark");
             Scene scene = new Scene(shell.root(), shot.width, shot.height);
-            scene.getStylesheets().add(Capture.class.getResource("/styles/app.css")
-                .toExternalForm());
-            if (shot.light) {
-                scene.getStylesheets().add(Capture.class.getResource("/styles/light.css")
-                    .toExternalForm());
-            }
+            ThemeManager.install(scene, state);
             Timeline timeline = new Timeline(new KeyFrame(
                 Duration.millis(SETTLE_MILLIS), new SettleAction(this, shot, scene)));
             timeline.play();
@@ -142,13 +149,14 @@ public final class Capture {
         }
 
         private static Shot[] buildShots() {
-            Shot[] values = new Shot[14];
+            Shot[] values = new Shot[15];
             int at = 0;
             values[at++] = new Shot("chat-dark-1440.png", "Chat", 1440, 900, false, false);
             values[at++] = new Shot("edit-dark-1440.png", "Edit", 1440, 900, false, false);
             values[at++] = new Shot("agents-dark-1440.png", "Agents", 1440, 900, false, false);
             values[at++] = new Shot("models-dark-1440.png", "Models", 1440, 900, false, false);
             values[at++] = new Shot("library-dark-1440.png", "Library", 1440, 900, false, false);
+            values[at++] = new Shot("library-light-1440.png", "Library", 1440, 900, true, false);
             values[at++] = new Shot("providers-dark-1440.png", "Providers", 1440, 900, false, false);
             values[at++] = new Shot("integrations-dark-1440.png", "Integrations",
                 1440, 900, false, false);
