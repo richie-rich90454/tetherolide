@@ -11,12 +11,12 @@ import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
-import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
@@ -47,13 +47,13 @@ public final class IntegrationsView {
     private final ArrayList<McpServerConfig> mcpConfigs = new ArrayList<McpServerConfig>();
     private final VBox pluginHost = new VBox(8);
     private final ArrayList<Button> pluginButtons = new ArrayList<Button>();
-    private final Label status = Ui.status("Ready");
+    private final Label status = Ui.status("");
     private final Button addMcpButton = Ui.button("Add MCP server", "primary-button",
         new AddMcpHandler());
-    private final Button testMcpButton = Ui.button("Test", "ghost-button", new TestMcpHandler());
+    private final Button testMcpButton = Ui.button("Test", "subtle-button", new TestMcpHandler());
     private final Button removeMcpButton = Ui.button("Remove", "danger-button",
         new RemoveMcpHandler());
-    private final Button rescanButton = Ui.button("Rescan plugins", "ghost-button",
+    private final Button rescanButton = Ui.button("Rescan plugins", "subtle-button",
         new RescanHandler());
 
     public IntegrationsView(AppState stateValue) {
@@ -70,29 +70,43 @@ public final class IntegrationsView {
         scroll.getStyleClass().add("page");
         scroll.setFitToWidth(true);
 
-        VBox inner = new VBox(18);
+        VBox inner = new VBox();
         inner.getStyleClass().add("page-inner");
-        inner.setMaxWidth(1100);
-        inner.setPadding(new Insets(24));
-        inner.getChildren().add(new PageHeader("Integrations",
-            "Optional harnesses, MCP transport and the plugin trust model", null));
-        inner.getChildren().add(new SectionCard("Native harness",
-            "Active by default; no external service or account is required.",
+        inner.getChildren().add(new PageHeader("Tools & integrations",
+            "Use built-in tools, connect external services, and manage execution adapters.", null));
+
+        VBox executionColumn = new VBox(14);
+        executionColumn.getStyleClass().add("workspace-column");
+        executionColumn.getChildren().add(new SectionCard("Built-in tools",
+            "Available in the native Tetherolide harness without an external account.",
             nativeContent()));
-        inner.getChildren().add(new SectionCard("External harnesses",
-            "Configuration is not verification: a registered adapter is not a live connection.",
+        executionColumn.getChildren().add(new SectionCard("Execution adapters",
+            "Configured adapters can be selected for a run; configuration alone does not verify a live connection.",
             harnessContent()));
-        inner.getChildren().add(new SectionCard("Run on an external harness",
-            "Optional. Sends a prompt to a configured adapter and streams bounded results.",
+
+        VBox servicesColumn = new VBox(14);
+        servicesColumn.getStyleClass().add("workspace-column");
+        servicesColumn.getChildren().add(new SectionCard("MCP servers",
+            "Manage local process and HTTP services, then test reachability.", mcpContent()));
+        VBox pluginControls = new VBox(8, new HBox(8, rescanButton), pluginHost);
+        servicesColumn.getChildren().add(new SectionCard("Plugins",
+            "Review discovered plugin manifests and control eligible processes.", pluginControls));
+
+        HBox toolsWorkspace = new HBox(16, executionColumn, servicesColumn);
+        toolsWorkspace.getStyleClass().add("workspace-columns");
+        HBox.setHgrow(executionColumn, Priority.ALWAYS);
+        HBox.setHgrow(servicesColumn, Priority.ALWAYS);
+        inner.getChildren().add(toolsWorkspace);
+
+        VBox runColumn = new VBox(14);
+        runColumn.getStyleClass().add("workspace-column");
+        runColumn.getChildren().add(new SectionCard("Run with an external harness",
+            "Send a prompt to a configured adapter and stream bounded results.",
             new HarnessRunPanel(state).root()));
-        inner.getChildren().add(new SectionCard("MCP servers",
-            "Saved locally. Configuration is not verification; use Test to check reachability.",
-            mcpContent()));
-        inner.getChildren().add(new SectionCard("Plugins",
-            "Loaded from local manifests; declared trust is not a security guarantee.",
-            pluginHost));
-        inner.getChildren().add(new SectionCard("Protocols and trust",
-            "Know what runs on this machine before enabling anything.", trustContent()));
+        runColumn.getChildren().add(new SectionCard("Protocols and trust",
+            "Review the execution and trust boundaries before enabling integrations.",
+            trustContent()));
+        inner.getChildren().add(runColumn);
         inner.getChildren().add(status);
         Label workspace = new Label("Workspace: " + state.getWorkspace().toString());
         workspace.getStyleClass().add("footer-hint");
@@ -203,6 +217,7 @@ public final class IntegrationsView {
 
     private McpServerConfig showMcpDialog() {
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        ThemeManager.install(dialog, state);
         dialog.setTitle("Add MCP server");
         dialog.setHeaderText("Configuration is not verification; use Test after saving.");
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
@@ -308,9 +323,11 @@ public final class IntegrationsView {
         HBox actions = new HBox(8);
         boolean running = state.getPlugins().getProcess(manifest.getId()) != null;
         boolean stdio = "stdio".equals(manifest.getTransport());
-        Button start = Ui.button("Start", "ghost-button", new PluginStartHandler(manifest.getId()));
+        Button start = Ui.button("Start", "subtle-button",
+            new PluginStartHandler(manifest.getId()));
         start.setDisable(!stdio || !descriptor.isRunnable() || running);
-        Button stop = Ui.button("Stop", "ghost-button", new PluginStopHandler(manifest.getId()));
+        Button stop = Ui.button("Stop", "subtle-button",
+            new PluginStopHandler(manifest.getId()));
         stop.setDisable(!running);
         pluginButtons.add(start);
         pluginButtons.add(stop);
