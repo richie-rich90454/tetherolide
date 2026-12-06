@@ -103,7 +103,7 @@ This is app-image versus classpath-staging parity. It does not establish install
 These are still requirements to close before making broader release claims:
 
 - Live provider, OAuth, and harness tests need real accounts and credentials. Current results are fixture-based.
-- Native Windows Credential Manager, macOS Keychain, and Linux Secret Service integrations are not implemented; the encrypted-file key remains in local settings.
+- Native Windows Credential Manager, macOS Keychain, and Linux Secret Service adapters are implemented. Windows CRUD is verified on the Windows host, while Linux command behavior has an isolated fake-process contract test; live Linux Secret Service and macOS Keychain operations still need native-host verification. The encrypted-file fallback key remains in local settings, so fallback protection does not cover a full-profile attacker.
 - Bounded JavaFX 21/JDK 17 and JavaFX 25/JDK 25 startup passed on hosted macOS x64, macOS ARM64, and Linux ARM64; Linux x64 also passed under Xvfb. Visual and interactive macOS/Linux acceptance and physical GPU rendering remain unverified. The Intel macOS JavaFX 25 smoke uses Prism software rendering due to the hosted VM's Metal/ES2 limitations.
 - Warm-idle heap (96 MiB) and RSS (180 MiB) targets have not been measured under controlled steady-state conditions. GUI RSS was previously measured above 180 MiB; the proposed 384 MiB revision in `DECISIONS.md` requires release review. `FULL_PLAN.md` is unchanged.
 - Exact Temurin build/hash pinning, runtime rebuild, and re-audit remain open.
