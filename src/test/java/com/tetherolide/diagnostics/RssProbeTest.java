@@ -2,7 +2,9 @@ package com.tetherolide.diagnostics;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Cache expiry, invalid-reading rejection and probe output parsing. */
 public class RssProbeTest {
@@ -56,6 +58,14 @@ public class RssProbeTest {
         assertEquals(-1L, PlatformRssSource.parseWorkingSet64("-5"));
         assertEquals(-1L, PlatformRssSource.parseWorkingSet64("not a number"));
         assertEquals(-1L, PlatformRssSource.parseWorkingSet64(""));
+    }
+
+    @Test
+    public void windowsWorkingSetProbeCanReadTheCurrentProcess() {
+        assumeTrue(PlatformRssSource.isWindows());
+
+        assertTrue(new PlatformRssSource().readRssBytes() > 0L,
+            "The Windows probe should allow for PowerShell cold-start time");
     }
 
     private static final class CountingSource implements RssSource {
