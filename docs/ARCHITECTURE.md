@@ -55,6 +55,8 @@ it instead of editing the contract files.
 
 ## Runtime
 
-Compile with `--release 17` against JavaFX 21.0.10 on JDK 25. JavaFX platform classifier
-is selected by Maven OS profiles. H2 is 2.5.252 under MPL 2.0. Jackson Core is 2.23.0
-under Apache 2.0. JUnit Jupiter is 5.14.5 (test only).
+Compile with `--release 17` against JavaFX 21.0.13.1 on JDK 25. JavaFX platform classifier
+is selected by Maven OS profiles. H2 is 2.5.252 under the selected MPL 2.0 option. Jackson
+Core is 2.23.0 under Apache 2.0. JNA 5.19.1 provides the Windows Credential Manager,
+macOS Keychain, and Linux Secret Service adapters; the encrypted file store remains the
+fallback and migration source. JUnit Jupiter is 5.14.5 (test only).
