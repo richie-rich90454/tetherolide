@@ -3,14 +3,16 @@
 | Decision | Rationale | Date |
 |---|---|---|
 | Package namespace `com.tetherolide` | No GitHub organization or domain was established in the repository. | 2026-11-29 |
-| Single Maven project, `--release 17`, JavaFX 21.0.10 | Guarantees Java 17 compatibility while developing on JDK 25; JavaFX 21 is the specified Java 17 baseline. | 2026-11-29 |
+| Single Maven project, `--release 17`, JavaFX 21 | Guarantees Java 17 compatibility while developing on JDK 25; JavaFX 21 is the specified Java 17 baseline. | 2026-11-29 |
+| Pin JavaFX 21.0.13.1 as the current 21.x baseline | Supersedes the initial 21.0.10 pin and its stale security-version finding; retain a fresh advisory review as a release gate. | 2026-12-06 |
 | JavaFX platform classifier via OS Maven profiles | OpenJFX publishes separate native artifacts; no second UI implementation is introduced. | 2026-11-29 |
 | H2 2.5.252 (MPL 2.0 option) | Version pinned by the specification; dual-license notices preserved in `licenses/`. | 2026-11-29 |
 | Jackson Core only | Streaming JSON satisfies memory goals without databind footprint. | 2026-11-29 |
 | JUnit Jupiter 5.14.5 | Latest stable line compatible with Java 17; milestones excluded. | 2026-11-29 |
 | Named callback classes instead of lambdas | Mandatory AP CSA syntax policy; enforced by `ApCsaSyntaxTest`. | 2026-11-29 |
 | Provider profiles are data, not Java enums | New models must never require a software update. | 2026-11-29 |
-| Encrypted credential fallback | Native OS credential services require platform-specific dependencies and are kept as explicit hooks; plaintext is never persisted. | 2026-11-29 |
+| Encrypted credential fallback | Keep a recoverable encrypted store for unavailable native vaults and failed migrations; plaintext is never persisted. | 2026-11-29 |
+| Native credential adapters | Use Windows Credential Manager, macOS Keychain, and Linux Secret Service through JNA or `secret-tool`; migrate only after native read-back succeeds and retain the encrypted fallback on failure. | 2026-12-06 |
 | Native harness is the default | External harnesses are optional adapters, never prerequisites. | 2026-11-29 |
 | Icon rail with contextual header and centered thread | Gives every environment a predictable, responsive shape without a second UI implementation; verified at 640-1440 px. | 2026-11-29 |
 | Markdown rendered with JavaFX TextFlow | Avoids WebView and browser engines while still supporting code, lists, links, and headings. | 2026-11-29 |
