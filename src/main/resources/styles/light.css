@@ -72,14 +72,12 @@
 }
 
 .library-home.active .icon .icon-stroke,
-.library-home.active .icon .icon-fill {
+.library-nav-item.library-home.active .icon .icon-stroke {
     -fx-stroke: -t-strong-foreground;
-    -fx-fill: -t-strong-foreground;
 }
 
-.library-nav-item.library-home.active .icon .icon-stroke,
+.library-home.active .icon .icon-fill,
 .library-nav-item.library-home.active .icon .icon-fill {
-    -fx-stroke: -t-strong-foreground;
     -fx-fill: -t-strong-foreground;
 }
 
