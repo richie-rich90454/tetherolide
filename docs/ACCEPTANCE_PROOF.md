@@ -4,11 +4,11 @@ This document records evidence for `FULL_PLAN.md` section 26 and the repository'
 
 ## Current verification
 
-**Date:** 2026-12-05 · **Local host:** Windows 11 x64 · **JDK:** Oracle 25.0.1 · **Maven:** 3.9.14 · **JavaFX:** 21.0.13.1 (`win`).
+**Local proof:** 2026-12-05 · **Host:** Windows 11 x64 · **JDK:** Oracle 25.0.1 · **Maven:** 3.9.14 · **JavaFX:** 21.0.13.1 (`win`).
 
-The current local full suite passed with **406 tests, 0 failures, 0 errors, and 6 assumption skips**. The six skips are four live-provider cases requiring credentials, one POSIX-only read-only-directory case unavailable under Windows ACLs, and the opt-in heap probe. The full output and skip explanation are in [`TEST_RESULTS.md`](TEST_RESULTS.md).
+The latest recorded local full suite passed with **406 tests, 0 failures, 0 errors, and 6 assumption skips**. The six skips are four live-provider cases requiring credentials, one POSIX-only read-only-directory case unavailable under Windows ACLs, and the opt-in heap probe. The latest GitHub Actions run ([47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900), completed 2026-12-06) passed the ordinary Ubuntu suite with **406 tests, 0 failures, 0 errors, and 5 skips**. Its separate six benchmark/budget probes also passed. Full skip details are in [`TEST_RESULTS.md`](TEST_RESULTS.md).
 
-`scripts/verification/prove.ps1 -TimeoutSeconds 1800` completed all nine steps on the current tree:
+The 2026-12-05 local `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run completed all nine steps:
 
 ```text
 [prove] PASS tests exit=0 176s
@@ -25,38 +25,38 @@ The current local full suite passed with **406 tests, 0 failures, 0 errors, and 
 
 The proof includes all six budget/benchmark checks and the one-million-message on-disk history workload. Its 100,000-message probe observed -0.0029 MiB net post-GC heap delta against the 20 MiB limit. The Windows million-message run appended in 537.3 seconds and returned its first 50-row page in 3.6 seconds.
 
-GitHub Actions run [47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486) passed both jobs. On Ubuntu, 406 tests passed with five environment-gated skips, all six benchmark/budget checks passed, and one million indexed messages appended in 313.5 seconds with the first page returned in 3.4 seconds. The workflow verified 585 class files at Java 17 major version 61 and launched JavaFX successfully under Xvfb on both JDK 17 and JDK 25, creating the application database without startup exceptions. The Windows job passed the three theme contract tests and captured all 22 JavaFX screens.
+GitHub Actions run [47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900) passed every job. The Ubuntu full suite passed with 406 tests and five skips; all six benchmark/budget probes passed. The one-million-message indexed history appended in 442.1 seconds and its first 50-row page returned in 2.9 seconds. The workflow verified Java 17 bytecode and launched the default JavaFX 21 profile on JDK 17 and JavaFX 25 on JDK 25 under Xvfb, creating the application database without startup exceptions. Hosted matrix jobs also launched both profiles on macOS x64, macOS ARM64, and Linux ARM64. The Windows job passed the theme contract and generated all 22 JavaFX captures. These are bounded startup and capture checks; they do not establish visual or interactive acceptance on macOS/Linux.
 
-The one-million-message heap deltas (649.2 MiB on the latest Windows proof run and 383.8 MiB on Ubuntu) are observed process measurements, not assertions. This scale test verifies on-disk insertion and paged history behavior; it does not substitute for the separate warm-idle heap or RSS targets.
+The one-million-message heap deltas (649.2 MiB on the 2026-12-05 Windows proof and 386.0 MiB on the latest Ubuntu CI run) are observed process measurements, not assertions. This scale test verifies on-disk insertion and paged history behavior; it does not substitute for the separate warm-idle heap or RSS targets.
 
 ## Screenshots
 
-The capture script regenerated and validated **all 22 PNGs** in `docs/screenshots`, checking PNG signature, minimum size, and exact dimensions. The light and dark Library and Chat captures were visually inspected.
+The capture script regenerated and validated **all 22 PNGs** in `docs/screenshots` on 2026-12-06 from the successful Windows JavaFX workflow artifact, checking PNG signature, minimum size, and exact dimensions. Every tracked image was replaced from that capture set and committed individually. The light and dark Library and Chat captures were visually inspected.
 
 | File | Dimensions | Bytes |
 |---|---:|---:|
-| `chat-dark-1440.png` | 1440x900 | 37144 |
-| `edit-dark-1440.png` | 1440x900 | 46679 |
-| `agents-dark-1440.png` | 1440x900 | 28679 |
-| `models-dark-1440.png` | 1440x900 | 32709 |
-| `library-dark-1440.png` | 1440x900 | 63735 |
-| `library-light-1440.png` | 1440x900 | 64023 |
-| `providers-dark-1440.png` | 1440x900 | 46330 |
-| `integrations-dark-1440.png` | 1440x900 | 51931 |
-| `usage-dark-1440.png` | 1440x900 | 28127 |
-| `data-dark-1440.png` | 1440x900 | 38994 |
-| `diagnostics-dark-1440.png` | 1440x900 | 35481 |
-| `settings-dark-1440.png` | 1440x900 | 46583 |
-| `chat-light-1440.png` | 1440x900 | 36317 |
-| `edit-light-1440.png` | 1440x900 | 46011 |
-| `providers-light-1440.png` | 1440x900 | 44373 |
-| `integrations-light-1440.png` | 1440x900 | 51422 |
-| `settings-light-1440.png` | 1440x900 | 46728 |
-| `library-narrow-700.png` | 700x620 | 33660 |
-| `library-narrow-light-700.png` | 700x620 | 33417 |
-| `chat-narrow-700.png` | 700x620 | 21859 |
-| `chat-narrow-light-700.png` | 700x620 | 21333 |
-| `favicon-preview.png` | 256x256 | 2935 |
+| `chat-dark-1440.png` | 1440x900 | 37149 |
+| `edit-dark-1440.png` | 1440x900 | 46933 |
+| `agents-dark-1440.png` | 1440x900 | 28693 |
+| `models-dark-1440.png` | 1440x900 | 32732 |
+| `library-dark-1440.png` | 1440x900 | 63747 |
+| `library-light-1440.png` | 1440x900 | 63731 |
+| `providers-dark-1440.png` | 1440x900 | 46348 |
+| `integrations-dark-1440.png` | 1440x900 | 51963 |
+| `usage-dark-1440.png` | 1440x900 | 28138 |
+| `data-dark-1440.png` | 1440x900 | 39015 |
+| `diagnostics-dark-1440.png` | 1440x900 | 32509 |
+| `settings-dark-1440.png` | 1440x900 | 46872 |
+| `chat-light-1440.png` | 1440x900 | 36201 |
+| `edit-light-1440.png` | 1440x900 | 46232 |
+| `providers-light-1440.png` | 1440x900 | 44388 |
+| `integrations-light-1440.png` | 1440x900 | 51368 |
+| `settings-light-1440.png` | 1440x900 | 47023 |
+| `library-narrow-700.png` | 700x620 | 33658 |
+| `library-narrow-light-700.png` | 700x620 | 33418 |
+| `chat-narrow-700.png` | 700x620 | 21866 |
+| `chat-narrow-light-700.png` | 700x620 | 21390 |
+| `favicon-preview.png` | 256x256 | 2899 |
 
 Captures use synthetic knowledge records in a fresh temporary database. They contain no provider credentials or user data; they are file/rendering evidence and do not simulate mouse or keyboard interaction.
 
@@ -97,7 +97,7 @@ These are still requirements to close before making broader release claims:
 
 - Live provider, OAuth, and harness tests need real accounts and credentials. Current results are fixture-based.
 - Native Windows Credential Manager, macOS Keychain, and Linux Secret Service integrations are not implemented; the encrypted-file key remains in local settings.
-- The `javafx25` runtime profile and native macOS/Linux GUI interactions (including Linux ARM64) remain unverified.
+- Bounded JavaFX 21/JDK 17 and JavaFX 25/JDK 25 startup passed on hosted macOS x64, macOS ARM64, and Linux ARM64; Linux x64 also passed under Xvfb. Visual and interactive macOS/Linux acceptance and physical GPU rendering remain unverified. The Intel macOS JavaFX 25 smoke uses Prism software rendering due to the hosted VM's Metal/ES2 limitations.
 - Warm-idle heap (96 MiB) and RSS (180 MiB) targets have not been measured under controlled steady-state conditions. GUI RSS was previously measured above 180 MiB; the proposed 384 MiB revision in `DECISIONS.md` requires release review. `FULL_PLAN.md` is unchanged.
 - Exact Temurin build/hash pinning, runtime rebuild, and re-audit remain open.
 - MSI/EXE, DMG/PKG, DEB/RPM, signing, notarization, and installed-versus-portable parity require release infrastructure and signing keys.
