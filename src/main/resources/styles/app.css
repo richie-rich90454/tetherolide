@@ -209,6 +209,16 @@
     -fx-font-weight: 700;
 }
 
+.primary-button .icon .icon-stroke,
+.send-button .icon .icon-stroke {
+    -fx-stroke: -t-strong-foreground;
+}
+
+.primary-button .icon .icon-fill,
+.send-button .icon .icon-fill {
+    -fx-fill: -t-strong-foreground;
+}
+
 .primary-button:hover, .send-button:hover {
     -fx-background-color: -t-accent-strong;
     -fx-border-color: -t-accent-strong;
