@@ -78,6 +78,11 @@ public class ThemeStylesTest {
         String lightFill = rule(light, ".nav-button:selected .icon .icon-fill");
         Assertions.assertEquals("-t-strong-foreground", declaration(lightStroke, "-fx-stroke"));
         Assertions.assertEquals("-t-strong-foreground", declaration(lightFill, "-fx-fill"));
+
+        String darkStroke = rule(dark, ".nav-button:selected .icon .icon-stroke");
+        String darkFill = rule(dark, ".nav-button:selected .icon .icon-fill");
+        Assertions.assertEquals("-t-strong-foreground", declaration(darkStroke, "-fx-stroke"));
+        Assertions.assertEquals("-t-strong-foreground", declaration(darkFill, "-fx-fill"));
     }
 
     @Test
@@ -187,12 +192,21 @@ public class ThemeStylesTest {
     @Test
     public void screenshotThemeChangesKeepTheSettingsControlInSync() throws IOException {
         String capture = read(Paths.get("scripts/screenshots/Capture.java"));
+        String manager = read(Paths.get("src/main/java/com/tetherolide/ui/theme/ThemeManager.java"));
         Assertions.assertTrue(capture.contains(
             "ThemeManager.setTheme(scene, state, shot.light ? \"light\" : \"dark\")"),
             "Theme captures must use the application theme path so Settings reflects each image");
         Assertions.assertFalse(Pattern.compile("state\\.setTheme\\(shot\\.light")
             .matcher(capture).find(),
             "Direct theme mutation bypasses bound controls and can produce misleading captures");
+        Assertions.assertTrue(capture.contains("assertSettingsThemeMatchesCapture()"),
+            "Settings captures must verify the visible theme control before saving the image");
+        Assertions.assertTrue(capture.contains("areThemeControlsSynchronized(session.state)"),
+            "Captures must verify the actual bound Settings control before saving the image");
+        Assertions.assertTrue(manager.contains("new WeakHashMap<AppState"),
+            "Theme controls must remain scoped to the owning application state");
+        Assertions.assertTrue(manager.contains("WeakReference<CheckBox>"),
+            "Theme control tracking must not retain obsolete screens");
     }
 
     @Test
