@@ -1,32 +1,36 @@
 # Third-Party Dependency Inventory
 
-Compiled 2026-11-30 from the four exact Maven artifacts in the local cache, from official upstream sources, and from the built runtime images under `target/dist`. Dependency versions agree with `pom.xml`. Verification used the published POMs, `*-sources.jar` file headers, and `META-INF` notices inside the shipped jars; Maven was not run to produce this inventory. No third-party code is modified.
+Updated 2026-12-06 to match the exact dependencies in `pom.xml`, including JNA 5.19.1, and the bundled Noto Sans font. Existing artifact records retain their original verification scope and dates; the JNA notice was checked against the pinned jar and its 5.19.1 upstream license record. No third-party dependency code is modified.
 
 ## Summary
 
 | Component | Version | Scope | SPDX | Source repository | Approval |
 |---|---|---|---|---|---|
 | H2 Database Engine | 2.5.252 | runtime | `MPL-2.0` elected (upstream `MPL-2.0 OR EPL-1.0`) | https://github.com/h2database/h2database | Pending: legal review, MPL election and binary disclaimer implementation |
-| OpenJFX (javafx-controls / graphics / base) | 21.0.10 | runtime | `GPL-2.0-only WITH Classpath-exception-2.0` | https://github.com/openjdk/jfx | Pending: legal review and security-version review (see advisories) |
+| OpenJFX (javafx-controls / graphics / base) | 21.0.13.1 | runtime | `GPL-2.0-only WITH Classpath-exception-2.0` | https://github.com/openjdk/jfx | Pending: legal, native-component and current security-advisory review |
 | Eclipse Temurin (Adoptium) JDK runtime | selected; exact build not pinned | intended bundled runtime / build toolchain | `GPL-2.0-with-Classpath-Exception` (`GPL-2.0-only WITH Classpath-exception-2.0`); Adoptium/Eclipse terms as applicable | https://adoptium.net/about/ , https://adoptium.net/temurin/releases/ , https://github.com/adoptium/temurin17-binaries | Selected, not approved: current `target/dist` images are Oracle JDK 25.0.1 under Oracle NFTC; rebuild and legal review required. Audit in `licenses/third-party/BUNDLED_JDK.md` |
 | Jackson Core | 2.23.0 | runtime | `Apache-2.0` plus embedded `MIT`, `BSL-1.0`, `BSD-2-Clause` | https://github.com/FasterXML/jackson-core | Approved, conditional on preserving all shipped notices |
+| Java Native Access (JNA) | 5.19.1 | runtime | `Apache-2.0` elected from upstream `Apache-2.0 OR LGPL-2.1-or-later` | https://github.com/java-native-access/jna | Pending final distribution review; native adapters are implemented |
 | JUnit Jupiter | 5.14.5 | build/test only (`test` scope) | `EPL-2.0` | https://github.com/junit-team/junit-framework | Approved for test use; not shipped in runtime bundle |
+| Noto Sans variable font | bundled resource; upstream release not pinned | runtime asset | `OFL-1.1` | https://github.com/notofonts/latin-greek-cyrillic | Bundled; attribution and final asset review pending |
 
 ## License texts stored here
 
 | File | Contents | Origin |
 |---|---|---|
 | `h2-2.5.252-LICENSE.txt` | Mozilla Public License 2.0, complete | https://www.mozilla.org/media/MPL/2.0/index.txt (MPL steward) |
-| `openjfx-21.0.10-LICENSE.txt` | GPLv2 followed by the Oracle "Classpath" exception | https://raw.githubusercontent.com/openjdk/jfx/master/LICENSE (official jfx repository) |
+| `openjfx-21.0.13.1-LICENSE.txt` | GPLv2 followed by the Oracle "Classpath" exception | https://raw.githubusercontent.com/openjdk/jfx/master/LICENSE (official jfx repository) |
 | `jackson-core-2.23.0-LICENSE.txt` | Apache License 2.0 | `META-INF/LICENSE` in `jackson-core-2.23.0.jar` |
 | `jackson-core-2.23.0-NOTICE.txt` | Jackson attribution and bundled-code notices | `META-INF/NOTICE` in `jackson-core-2.23.0.jar` |
 | `jackson-core-fastdoubleparser-LICENSE.txt` | MIT, FastDoubleParser | `META-INF/FastDoubleParser-LICENSE` in the same jar |
 | `jackson-core-fastdoubleparser-thirdparty-LICENSE.txt` | BSL-1.0, MIT and BSD-2-Clause notices for fast_float and bigint | `META-INF/FastDoubleParser-ThirdParty-LICENSE` in the same jar |
 | `jackson-core-schubfach-LICENSE.txt` | MIT, Schubfach | `META-INF/Schubfach-LICENSE` in the same jar |
+| `jna-5.19.1-LICENSE-NOTICE.txt` | JNA's upstream dual-license notice | `META-INF/LICENSE` in `jna-5.19.1.jar` |
+| `jna-5.19.1-APACHE-2.0.txt` | Complete Apache License 2.0, elected for this distribution | Same Apache 2.0 text as `META-INF/LICENSE` in `jackson-core-2.23.0.jar`; JNA 5.19.1 offers Apache-2.0 as an alternative |
 | `junit-jupiter-5.14.5-LICENSE.txt` | Eclipse Public License 2.0 | `META-INF/LICENSE.md` in `junit-jupiter-5.14.5.jar` |
 | `junit-jupiter-5.14.5-LICENSE-notice.md` | Subcomponent notice | `META-INF/LICENSE-notice.md` in the same jar |
 
-The Jackson and JUnit texts were copied byte-for-byte from the pinned jars; the H2 and OpenJFX texts were downloaded verbatim from the license steward and the official project repository. Nothing in these files was authored or altered locally. No Temurin license text is stored here yet: no Temurin binary was downloaded or built in this session, and the verbatim GPLv2+CE and copyright files must be captured from the rebuilt image under `legal/`. The local OpenJFX GPLv2 text is a reference copy only, not a substitute. See `licenses/third-party/BUNDLED_JDK.md`.
+The Jackson and JUnit texts were copied from the pinned jars; the JNA upstream notice was copied from the pinned jar. H2 and OpenJFX texts were obtained from the license steward and official project repository. The full Apache-2.0 text is the standard license text included with Jackson and applies to JNA's project license election. Noto Sans copyright and SIL OFL 1.1 text are retained in `licenses/fonts/OFL.txt`. No Temurin license text is stored here yet: no Temurin runtime has been built, and the verbatim GPLv2+CE and copyright files must be captured from the final runtime under `legal/`. The local OpenJFX GPLv2 text is a reference copy only, not a substitute. See `licenses/third-party/BUNDLED_JDK.md`.
 
 ---
 
@@ -85,18 +89,40 @@ The page also directs distributors to place this in a `3rdparty_license.txt` alo
 
 ---
 
-## OpenJFX 21.0.10
+## OpenJFX 21.0.13.1
 
-- **Maven coordinates:** `org.openjfx:javafx-controls:21.0.10`, which pulls `javafx-graphics` and `javafx-base` at the same version; platform-native classifier jars (`-win`, `-linux`, `-mac`, `-mac-aarch64`) are selected per distribution profile.
-- **Version:** exactly 21.0.10 (released 2026-01-20).
+- **Maven coordinates:** `org.openjfx:javafx-controls:21.0.13.1`, which pulls `javafx-graphics` and `javafx-base` at the same version; platform-native classifier jars (`-win`, `-linux`, `-mac`, `-mac-aarch64`) are selected per distribution profile.
+- **Version:** exactly 21.0.13.1, pinned in `pom.xml` and verified through the Maven dependency tree and the current Windows, Linux, and macOS startup checks.
 - **Source repository:** https://github.com/openjdk/jfx; POM URL is https://openjdk.java.net/projects/openjfx/.
 - **SPDX:** `GPL-2.0-only WITH Classpath-exception-2.0` (the older SPDX id `GPL-2.0-with-classpath-exception` is deprecated).
-- **Copyright notices:** GPLv2 text carries `Copyright (C) 1989, 1991 Free Software Foundation, Inc.`. Source headers are per-file, e.g. `Copyright (c) 2012, 2017, Oracle and/or its affiliates. All rights reserved.`, and include the designation: "Oracle designates this particular file as subject to the \"Classpath\" exception as provided by Oracle in the LICENSE file that accompanied this code." Verified in 311 files of `javafx-base-21.0.10-sources.jar` alone; years and holders vary by file, so the shipped per-file headers must be preserved rather than replaced with a single summary.
+- **Copyright notices:** GPLv2 text carries `Copyright (C) 1989, 1991 Free Software Foundation, Inc.`. OpenJFX source files may contain per-file copyright and Classpath-exception notices; preserve those notices from each distributed artifact. This inventory does not replace an archive-level audit of every platform jar.
 - **Redistribution conditions:** GPLv2 applies to the library; the Classpath Exception permits linking with independent modules and distributing the resulting executable under terms of choice, provided each linked module's own terms are met and any GPL-required source for the library is made available. Preserve the GPL notices, the Oracle exception designations and the disclaimers. The license of the native components in each platform runtime must be verified separately (FULL_PLAN.md 21.3); that verification is **not** complete.
 - **Modifications:** none. Official published artifacts are used.
 - **Runtime or build-only:** runtime; the platform jars are bundled with the application.
-- **Known vulnerabilities:** the pinned 21.0.10 is behind current security updates. OpenJDK advisories published after its release list "21.0.10 and earlier" as affected, including CVE-2026-20652 (`javafx/web`, CVSS 7.5, fixed in 21.0.11), CVE-2026-47013 (`javafx/graphics`, 5.3, fixed in 21.0.12), and later advisories covering `javafx/graphics` CVE-2026-91402 (3.1), `javafx/web` CVE-2026-43660 (7.5) and CVE-2026-86144 (7.5). The application declares only `javafx-controls`, so `javafx-web` and `javafx-media` are not bundled; the graphics-path advisories do concern a bundled module and many of the reported issues require sandboxed untrusted code. Sources: https://openjdk.org/groups/vulnerability/advisories/2026-04-21, /2026-07-21, /2026-10-20, /2026-11-17. A version bump to a current 21.x update should be evaluated before release. No automated SCA scan was run for this inventory.
-- **Approval status:** pending final legal review **and** the security-version review above. Not approved for release as pinned.
+- **Security review:** the stale 21.0.10 advisory finding is superseded by the current pin. No automated SCA scan or complete review of current OpenJDK advisories and platform-native subcomponents is recorded here; verify these before release.
+- **Approval status:** pending final legal review, native-component review, and current security-advisory/SCA review. This inventory does not claim the current pin is vulnerability-free.
+
+---
+
+## Java Native Access (JNA) 5.19.1
+
+- **Maven coordinates:** `net.java.dev.jna:jna:5.19.1` (runtime scope).
+- **Source repository:** https://github.com/java-native-access/jna, release tag `5.19.1`.
+- **SPDX:** upstream `Apache-2.0 OR LGPL-2.1-or-later`; Tetherolide elects Apache-2.0 for distribution.
+- **License records:** upstream `META-INF/LICENSE` is retained in `jna-5.19.1-LICENSE-NOTICE.txt`; complete Apache-2.0 terms are in `jna-5.19.1-APACHE-2.0.txt`.
+- **Use:** JNA provides Windows Credential Manager and macOS Keychain bindings. Linux uses the `secret-tool` Secret Service client, not JNA bindings. The dependency is unmodified.
+- **Native access:** packaged JDK 24+ launchers enable native access for the unnamed application module; the JDK 17 path remains supported without that option.
+- **Security and approval:** native integration tests run on Windows and Linux adapter behavior is tested with a fake Secret Service process. Real macOS Keychain and Linux Secret Service session integration remain hosted-environment checks. Complete distribution and security review before release.
+
+---
+
+## Bundled Noto Sans variable font
+
+- **Asset:** `src/main/resources/fonts/NotoSans-Variable.ttf`; loaded before the JavaFX controls are created and used as the application's only typeface.
+- **Copyright:** `Copyright 2022 The Noto Project Authors`; upstream source is https://github.com/notofonts/latin-greek-cyrillic.
+- **SPDX:** `OFL-1.1`; the full SIL Open Font License 1.1 text and copyright statement are in `licenses/fonts/OFL.txt`.
+- **Version provenance:** the bundled binary's upstream font release is not pinned in a machine-readable asset manifest; record its source revision and SHA-256 before release.
+- **Approval status:** asset is bundled and licensed; final attribution review remains open.
 
 ---
 
@@ -147,7 +173,7 @@ Until these are complete, bundled-JDK licensing is **unresolved** and is a relea
 ## Asset provenance references
 
 - SVG assets: see `licenses/assets/MANIFEST.md` and the per-file catalogue in `licenses/assets/SVG_CATALOG.md`. Provider logos are intentionally not bundled.
-- Fonts: see `licenses/fonts/README.md`. No font binaries are bundled; Noto Sans is requested with local fallbacks. If a font is bundled later, its licence notice must be added there.
+- Fonts: the Noto Sans variable font is bundled under SIL OFL 1.1; see `licenses/fonts/README.md` and `licenses/fonts/OFL.txt`.
 
 ## Not completed
 
