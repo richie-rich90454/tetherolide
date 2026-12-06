@@ -22,14 +22,14 @@ H2 Database Engine 2.5.252 (runtime)
     H2 is shipped unmodified. Final legal review of the MPL-2.0 election
     and its compatibility with GPL-3.0-only has not been completed.
 
-OpenJFX 21.0.10 (runtime)
+OpenJFX 21.0.13.1 (runtime)
     License: GNU General Public License version 2 with the Oracle
     "Classpath" exception (SPDX: GPL-2.0-only WITH Classpath-exception-2.0).
     The GPLv2 text and the "CLASSPATH" EXCEPTION TO THE GPL are in
-    licenses/third-party/openjfx-21.0.10-LICENSE.txt. Per-file copyright
+    licenses/third-party/openjfx-21.0.13.1-LICENSE.txt. Per-file copyright
     and Classpath-exception designations in the shipped jars are preserved.
-    The licensing of the native components in each platform runtime has
-    not been verified. OpenJFX 21.0.10 is behind current security updates.
+    The licensing of the native components in each platform runtime and the
+    current advisory status have not completed final release review.
 
 Eclipse Temurin (Eclipse Adoptium) JDK runtime (selected, not yet bundled)
     Vendor selected for the bundled runtime: Eclipse Temurin, produced by
@@ -57,6 +57,20 @@ Jackson Core 2.23.0 (runtime)
     licenses/third-party/jackson-core-fastdoubleparser-thirdparty-LICENSE.txt
     and licenses/third-party/jackson-core-schubfach-LICENSE.txt. Jackson
     is shipped unmodified.
+
+Java Native Access (JNA) 5.19.1 (runtime)
+    JNA is dual-licensed under Apache-2.0 or LGPL-2.1-or-later. This
+    distribution elects Apache-2.0. The complete Apache License 2.0 and
+    the upstream dual-license notice are in
+    licenses/third-party/jna-5.19.1-APACHE-2.0.txt and
+    licenses/third-party/jna-5.19.1-LICENSE-NOTICE.txt. JNA supplies native
+    credential-store integration and is shipped unmodified.
+
+Noto Sans variable font (runtime asset)
+    The bundled font at src/main/resources/fonts/NotoSans-Variable.ttf is
+    distributed under the SIL Open Font License 1.1. The complete license
+    text is in licenses/fonts/OFL.txt; font provenance is documented in
+    licenses/fonts/README.md.
 
 JUnit Jupiter 5.14.5 (test only)
     License: Eclipse Public License 2.0 (EPL-2.0). JUnit is a test-scope
