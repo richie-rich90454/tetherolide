@@ -16,10 +16,16 @@ if ($LASTEXITCODE -ne 0) {
     throw "jlink failed"
 }
 
+$jlinkVersion = (& jlink --version | Out-String).Trim()
+$jlinkFeature = [int]($jlinkVersion -split '\.')[0]
+$javaOptions = @("--java-options", "-Dfile.encoding=UTF-8")
+if ($jlinkFeature -ge 24) {
+    $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")
+}
 & jpackage --type app-image --name Tetherolide --app-version 0.1.0 `
     --input target --main-jar (Split-Path $jar -Leaf) `
     --main-class com.tetherolide.bootstrap.Launcher `
-    --runtime $jlinkOutput --dest $OutputDirectory --java-options "-Dfile.encoding=UTF-8"
+    --runtime $jlinkOutput --dest $OutputDirectory @javaOptions
 if ($LASTEXITCODE -ne 0) {
     throw "jpackage failed"
 }
