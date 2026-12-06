@@ -2,7 +2,7 @@
 
 ## Current verified state
 
-The 2026-12-06 Windows 11 x64 worktree was verified with Oracle JDK 25.0.1, Maven 3.9.14, and JavaFX 21.0.13. The latest local suite passed with **415 tests, 0 failures, 0 errors, and 6 assumption skips**. GitHub Actions run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361) passed the prior 414-test Ubuntu tree, all six benchmark/budget checks, the million-message history workload, theme captures, and the full JavaFX runtime matrix. The latest local capture run regenerated and validated all **27** images at desktop and narrow sizes; a hosted run for these corrections is pending.
+The 2026-12-06 Windows 11 x64 worktree was verified with Oracle JDK 25.0.1, Maven 3.9.14, and JavaFX 21.0.13. The latest local suite passed with **415 tests, 0 failures, 0 errors, and 6 assumption skips**. Current GitHub Actions run [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674) passed the same 415-test Ubuntu suite, all six benchmark/budget checks, the million-message history workload, theme captures, and the full JavaFX runtime matrix. The latest local capture run regenerated and validated all **27** images at desktop and narrow sizes.
 
 The current `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run completed all nine steps: tests 176 s, classpath 2 s, strict lint 5 s, benchmarks plus one-million-message history 645 s, screenshots 41 s, JAR 3 s, Windows app-image 10 s, notice staging 1 s, and parity 1 s. It rebuilt the current app-image and verified 26 tracked files on each parity side and 9 matching JARs. The proof runner gives the long history benchmark its own 30-minute timeout.
 
@@ -35,9 +35,9 @@ These are still open and are not represented as complete:
 
 ## Next actions
 
-1. Push the current one-file application, screenshot, and documentation commits and poll their GitHub Actions run with `gh`.
-2. Close the credentialed provider tests when credentials and provider accounts are available; never include credential values in reports.
-3. Use native macOS/Linux hosts for GUI checks, pin and audit the release JDK, and obtain legal/trademark sign-off before producing signed release installers.
-4. Resolve the provisional warm-idle target through controlled measurement or release review, without editing `FULL_PLAN.md` to hide a miss.
+1. Close the credentialed provider tests when credentials and provider accounts are available; never include credential values in reports.
+2. Use native macOS/Linux hosts for GUI checks, pin and audit the release JDK, and obtain legal/trademark sign-off before producing signed release installers.
+3. Resolve the provisional warm-idle target through controlled measurement or release review, without editing `FULL_PLAN.md` to hide a miss.
 
-The latest corrections described above passed the full local suite and all 27 screenshot validations. The preceding tree passed hosted CI; the new hosted run remains pending. The broader product plan remains active because external and release gates are still open; those gaps remain explicitly tracked in `KNOWN_LIMITATIONS.md` and `IMPLEMENTATION_STATUS.md`.
+
+The latest corrections described above passed the full local suite and all 27 screenshot validations. The latest tree passed hosted CI run 47607130674. The broader product plan remains active because external and release gates are still open; those gaps remain explicitly tracked in `KNOWN_LIMITATIONS.md` and `IMPLEMENTATION_STATUS.md`.
