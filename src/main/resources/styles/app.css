@@ -685,6 +685,14 @@
     -fx-text-fill: -t-text;
 }
 
+.menu-item .label, .tooltip .label {
+    -fx-text-fill: -t-text;
+}
+
+.menu-item:focused .label, .menu-item:hover .label {
+    -fx-text-fill: -t-text;
+}
+
 .menu-item:focused, .menu-item:hover {
     -fx-background-color: -t-elevated;
 }
