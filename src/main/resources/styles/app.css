@@ -215,6 +215,16 @@
 .menu-button:disabled .icon .icon-fill,
 .split-menu-button:disabled .icon .icon-fill { -fx-fill: -t-disabled; }
 
+.check-box:disabled {
+    -fx-opacity: 1;
+    -fx-text-fill: -t-disabled;
+}
+.check-box:disabled .box {
+    -fx-background-color: -t-surface;
+    -fx-border-color: -t-border;
+}
+.check-box:disabled:selected .mark { -fx-background-color: -t-disabled; }
+
 .primary-button, .send-button {
     -fx-background-color: -t-accent;
     -fx-border-color: -t-accent;
@@ -652,6 +662,11 @@
 .menu-item:focused, .menu-item:hover {
     -fx-background-color: -t-elevated;
 }
+
+.menu-item:disabled { -fx-opacity: 1; }
+.menu-item:disabled .label { -fx-text-fill: -t-disabled; }
+.menu-item:disabled .graphic .icon .icon-stroke { -fx-stroke: -t-disabled; }
+.menu-item:disabled .graphic .icon .icon-fill { -fx-fill: -t-disabled; }
 
 .tooltip {
     -fx-padding: 6 9 6 9;
