@@ -7,10 +7,10 @@ untouched. No provider credentials, user accounts, or personal data are present.
 interaction, mouse input, or keyboard input is used to produce them. All 27 listed images are
 generated and checked for PNG signatures and exact dimensions, including light and dark captures
 for every application workspace. The current 27-image capture set was regenerated and validated
-locally on 2026-12-06. The latest local set includes the corrected neutral active surface in the
-dark Library sidebar and completed Windows RSS readings in both Diagnostics themes; all changed PNGs
-were committed individually. CI run 47599763361 validated the preceding capture set; the current
-revision's hosted verification is pending and will be recorded in
+locally on 2026-12-06. The latest set includes the corrected neutral active surface in the dark
+Library sidebar and completed Windows RSS readings in both Diagnostics themes; all changed PNGs
+were committed individually. CI run [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674)
+regenerated and validated the same 27-image set. Earlier capture evidence is recorded in
 [`ACCEPTANCE_PROOF.md`](ACCEPTANCE_PROOF.md). The Library, Chat, Providers, and secondary workspaces
 were visually reviewed in both themes. Diagnostics captures wait for the real asynchronous sample
 before snapshotting so light and dark images include current readings.
