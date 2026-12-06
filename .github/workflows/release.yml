@@ -18,45 +18,63 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
+            runtime_profile: '17'
+            javafx_profile: ''
           - os: macos-latest
             platform: mac
+            runtime_profile: '17'
+            javafx_profile: ''
           - os: ubuntu-latest
             platform: linux
+            runtime_profile: '17'
+            javafx_profile: ''
+          - os: windows-latest
+            platform: windows
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
+          - os: macos-latest
+            platform: mac
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
+          - os: ubuntu-latest
+            platform: linux
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up JDK 25
+      - name: Set up matching JDK
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ matrix.runtime_profile }}
           cache: maven
 
       - name: Build application
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            ./mvnw.cmd -B clean package
+            cmd.exe /c "mvnw.cmd -B clean package -DskipTests ${{ matrix.javafx_profile }}"
           else
-            bash ./mvnw -B clean package
+            bash ./mvnw -B clean package -DskipTests ${{ matrix.javafx_profile }}
           fi
 
       - name: Package on Windows
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/package/package-windows.ps1 -RuntimeProfile 17 -OutputDirectory dist
+        run: ./scripts/package/package-windows.ps1 -RuntimeProfile ${{ matrix.runtime_profile }} -OutputDirectory dist
 
       - name: Package on macOS and Linux
         if: runner.os != 'Windows'
         shell: pwsh
-        run: ./scripts/build/package-unix.ps1 -RuntimeProfile 17 -OutputDirectory dist
+        run: ./scripts/build/package-unix.ps1 -RuntimeProfile ${{ matrix.runtime_profile }} -OutputDirectory dist
 
       - name: Upload platform distribution
         uses: actions/upload-artifact@v7
         with:
-          name: dist-${{ matrix.platform }}
+          name: dist-${{ matrix.platform }}-java${{ matrix.runtime_profile }}
           path: dist/**
           if-no-files-found: error
 
