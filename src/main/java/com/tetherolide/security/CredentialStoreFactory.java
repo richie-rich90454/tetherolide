@@ -27,6 +27,10 @@ public final class CredentialStoreFactory {
         if (hasEncryptedFiles && password.length() == 0) {
             throw new IOException("Encrypted credentials exist but their unlock key is unavailable");
         }
+        if ("encrypted".equalsIgnoreCase(
+                System.getProperty("tetherolide.credential-store", ""))) {
+            return createEncryptedFallback(directory, settings, password);
+        }
         NativeCredentialStore nativeStore = createNativeStore();
         if (nativeStore != null) {
             try {
