@@ -221,7 +221,7 @@
 }
 .check-box:disabled .box {
     -fx-background-color: -t-surface;
-    -fx-border-color: -t-border;
+    -fx-border-color: -t-muted;
 }
 .check-box:disabled:selected .mark { -fx-background-color: -t-disabled; }
 
@@ -532,6 +532,15 @@
 
 .workspace-tool-toggle:hover {
     -fx-text-fill: -t-text;
+}
+
+.workspace-tool-toggle:disabled {
+    -fx-opacity: 1;
+    -fx-text-fill: -t-disabled;
+}
+.workspace-tool-toggle:disabled .box {
+    -fx-background-color: -t-surface;
+    -fx-border-color: -t-muted;
 }
 
 /* Edit */
