@@ -92,6 +92,19 @@ public class ThemeStylesTest {
             "Light primary action icons must remain distinguishable from the dark button");
     }
 
+    @Test
+    public void selectedLibraryIconsKeepOutlineAndFillGeometryDistinct() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        String[] selectedLibrarySelectors = {
+            ".library-home.active", ".library-nav-item.library-home.active"
+        };
+        for (String selector : selectedLibrarySelectors) {
+            assertLibraryIconRules(dark, selector);
+            assertLibraryIconRules(light, selector);
+        }
+    }
+
     private static void assertAccentActionIcon(String stylesheet) {
         String stroke = rule(stylesheet, ".primary-button .icon .icon-stroke");
         String fill = rule(stylesheet, ".primary-button .icon .icon-fill");
@@ -99,6 +112,21 @@ public class ThemeStylesTest {
             "Primary action line icons must use the same high-contrast color as their label");
         Assertions.assertEquals("-t-strong-foreground", declaration(fill, "-fx-fill"),
             "Primary action filled icons must use the same high-contrast color as their label");
+    }
+
+    private static void assertLibraryIconRules(String stylesheet, String selector) {
+        String outline = rule(stylesheet, selector + " .icon .icon-stroke");
+        Assertions.assertEquals("-t-strong-foreground", declaration(outline, "-fx-stroke"));
+        Assertions.assertFalse(hasDeclaration(outline, "-fx-fill"),
+            "Selected Library outline icons must stay hollow: " + selector);
+
+        String filled = rule(stylesheet, selector + " .icon .icon-fill");
+        Assertions.assertEquals("-t-strong-foreground", declaration(filled, "-fx-fill"));
+    }
+
+    private static boolean hasDeclaration(String block, String name) {
+        return Pattern.compile("(?m)(?:^|;)\\s*" + Pattern.quote(name) + "\\s*:")
+            .matcher(block).find();
     }
 
     @Test
@@ -128,7 +156,7 @@ public class ThemeStylesTest {
     }
 
     private static String declaration(String block, String name) {
-        Matcher declaration = Pattern.compile("(?m)^\\s*" + Pattern.quote(name)
+        Matcher declaration = Pattern.compile("(?m)(?:^|;)\\s*" + Pattern.quote(name)
             + "\\s*:\\s*([^;]+);").matcher(block);
         Assertions.assertTrue(declaration.find(), "Missing CSS declaration: " + name);
         return declaration.group(1).trim().toLowerCase();
