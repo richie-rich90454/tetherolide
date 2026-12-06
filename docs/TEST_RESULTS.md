@@ -1,6 +1,6 @@
 # Test Results
 
-Latest local full-suite run: 2026-12-06, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The suite completed with **427 tests, 0 failures, 0 errors, and 6 assumption skips**. The full nine-step proof also passed, including screenshots, Windows app-image, notices, and parity. GitHub Actions run [47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683) passed the prior tree's Ubuntu suite with **420 tests, 0 failures, 0 errors, and 6 skips**, its theme capture job, benchmark/budget probes, million-message workload, Java 17 bytecode verification, JDK 17/JavaFX 21 and JDK 25/JavaFX 25 runtime smoke checks, and macOS/Linux startup matrix. That hosted run predates the current native credential-store and packaging commits; a fresh CI run is pending. Earlier app-code runs [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674), [47608597790](https://github.com/richie-rich90454/tetherolide/actions/runs/47608597790), [47610469219](https://github.com/richie-rich90454/tetherolide/actions/runs/47610469219), and [47619999095](https://github.com/richie-rich90454/tetherolide/actions/runs/47619999095) are historical. The 2026-12-06 proof had no failed checks; historical 2026-11-30 failures from concurrent source edits are superseded, and no check was weakened.
+Latest local full-suite run: 2026-12-06, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. It completed with **427 tests, 0 failures, 0 errors, and 6 assumption skips**; the full nine-step local proof passed. The pushed tree passed GitHub Actions run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258): **427 tests, 0 failures, 0 errors, and 8 environment-gated skips**, all six benchmark/budget checks, the million-message history workload, Java 17 bytecode verification, JDK 17/JavaFX 21 and JDK 25/JavaFX 25 runtime smoke checks, Linux ARM64 and macOS x64/ARM64 startup checks, and JavaFX light/dark capture. All five jobs succeeded. The prior hosted run [47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683) and earlier runs [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674), [47608597790](https://github.com/richie-rich90454/tetherolide/actions/runs/47608597790), [47610469219](https://github.com/richie-rich90454/tetherolide/actions/runs/47610469219), and [47619999095](https://github.com/richie-rich90454/tetherolide/actions/runs/47619999095) are historical. No check was weakened.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
@@ -9,23 +9,25 @@ Tests run: 427, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-Surefire counts skipped tests in `Tests run`: the latest local full suite contains 427 cases; the latest hosted full suite on the prior tree contains 420. Both have zero failures and errors, with six skips. On Windows, the six local skips are four live-provider tests requiring credentials, one POSIX read-only-directory case unavailable under Windows ACLs, and the gated heap-budget probe. In the prior Ubuntu run, the POSIX-only case ran while the Windows RSS integration check was skipped, leaving six skips total. The suite covers persisted Chat tool events, tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, credential storage/migration and error paths, 16 theme tests covering palette, focus, disabled states, popup labels, empty table rows, typography, icon contrast, geometry, selected rows, and captured Settings state, straight Library statistics separators, and platform-specific RSS checks. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+Surefire includes skipped tests in `Tests run`: the current local Windows suite and hosted Ubuntu suite each contain 427 cases, with zero failures and errors; Windows has six assumption skips and Ubuntu has eight. The Windows skips are four live-provider cases, the POSIX-only read-only-directory case, and the opt-in heap probe. Ubuntu runs the POSIX case; its skips are the four live-provider cases, two Windows Credential Manager cases, the Windows RSS integration case, and the opt-in heap probe. The suite covers persisted Chat tool events, tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, credential storage/migration and error paths, 16 theme tests covering palette, focus, disabled states, popup labels, empty table rows, typography, icon contrast, geometry, selected rows, and captured Settings state, straight Library statistics separators, and platform-specific RSS checks. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 `.github/workflows/ci.yml` runs the full suite on Ubuntu and an additional Windows UI job. That UI job runs `ThemeStylesTest`, resolves selected, hover, focus, disabled, checkbox, dropdown, and dialog colors in both themes through JavaFX, captures all 27 light/dark and responsive views, and uploads them as a workflow artifact. The capture script fails if either theme-state result is missing.
 Both workflow files also pass `actionlint` validation.
 
-## The six skips
+## Environment-gated skips
 
-All six are JUnit assumption skips, not disabled tests and not failures.
+All reported skips are JUnit assumption skips, not disabled tests and not failures. Windows and Ubuntu exercise different native/platform-specific cases.
 
-| Test class | Skipped | Why |
-|---|---:|---|
-| `com.tetherolide.live.LiveModelDiscoveryTest` | 1 | Environment-gated live-provider test. Needs `TETHEROLIDE_LIVE_BASE_URL`, `TETHEROLIDE_LIVE_MODEL_ID`, `TETHEROLIDE_LIVE_CREDENTIAL_REF` and `TETHEROLIDE_LIVE_API_KEY`. |
-| `com.tetherolide.live.LiveProviderSmokeTest` | 3 | Same four-variable live-provider gate; all three smoke cases skip when credentials are absent. |
-| `com.tetherolide.failure.DiskFailureTest` | 1 | Requires a directory the process cannot write to. POSIX read-only permissions are unavailable on Windows (ACLs still permit writes), so the test aborts on an explicit assumption. Needs a POSIX host/user to execute. |
-| `com.tetherolide.performance.BudgetProbeTest` | 1 | Gated by `-Dtetherolide.budget.enabled=true`; the 2,000-row / 64 MiB retained-heap probe is not measured in the ordinary run. |
+| Test class | Windows local | Ubuntu CI | Why |
+|---|---:|---:|---|
+| `com.tetherolide.live.LiveModelDiscoveryTest` | 1 | 1 | Environment-gated live-provider test; requires the configured provider URL, model, credential reference, and API key. |
+| `com.tetherolide.live.LiveProviderSmokeTest` | 3 | 3 | Same live-provider credential gate. |
+| `com.tetherolide.failure.DiskFailureTest` | 1 | 0 | Needs POSIX read-only permissions; Windows ACLs still allow writes. |
+| `com.tetherolide.performance.BudgetProbeTest` | 1 | 1 | Gated by `-Dtetherolide.budget.enabled=true`; the 2,000-row / 64 MiB probe runs separately in the benchmark workflow. |
+| `com.tetherolide.security.WindowsCredentialManagerStoreTest` | 0 | 2 | Native CRUD test requires Windows. |
+| `com.tetherolide.diagnostics.RssProbeTest` | 0 | 1 | Windows process working-set integration requires Windows. |
 
-No credential value is printed or written to reports by the live-provider gate. The skip categories are unchanged from earlier records.
+No credential value is printed or written to reports by the live-provider gate. The live-provider skip counts are unchanged; native and platform-specific skips differ between Windows and Ubuntu.
 
 ### Which budget probe is actually in the run
 
@@ -45,8 +47,8 @@ directly with `javac -Xlint:all -Werror`, then runs the benchmark, screenshot an
 scripts. It stops on the first nonzero exit and prints a `[prove]` summary with one line per step.
 The 2026-12-06 proof tree passed all nine proof steps: tests (112 s), classpath (4 s), strict lint (5 s),
 benchmarks including the million-message test (612 s), screenshots (84 s), JAR (4 s), Windows
-app-image (9 s), notice staging (1 s), and parity (1 s). CI verified 585 class files at Java 17 major
-version 61 on the prior tree. JNA tests use a JDK 24+ activated native-access option; warnings from
+app-image (9 s), notice staging (1 s), and parity (1 s). Hosted CI run 47638508258 also verified
+585 class files at Java 17 major version 61. JNA tests use a JDK 24+ activated native-access option; warnings from
 separate JavaFX capture and Maven/Jansi tools are not compiler warnings.
 
 ## Gated memory-budget probe (CI benchmark)
@@ -75,11 +77,11 @@ measurements are in `ACCEPTANCE_PROOF.md` and `PERFORMANCE_RESULTS.md`.
 
 The CI benchmark entry point runs `HistoryStressTest` with
 `-Dtetherolide.stress.messages=1000000` after the six budget and benchmark probes. GitHub Actions
-run [47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683) passed
-this test on Ubuntu with Temurin JDK 25. The earlier run [47610469219](https://github.com/richie-rich90454/tetherolide/actions/runs/47610469219)
-observed a 339.9-second append and a 3.49-second first 50-row page. The latest full proof passed
-locally on Windows: 506.9 seconds to append and 4.9 seconds for the first page (measured heap delta
-673.2 MiB). These are observed runtime measurements, not hard timing budgets; this test verifies
+run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258) passed
+this test on Ubuntu with Temurin JDK 25: 318.8 seconds to append, 3.20 seconds for the first page,
+and 575.1 MiB observed heap delta. The latest full proof passed locally on Windows: 506.9 seconds
+to append and 4.9 seconds for the first page (measured heap delta 673.2 MiB). Earlier hosted
+measurements are historical. These are observed runtime measurements, not hard timing budgets; this test verifies
 on-disk scale and bounded paging,
 not the separate warm-idle heap/RSS targets.
 
