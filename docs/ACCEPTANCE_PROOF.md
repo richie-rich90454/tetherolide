@@ -6,7 +6,7 @@ This document records evidence for `FULL_PLAN.md` section 26 and the repository'
 
 **Latest local verification:** 2026-12-06 · **Host:** Windows 11 x64 · **JDK:** Oracle 25.0.1 · **Maven:** 3.9.14 · **JavaFX:** 21.0.13.1 (`win`).
 
-The latest local full suite passed with **414 tests, 0 failures, 0 errors, and 6 assumption skips**. The six skips are four live-provider cases requiring credentials, one POSIX-only read-only-directory case unavailable under Windows ACLs, and the opt-in heap probe. GitHub Actions run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361), completed 2026-12-06, passed the Ubuntu suite with **414 tests, 0 failures, 0 errors, and 5 skips**, all six benchmark/budget checks, the theme capture job, and all runtime matrix jobs. Full skip details are in [`TEST_RESULTS.md`](TEST_RESULTS.md).
+The latest local full suite passed with **415 tests, 0 failures, 0 errors, and 6 assumption skips**. The six skips are four live-provider cases requiring credentials, one POSIX-only read-only-directory case unavailable under Windows ACLs, and the opt-in heap probe. GitHub Actions run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361), completed 2026-12-06 before the latest local corrections, passed the Ubuntu suite with **414 tests, 0 failures, 0 errors, and 5 skips**, all six benchmark/budget checks, the theme capture job, and all runtime matrix jobs. Full skip details are in [`TEST_RESULTS.md`](TEST_RESULTS.md).
 
 The 2026-12-05 local `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run completed all nine steps:
 
@@ -24,6 +24,8 @@ The 2026-12-05 local `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run c
 ```
 
 The proof includes all six budget/benchmark checks and the one-million-message on-disk history workload. Its 100,000-message probe observed -0.0029 MiB net post-GC heap delta against the 20 MiB limit. The Windows million-message run appended in 537.3 seconds and returned its first 50-row page in 3.6 seconds.
+
+After the local proof, the updated full suite passed with 415 tests and zero failures or errors. Its Windows-only RSS integration test reads the current process working set through PowerShell with a bounded cold-start timeout. The refreshed screenshot capture validated all 27 PNGs; dark Library selection now uses a neutral sidebar surface, and both Diagnostics themes show a completed local RSS sample.
 
 GitHub Actions run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361) passed every job. The Ubuntu full suite passed with 414 tests and five skips; all six benchmark/budget probes passed. The one-million-message indexed history appended in 331.95 seconds and its first 50-row page returned in 2.24 seconds. The workflow verified Java 17 bytecode and launched JavaFX 21 on JDK 17 and JavaFX 25 on JDK 25 under Xvfb, creating the application database without startup exceptions. Hosted matrix jobs launched both profiles on macOS x64, macOS ARM64, and Linux ARM64. The Windows job passed all 11 theme contracts and generated all 27 JavaFX captures. These are bounded startup and capture checks; they do not establish visual or interactive acceptance on macOS/Linux.
 
@@ -43,14 +45,14 @@ The capture script regenerated and validated **all 27 PNGs** in `docs/screenshot
 | `chat-narrow-light-700.png` | 700x620 | 23567 |
 | `data-dark-1440.png` | 1440x900 | 43525 |
 | `data-light-1440.png` | 1440x900 | 43014 |
-| `diagnostics-dark-1440.png` | 1440x900 | 39346 |
-| `diagnostics-light-1440.png` | 1440x900 | 38725 |
-| `edit-dark-1440.png` | 1440x900 | 54866 |
-| `edit-light-1440.png` | 1440x900 | 54107 |
+| `diagnostics-dark-1440.png` | 1440x900 | 39864 |
+| `diagnostics-light-1440.png` | 1440x900 | 38882 |
+| `edit-dark-1440.png` | 1440x900 | 54714 |
+| `edit-light-1440.png` | 1440x900 | 53950 |
 | `favicon-preview.png` | 256x256 | 2935 |
 | `integrations-dark-1440.png` | 1440x900 | 58904 |
 | `integrations-light-1440.png` | 1440x900 | 58103 |
-| `library-dark-1440.png` | 1440x900 | 69869 |
+| `library-dark-1440.png` | 1440x900 | 69846 |
 | `library-light-1440.png` | 1440x900 | 69657 |
 | `library-narrow-700.png` | 700x620 | 37745 |
 | `library-narrow-light-700.png` | 700x620 | 37244 |
@@ -58,8 +60,8 @@ The capture script regenerated and validated **all 27 PNGs** in `docs/screenshot
 | `models-light-1440.png` | 1440x900 | 35651 |
 | `providers-dark-1440.png` | 1440x900 | 51654 |
 | `providers-light-1440.png` | 1440x900 | 49365 |
-| `settings-dark-1440.png` | 1440x900 | 56416 |
-| `settings-light-1440.png` | 1440x900 | 55766 |
+| `settings-dark-1440.png` | 1440x900 | 56411 |
+| `settings-light-1440.png` | 1440x900 | 55741 |
 | `usage-dark-1440.png` | 1440x900 | 31144 |
 | `usage-light-1440.png` | 1440x900 | 30448 |
 
