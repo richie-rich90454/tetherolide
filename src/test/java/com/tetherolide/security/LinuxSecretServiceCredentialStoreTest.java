@@ -47,6 +47,15 @@ class LinuxSecretServiceCredentialStoreTest {
         assertThrows(IOException.class, new ExistingRead(store));
     }
 
+    @Test
+    void rejectsCredentialsThatWouldExceedSecretToolInputBuffer() {
+        FakeSecretTool fake = new FakeSecretTool();
+        LinuxSecretServiceCredentialStore store = new LinuxSecretServiceCredentialStore(fake);
+
+        assertThrows(IOException.class, () -> store.store("provider:large", "x".repeat(6001)));
+        assertEquals(0, fake.arguments.size());
+    }
+
     private static final class MissingRead implements org.junit.jupiter.api.function.Executable {
         private final LinuxSecretServiceCredentialStore store;
 
