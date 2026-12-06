@@ -55,6 +55,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.Line;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
 import javafx.event.ActionEvent;
@@ -838,10 +839,10 @@ public final class LibraryView {
             AppIcons.create("models"));
         actionsCard.getStyleClass().add("library-rail-card");
 
-        HBox stats = new HBox(0, statistic("Items", totalValue), statistic("Favorites", favoriteValue),
+        HBox stats = new HBox(0, statistic("Items", totalValue), statisticSeparator(),
+            statistic("Favorites", favoriteValue), statisticSeparator(),
             statistic("Tags", tagValue));
-        stats.getChildren().get(1).getStyleClass().add("separated");
-        stats.getChildren().get(2).getStyleClass().add("separated");
+        stats.setAlignment(Pos.CENTER);
         stats.getStyleClass().add("library-statistics");
         SectionCard statsCard = new SectionCard("Stats", null, stats,
             AppIcons.create("usage"));
@@ -872,6 +873,13 @@ public final class LibraryView {
         box.getStyleClass().add("library-stat");
         HBox.setHgrow(box, Priority.ALWAYS);
         return box;
+    }
+
+    private Line statisticSeparator() {
+        Line separator = new Line(0, 0, 0, 30);
+        separator.setStrokeWidth(1);
+        separator.getStyleClass().add("library-stat-separator");
+        return separator;
     }
 
     private void applyFilter(String filter, boolean favoriteOnly, boolean archiveOnly,
