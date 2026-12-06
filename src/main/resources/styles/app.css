@@ -703,8 +703,11 @@
     -fx-text-fill: -t-text;
     -fx-font-weight: 600;
 }
-.library-nav-item.active .icon .icon-stroke,
-.library-nav-item.active .icon .icon-fill { -fx-stroke: -t-accent; -fx-fill: -t-accent; }
+.library-nav-item.active .icon .icon-stroke { -fx-stroke: -t-accent; }
+.library-nav-item.active .icon .icon-fill {
+    -fx-stroke: -t-accent;
+    -fx-fill: -t-accent;
+}
 .library-tab {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
@@ -815,6 +818,9 @@
     -fx-min-height: 28;
 }
 .library-favorite-button .icon .icon-stroke { -fx-stroke: -t-muted; }
-.library-favorite-button:hover .icon .icon-stroke,
-.library-favorite-button .icon .icon-fill { -fx-stroke: -t-accent; -fx-fill: -t-accent; }
+.library-favorite-button:hover .icon .icon-stroke { -fx-stroke: -t-accent; }
+.library-favorite-button .icon .icon-fill {
+    -fx-stroke: -t-accent;
+    -fx-fill: -t-accent;
+}
 .library-row-action:hover { -fx-background-color: -t-elevated; }
