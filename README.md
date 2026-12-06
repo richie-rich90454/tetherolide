@@ -53,13 +53,13 @@ The package goal creates the application JAR. For a platform app-image, follow t
 
 ## Verification
 
-GitHub Actions runs the full test suite, benchmark and memory-budget probes, a one-million-message indexed-history workload, Java 17 bytecode checks, JDK 17 and 25 JavaFX startup checks under Xvfb, and a Windows JavaFX capture job. The capture job validates all 22 documented PNGs and uploads them as a workflow artifact.
+GitHub Actions runs the full test suite, benchmark and memory-budget probes, a one-million-message indexed-history workload, Java 17 bytecode checks, JDK 17/JavaFX 21 and JDK 25/JavaFX 25 startup checks, and Windows light/dark desktop captures. Hosted platform jobs also smoke-test both JavaFX profiles on macOS x64, macOS ARM64, and Linux ARM64. These bounded startup checks verify database creation and absence of startup exceptions; they do not replace visual or interactive review on those operating systems. The Windows capture job regenerates all 22 documented PNGs and uploads them as a workflow artifact.
 
-The latest local Windows suite passed 406 tests with 0 failures and 6 environment-gated skips; the full nine-step local proof also passed, including Windows packaging and parity. [GitHub Actions run 47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486) passed both jobs, including the million-message workload and both JavaFX runtime checks. See [test results](docs/TEST_RESULTS.md) for skip reasons and verification limits.
+The latest recorded local Windows suite passed 406 tests with 0 failures and 6 assumption skips; the nine-step local proof also passed, including Windows app-image packaging and app-image/classpath parity. The latest GitHub Actions run, [47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900), passed with 407 tests, 0 failures, 0 errors, and 4 skips; all six benchmark/budget probes; the million-message history workload; Java 17 bytecode verification; JDK 17/JavaFX 21 and JDK 25/JavaFX 25 runtime smoke checks; both-theme captures; and the macOS x64, macOS ARM64, and Linux ARM64 startup matrix. See [test results](docs/TEST_RESULTS.md) for skip reasons and verification limits.
 
 ## Project status
 
-Tetherolide is under active development and has no stable release. The test suite uses local fixtures; it does not verify live provider accounts or external agent services. The project bundles no model weights, and platform-specific GUI execution, signing, notarization, and legal review remain release gaps. Read [known limitations](docs/KNOWN_LIMITATIONS.md) before relying on an unverified integration.
+Tetherolide is under active development and has no stable release. The test suite uses local fixtures; it does not verify live provider accounts or external agent services. Cross-platform CI verifies bounded startup, not macOS/Linux visual interaction or physical GPU rendering. The project bundles no model weights; signed installers, notarization, controlled idle-memory targets, exact Temurin runtime pinning, and legal review remain release gates. Read [known limitations](docs/KNOWN_LIMITATIONS.md) before relying on an unverified integration.
 
 ## Documentation
 
