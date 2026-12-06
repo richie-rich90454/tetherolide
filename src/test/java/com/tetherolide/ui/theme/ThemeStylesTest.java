@@ -105,6 +105,7 @@ public class ThemeStylesTest {
     @Test
     public void emptyTableRowsDoNotLookLikeMissingDataBands() throws IOException {
         String dark = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
         String emptyRow = rule(dark, ".table-row-cell:empty");
         Assertions.assertEquals("-t-panel",
             declaration(emptyRow, "-fx-background-color"));
@@ -114,6 +115,23 @@ public class ThemeStylesTest {
         String emptyCell = rule(dark, ".table-row-cell:empty .table-cell");
         Assertions.assertEquals("transparent",
             declaration(emptyCell, "-fx-border-color"));
+
+        String lightEmptyRow = rule(light, ".table-row-cell:empty");
+        Assertions.assertEquals("-t-panel",
+            declaration(lightEmptyRow, "-fx-background-color"));
+        Assertions.assertEquals("transparent",
+            declaration(lightEmptyRow, "-fx-border-color"));
+    }
+
+    @Test
+    public void popupLabelsUseThemeForegroundTokens() throws IOException {
+        String dark = read(BASE_CSS);
+        Assertions.assertEquals("-t-text",
+            declaration(rule(dark, ".menu-item .label"), "-fx-text-fill"));
+        Assertions.assertEquals("-t-text",
+            declaration(rule(dark, ".menu-item:focused .label"), "-fx-text-fill"));
+        Assertions.assertEquals("-t-text",
+            declaration(rule(dark, ".tooltip .label"), "-fx-text-fill"));
     }
 
     @Test
