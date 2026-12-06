@@ -1,6 +1,7 @@
 import com.tetherolide.app.AppState;
 import com.tetherolide.knowledge.KnowledgeItem;
 import com.tetherolide.ui.components.AppBrand;
+import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.shell.MainShell;
 import com.tetherolide.ui.theme.ThemeManager;
 import javafx.animation.KeyFrame;
@@ -9,12 +10,25 @@ import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.WritableImage;
+import javafx.scene.layout.Background;
+import javafx.scene.layout.BackgroundFill;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Shape;
 import javafx.scene.text.Font;
+import javafx.css.PseudoClass;
+import javafx.scene.control.TextField;
 import javafx.util.Duration;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -110,7 +124,147 @@ public final class Capture {
         }
 
         void begin() {
+            verifyInteractiveThemeStates();
             capture();
+        }
+
+        private void verifyInteractiveThemeStates() {
+            String originalTheme = state.getTheme();
+            verifyTheme("dark");
+            verifyTheme("light");
+            state.setTheme(originalTheme);
+        }
+
+        private void verifyTheme(String theme) {
+            boolean light = "light".equals(theme);
+            VBox root = new VBox(10);
+            root.getStyleClass().addAll("root", "app-root");
+
+            Button selectedNav = new Button("Library", AppIcons.create("library"));
+            selectedNav.getStyleClass().addAll("nav-button", "nav-selected");
+            Button selectedLibrary = new Button("Library", AppIcons.create("library"));
+            selectedLibrary.getStyleClass().addAll("library-home", "active");
+            Button primary = new Button("Add", AppIcons.create("plus"));
+            primary.getStyleClass().add("primary-button");
+            Button hovered = new Button("Hover state");
+            hovered.getStyleClass().add("ghost-button");
+            hovered.pseudoClassStateChanged(PseudoClass.getPseudoClass("hover"), true);
+            Button disabled = new Button("Disabled action");
+            disabled.setDisable(true);
+
+            TextField focused = new TextField("Focused field");
+            focused.pseudoClassStateChanged(PseudoClass.getPseudoClass("focused"), true);
+            TextField disabledField = new TextField("Disabled field");
+            disabledField.setDisable(true);
+            CheckBox checked = new CheckBox("Selected option");
+            checked.setSelected(true);
+            ComboBox<String> source = new ComboBox<String>();
+            source.getItems().add("notes");
+            source.getSelectionModel().select(0);
+            DialogPane dialog = new DialogPane();
+            dialog.setHeaderText("Confirmation");
+            dialog.setContent(new Label("Dialog content remains readable."));
+
+            root.getChildren().addAll(selectedNav, selectedLibrary, primary, hovered,
+                disabled, focused, disabledField, checked, source, dialog);
+            Scene scene = new Scene(root, 900, 620);
+            ThemeManager.setTheme(scene, state, theme);
+            root.applyCss();
+            root.layout();
+
+            Color expectedSelected = Color.web(light ? "#1a1a1a" : "#c2a066");
+            Color expectedForeground = Color.web(light ? "#ffffff" : "#080808");
+            Color expectedLibrary = Color.web(light ? "#1a1a1a" : "#5c5c5c");
+            Color expectedLibraryForeground = Color.web(light ? "#ffffff" : "#f5f5f5");
+            Color expectedAction = Color.web(light ? "#1a1a1a" : "#c2a066");
+            Color expectedHover = Color.web(light ? "#ededed" : "#1c1c1c");
+            Color expectedFocus = Color.web(light ? "#8c6a32" : "#c2a066");
+            Color expectedPanel = Color.web(light ? "#ffffff" : "#000000");
+
+            assertColor("root background", expectedPanel, background(root));
+            assertColor("selected module background", expectedSelected,
+                background(selectedNav));
+            assertColor("selected module text", expectedForeground,
+                (Color) selectedNav.getTextFill());
+            assertColor("selected Library background", expectedLibrary,
+                background(selectedLibrary));
+            assertColor("selected Library text", expectedLibraryForeground,
+                (Color) selectedLibrary.getTextFill());
+            assertColor("primary action background", expectedAction, background(primary));
+            assertContrast("primary action label", (Color) primary.getTextFill(), expectedAction);
+            assertColor("hover control background", expectedHover, background(hovered));
+            assertColor("disabled control background", Color.web(light ? "#f5f5f5" : "#111111"),
+                background(disabled));
+            assertColor("focused field outline", expectedFocus, borderColor(focused));
+            assertColor("disabled field background", Color.web(light ? "#f5f5f5" : "#111111"),
+                background(disabledField));
+            assertColor("selected checkbox background", expectedAction,
+                background((Region) checked.lookup(".box")));
+            assertColor("source dropdown arrow", Color.web(light ? "#686868" : "#a3a3a3"),
+                background((Region) source.lookup(".arrow")));
+            assertColor("dialog background", expectedPanel, background(dialog));
+
+            Group libraryIcon = (Group) selectedLibrary.getGraphic();
+            Shape iconStroke = (Shape) libraryIcon.lookup(".icon-stroke");
+            if (iconStroke == null) {
+                throw new IllegalStateException(theme + " selected Library icon has no stroke");
+            }
+            assertColor("selected Library icon", expectedLibraryForeground,
+                (Color) iconStroke.getStroke());
+            System.out.println("THEME_STATES_VERIFIED " + theme
+                + " modules, Library, actions, hover, focus, disabled, checkbox, dropdown, dialog");
+        }
+
+        private static Color background(Region region) {
+            if (region == null) {
+                throw new IllegalStateException("Theme state node was not created");
+            }
+            Background value = region.getBackground();
+            if (value != null) {
+                for (BackgroundFill fill : value.getFills()) {
+                    if (fill.getFill() instanceof Color) {
+                        return (Color) fill.getFill();
+                    }
+                }
+            }
+            throw new IllegalStateException("Theme state has no resolved background");
+        }
+
+        private static Color borderColor(Region region) {
+            if (region.getBorder() != null) {
+                for (javafx.scene.layout.BorderStroke stroke : region.getBorder().getStrokes()) {
+                    if (stroke.getTopStroke() instanceof Color) {
+                        return (Color) stroke.getTopStroke();
+                    }
+                }
+            }
+            throw new IllegalStateException("Focused field has no resolved outline");
+        }
+
+        private static void assertColor(String name, Color expected, Color actual) {
+            if (actual == null || !expected.equals(actual)) {
+                throw new IllegalStateException(name + " expected " + expected
+                    + " but resolved " + actual);
+            }
+        }
+
+        private static void assertContrast(String name, Color foreground, Color background) {
+            double first = luminance(foreground);
+            double second = luminance(background);
+            double ratio = (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+            if (ratio < 4.5) {
+                throw new IllegalStateException(name + " contrast is only " + ratio + ":1");
+            }
+        }
+
+        private static double luminance(Color color) {
+            return 0.2126 * channel(color.getRed()) + 0.7152 * channel(color.getGreen())
+                + 0.0722 * channel(color.getBlue());
+        }
+
+        private static double channel(double value) {
+            return value <= 0.04045 ? value / 12.92
+                : Math.pow((value + 0.055) / 1.055, 2.4);
         }
 
         private void capture() {
