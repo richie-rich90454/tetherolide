@@ -855,11 +855,7 @@
 .library-action-row:hover { -fx-background-color: -t-surface; }
 .library-statistics { -fx-spacing: 0; -fx-min-height: 45; }
 .library-stat { -fx-padding: 2 5 2 5; }
-.library-stat.separated {
-    -fx-border-color: transparent transparent transparent -t-border;
-    -fx-border-width: 0 0 0 1;
-    -fx-padding: 2 5 2 5;
-}
+.library-stat-separator { -fx-stroke: -t-border; }
 .library-stat-value { -fx-text-fill: -t-text; -fx-font-size: 17px; -fx-font-weight: 600; }
 .library-stat-label { -fx-text-fill: -t-muted; -fx-font-size: 10px; }
 .library-tag, .library-source-tag {
