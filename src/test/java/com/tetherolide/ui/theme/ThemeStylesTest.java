@@ -75,8 +75,12 @@ public class ThemeStylesTest {
 
         String darkStroke = rule(dark, ".nav-button:selected .icon .icon-stroke");
         String darkFill = rule(dark, ".nav-button:selected .icon .icon-fill");
+        String selectedClassStroke = rule(dark,
+            ".nav-button.nav-selected .icon .icon-stroke");
         Assertions.assertEquals("-t-strong-foreground", declaration(darkStroke, "-fx-stroke"));
         Assertions.assertEquals("-t-strong-foreground", declaration(darkFill, "-fx-fill"));
+        Assertions.assertEquals("-t-strong-foreground",
+            declaration(selectedClassStroke, "-fx-stroke"));
         Assertions.assertEquals("#ffffff", rootToken(light, "-t-strong-foreground"),
             "Light selected labels and icons must share the high-contrast white token");
     }
