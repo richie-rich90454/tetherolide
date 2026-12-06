@@ -27,7 +27,7 @@ Do not publish details of an unfixed issue before a fix or an agreed disclosure 
 
 ## Credential handling
 
-- Credentials are held by reference. The encrypted AES-256-GCM file fallback uses PBKDF2 key derivation; native OS credential stores are interface hooks, not a claim that a platform keychain is in use.
+- Credentials are held by reference through Windows Credential Manager, macOS Keychain, or Linux Secret Service when available. The encrypted AES-256-GCM file fallback uses PBKDF2 key derivation and remains authoritative when native storage is unavailable or migration cannot be verified. Windows CRUD is verified on Windows; Linux command behavior has an isolated fake-process contract test; live Linux vault and macOS Keychain operations still need native-host verification.
 - Never commit credentials, tokens, local data directories, or generated build output. Test credentials belong in local, untracked configuration, not in fixtures or source.
 - Credentials are never written to prompts, logs, diagnostics exports, or conversation records. Diagnostics rejects credential-bearing error strings such as `api_key=...` and `Authorization: Bearer ...` before adding them to its bounded error history, and `recentErrors()` returns a copy.
 - A plugin manifest `tokenReference` is resolved through the injected `CredentialTokenSource` for HTTP and WebSocket transports, so the secret stays referenced rather than embedded. Plugin trust is manifest-declared and hash-checked, not signed.
@@ -36,4 +36,4 @@ Do not publish details of an unfixed issue before a fix or an agreed disclosure 
 
 ## Known security boundaries
 
-Public documentation is not a security audit. External harness adapters are tested against local fixtures only, the native credential store integrations are hooks, and no distribution is signed or notarized. See [docs/SECURITY.md](docs/SECURITY.md), [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md), and [docs/PERMISSIONS.md](docs/PERMISSIONS.md) for the current details and open gaps.
+Public documentation is not a security audit. External harness adapters are tested against local fixtures only, some native credential-store paths still need host verification, and no distribution is signed or notarized. See [docs/SECURITY.md](docs/SECURITY.md), [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md), and [docs/PERMISSIONS.md](docs/PERMISSIONS.md) for the current details and open gaps.
