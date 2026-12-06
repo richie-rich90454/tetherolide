@@ -4,32 +4,126 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$jar = "target/tetherolide-0.1.0-SNAPSHOT.jar"
-if (-not (Test-Path $jar)) {
-    throw "Build the application first with the Maven wrapper package goal"
+
+$repo = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+if ($RuntimeProfile -notin @("17", "25")) {
+    throw "RuntimeProfile must be 17 or 25; received '$RuntimeProfile'"
 }
 
-New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-$jlinkOutput = Join-Path $OutputDirectory "runtime-$RuntimeProfile"
-& jlink --add-modules java.base,java.desktop,java.logging,java.sql,java.net.http,jdk.crypto.ec --strip-debug --no-header-files --no-man-pages --compress=2 --output $jlinkOutput
+if ([IO.Path]::IsPathRooted($OutputDirectory)) {
+    $out = [IO.Path]::GetFullPath($OutputDirectory)
+} else {
+    $out = [IO.Path]::GetFullPath((Join-Path $repo $OutputDirectory))
+}
+
+function Get-JavaFeature([string]$command) {
+    $savedPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $versionText = (& $command --version 2>&1 | Out-String)
+    $exitCode = $LASTEXITCODE
+    $ErrorActionPreference = $savedPreference
+    if ($exitCode -ne 0 -or $versionText -notmatch '(?:version\s+")?(\d+)(?=\.|\")') {
+        throw "Could not determine the Java feature version for $command`: $($versionText.Trim())"
+    }
+    return [int]$Matches[1]
+}
+
+$jlinkCommand = Get-Command "jlink" -ErrorAction Stop
+$jpackageCommand = Get-Command "jpackage" -ErrorAction Stop
+$jdkBin = Split-Path -Parent $jlinkCommand.Source
+if ((Split-Path -Parent $jpackageCommand.Source) -ne $jdkBin) {
+    throw "jlink and jpackage must come from the same JDK installation"
+}
+$javaName = if ($IsWindows) { "java.exe" } else { "java" }
+$javaExe = Join-Path $jdkBin $javaName
+if (-not (Test-Path -LiteralPath $javaExe -PathType Leaf)) {
+    throw "The selected jlink installation does not contain $javaName`: $jdkBin"
+}
+$javaFeature = Get-JavaFeature $javaExe
+$jlinkFeature = Get-JavaFeature $jlinkCommand.Source
+$jpackageFeature = Get-JavaFeature $jpackageCommand.Source
+foreach ($tool in @(@{ Name = "java"; Feature = $javaFeature },
+        @{ Name = "jlink"; Feature = $jlinkFeature },
+        @{ Name = "jpackage"; Feature = $jpackageFeature })) {
+    if ($tool.Feature -ne [int]$RuntimeProfile) {
+        throw "RuntimeProfile $RuntimeProfile requires a matching JDK, but $($tool.Name) is Java $($tool.Feature)"
+    }
+}
+
+$jars = @(Get-ChildItem -LiteralPath (Join-Path $repo "target") -Filter "tetherolide-*.jar" -File |
+    Where-Object { $_.Name -notlike "*sources*" -and $_.Name -notlike "*javadoc*" })
+if ($jars.Count -ne 1) {
+    throw "Expected exactly one tetherolide application jar in target; found $($jars.Count). Build with the Maven Wrapper first."
+}
+$jar = $jars[0]
+
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+$stage = Join-Path $out "staging-$RuntimeProfile"
+if (Test-Path -LiteralPath $stage) {
+    Remove-Item -LiteralPath $stage -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $stage | Out-Null
+Copy-Item -LiteralPath $jar.FullName -Destination $stage
+
+$pom = Join-Path $repo "pom.xml"
+$maven = if ($IsWindows) { Join-Path $repo "mvnw.cmd" } else { Join-Path $repo "mvnw" }
+$profileArguments = @()
+if ($RuntimeProfile -eq "25") {
+    $profileArguments += "-Pjavafx25"
+}
+& $maven -q -f $pom @profileArguments `
+    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies `
+    "-DincludeScope=runtime" "-DoutputDirectory=$stage"
 if ($LASTEXITCODE -ne 0) {
-    throw "jlink failed"
+    throw "Maven runtime dependency staging failed"
 }
 
-$jlinkVersion = (& jlink --version | Out-String).Trim()
-$jlinkFeature = [int]($jlinkVersion -split '\.')[0]
+$jlinkOutput = Join-Path $out "runtime-$RuntimeProfile"
+if (Test-Path -LiteralPath $jlinkOutput) {
+    Remove-Item -LiteralPath $jlinkOutput -Recurse -Force
+}
+$modules = "java.base,java.desktop,java.logging,java.sql,java.net.http,java.management,java.xml,java.security.sasl,jdk.crypto.ec,jdk.unsupported"
+& $jlinkCommand.Source --add-modules $modules --strip-debug --no-header-files `
+    --no-man-pages --compress=2 --output $jlinkOutput
+if ($LASTEXITCODE -ne 0) {
+    throw "jlink failed for Java $RuntimeProfile"
+}
+
+$imageDir = Join-Path $out "Tetherolide"
+if (Test-Path -LiteralPath $imageDir) {
+    Remove-Item -LiteralPath $imageDir -Recurse -Force
+}
 $javaOptions = @("--java-options", "-Dfile.encoding=UTF-8")
 if ($jlinkFeature -ge 24) {
     $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")
 }
-& jpackage --type app-image --name Tetherolide --app-version 0.1.0 `
-    --input target --main-jar (Split-Path $jar -Leaf) `
-    --main-class com.tetherolide.bootstrap.Launcher `
-    --runtime $jlinkOutput --dest $OutputDirectory @javaOptions
+& $jpackageCommand.Source --type app-image --name Tetherolide --app-version 0.1.0 `
+    --input $stage --main-jar $jar.Name --main-class com.tetherolide.bootstrap.Launcher `
+    --runtime-image $jlinkOutput --dest $out @javaOptions
 if ($LASTEXITCODE -ne 0) {
-    throw "jpackage failed"
+    throw "jpackage failed for Java $RuntimeProfile"
 }
 
-Get-ChildItem -Path $jar | Get-FileHash -Algorithm SHA256 |
-    ForEach-Object { "$($_.Hash)  $($_.Path)" } |
-    Out-File -FilePath (Join-Path $OutputDirectory "SHA256SUMS.txt") -Encoding utf8
+$launcher = if ($IsMacOS) {
+    Join-Path $imageDir "Tetherolide.app/Contents/MacOS/Tetherolide"
+} else {
+    Join-Path $imageDir "bin/Tetherolide"
+}
+if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+    throw "jpackage did not produce the expected app-image launcher: $launcher"
+}
+& (Join-Path $repo "scripts/package/copy-notices.ps1") -DistributionRoot $imageDir
+
+$sum = Join-Path $out "SHA256SUMS.txt"
+$lines = @()
+foreach ($file in @(Get-ChildItem -LiteralPath $imageDir -Recurse -File | Sort-Object FullName)) {
+    $relative = $file.FullName.Substring($out.Length).TrimStart('\', '/').Replace('\', '/')
+    $lines += "$((Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash)  $relative"
+}
+[IO.File]::WriteAllText($sum, (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+
+Write-Host "Runtime profile: Java $RuntimeProfile"
+Write-Host "Runtime image: $jlinkOutput"
+Write-Host "App image: $imageDir"
+Write-Host "Launcher: $launcher"
+Write-Host "Checksums: $sum ($($lines.Count) files)"
