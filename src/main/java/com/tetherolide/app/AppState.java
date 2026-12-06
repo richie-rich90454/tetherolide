@@ -9,7 +9,6 @@ import com.tetherolide.conversation.advanced.ConversationFlags;
 import com.tetherolide.diagnostics.Diagnostics;
 import com.tetherolide.domain.AgentRun;
 import com.tetherolide.domain.Checkpoint;
-import com.tetherolide.domain.Ids;
 import com.tetherolide.harness.HarnessRegistry;
 import com.tetherolide.knowledge.KnowledgeRepository;
 import com.tetherolide.knowledge.KnowledgeService;
@@ -24,7 +23,7 @@ import com.tetherolide.search.SearchService;
 import com.tetherolide.token.adapters.TokenizerRegistry;
 import com.tetherolide.policy.AuditLog;
 import com.tetherolide.security.CredentialStore;
-import com.tetherolide.security.EncryptedCredentialStore;
+import com.tetherolide.security.CredentialStoreFactory;
 import com.tetherolide.storage.AccountRepository;
 import com.tetherolide.storage.AgentRepository;
 import com.tetherolide.storage.AttachmentStore;
@@ -97,13 +96,8 @@ public class AppState {
         this.accountRepository = new AccountRepository(database);
         this.attachments = new AttachmentStore(dataDirectory.resolve("attachments"), database);
         this.agentStore = new AgentRepository(database);
-        String password = settings.get("credential.password", "");
-        if (password.length() == 0) {
-            password = Ids.newId().toString() + Ids.newId().toString();
-            settings.put("credential.password", password);
-        }
-        this.credentials = new EncryptedCredentialStore(dataDirectory.resolve("credentials"),
-            password.toCharArray());
+        this.credentials = CredentialStoreFactory.create(
+            dataDirectory.resolve("credentials"), settings);
         this.providers = new ProviderService(accountRepository, credentials);
         this.permissions = new DefaultPermissionEngine(
             new AuditLog(dataDirectory.resolve("audit")));
