@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit;
 /** Reads RSS from PowerShell on Windows and from /proc on Linux-style systems. */
 public final class PlatformRssSource implements RssSource {
 
-    private static final long WAIT_SECONDS = 2L;
+    private static final long WAIT_SECONDS = 10L;
     private static final long PAGE_BYTES = 4096L;
     private static final int MAX_OUTPUT_BYTES = 128;
     private static final String PROC_STATM = "/proc/self/statm";
@@ -42,7 +42,9 @@ public final class PlatformRssSource implements RssSource {
         String command = "(Get-Process -Id " + pid + ").WorkingSet64";
         List<String> argv = new ArrayList<String>();
         argv.add("powershell");
+        argv.add("-NoLogo");
         argv.add("-NoProfile");
+        argv.add("-NonInteractive");
         argv.add("-Command");
         argv.add(command);
         Process process;
@@ -61,6 +63,14 @@ public final class PlatformRssSource implements RssSource {
         }
         if (!finished) {
             process.destroyForcibly();
+            try {
+                process.waitFor();
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+            return -1L;
+        }
+        if (process.exitValue() != 0) {
             return -1L;
         }
         try {
