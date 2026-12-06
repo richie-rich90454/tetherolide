@@ -414,6 +414,15 @@
     -fx-background-color: derive(-t-panel, 2%);
 }
 
+.table-row-cell:empty {
+    -fx-background-color: -t-panel;
+    -fx-border-color: transparent;
+}
+
+.table-row-cell:empty .table-cell {
+    -fx-border-color: transparent;
+}
+
 .table-row-cell:hover {
     -fx-background-color: -t-elevated;
 }
