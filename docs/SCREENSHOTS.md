@@ -4,11 +4,12 @@ All images in this directory are real JavaFX offscreen snapshots of Tetherolide 
 temporary data directory. The capture seeds three synthetic knowledge records into that isolated
 database so the table, favorite, tags, and counts are visible; product startup and user data are
 untouched. No provider credentials, user accounts, or personal data are present. No GUI
-interaction, mouse input, or keyboard input is used to produce them. All 22 listed images were
-regenerated and dimension/signature checked on 2026-12-06 by the successful Windows capture job in
-[GitHub Actions run 47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900).
-The tracked files were refreshed individually from that artifact; the light and dark Library and
-Chat captures were also visually reviewed.
+interaction, mouse input, or keyboard input is used to produce them. All 27 listed images are
+generated and checked for PNG signatures and exact dimensions, including light and dark captures
+for every application workspace. The current 27-image capture set was regenerated and validated
+locally on 2026-12-06; the successful CI run and refreshed tracked image provenance are recorded in
+[`ACCEPTANCE_PROOF.md`](ACCEPTANCE_PROOF.md). The Library, Chat, Providers, and newly covered
+secondary workspaces were visually reviewed in both themes.
 
 Regenerate everything from the repository root:
 
@@ -20,7 +21,7 @@ The script rebuilds the Maven classpath, compiles `scripts/screenshots/Capture.j
 application with a fresh temporary data directory, waits for each scene to settle, snapshots it
 with `Scene.snapshot`, and verifies that every PNG has the expected dimensions and signature.
 It exits nonzero if any image is missing or invalid. CI runs the same capture on Windows and uploads
-the 22 screenshots as a reviewable workflow artifact.
+the 27 screenshots as a reviewable workflow artifact.
 
 ## Inventory
 
@@ -37,6 +38,11 @@ the 22 screenshots as a reviewable workflow artifact.
 | `usage-dark-1440.png` | Usage and cache accounting | 1440 x 900 |
 | `data-dark-1440.png` | Data management | 1440 x 900 |
 | `diagnostics-dark-1440.png` | Diagnostics | 1440 x 900 |
+| `agents-light-1440.png` | Agent center, light theme | 1440 x 900 |
+| `models-light-1440.png` | Model laboratory, light theme | 1440 x 900 |
+| `usage-light-1440.png` | Usage and cache accounting, light theme | 1440 x 900 |
+| `data-light-1440.png` | Data management, light theme | 1440 x 900 |
+| `diagnostics-light-1440.png` | Diagnostics, light theme | 1440 x 900 |
 | `settings-dark-1440.png` | Settings | 1440 x 900 |
 | `chat-light-1440.png` | Chat, light theme | 1440 x 900 |
 | `edit-light-1440.png` | Edit workbench, light theme | 1440 x 900 |
@@ -71,9 +77,13 @@ the 22 screenshots as a reviewable workflow artifact.
 
 ![Agent center](screenshots/agents-dark-1440.png)
 
+![Agent center in the light theme](screenshots/agents-light-1440.png)
+
 ## Models and knowledge
 
 ![Model laboratory](screenshots/models-dark-1440.png)
+
+![Model laboratory in the light theme](screenshots/models-light-1440.png)
 
 ![Knowledge library](screenshots/library-dark-1440.png)
 
@@ -93,9 +103,15 @@ the 22 screenshots as a reviewable workflow artifact.
 
 ![Usage](screenshots/usage-dark-1440.png)
 
+![Usage in the light theme](screenshots/usage-light-1440.png)
+
 ![Data management](screenshots/data-dark-1440.png)
 
+![Data management in the light theme](screenshots/data-light-1440.png)
+
 ![Diagnostics](screenshots/diagnostics-dark-1440.png)
+
+![Diagnostics in the light theme](screenshots/diagnostics-light-1440.png)
 
 ![Settings](screenshots/settings-dark-1440.png)
 
