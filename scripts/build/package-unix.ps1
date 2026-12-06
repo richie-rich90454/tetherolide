@@ -16,6 +16,23 @@ if ([IO.Path]::IsPathRooted($OutputDirectory)) {
     $out = [IO.Path]::GetFullPath((Join-Path $repo $OutputDirectory))
 }
 
+function Remove-GeneratedDirectory([string]$path) {
+    $base = [IO.Path]::GetFullPath($out).TrimEnd([IO.Path]::DirectorySeparatorChar,
+        [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $target = [IO.Path]::GetFullPath($path)
+    $comparison = if ($IsWindows) {
+        [StringComparison]::OrdinalIgnoreCase
+    } else {
+        [StringComparison]::Ordinal
+    }
+    if (-not $target.StartsWith($base, $comparison)) {
+        throw "Refusing to remove a path outside the distribution output directory: $target"
+    }
+    if (Test-Path -LiteralPath $target) {
+        Remove-Item -LiteralPath $target -Recurse -Force
+    }
+}
+
 function Get-JavaFeature([string]$command) {
     $savedPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -59,9 +76,7 @@ $jar = $jars[0]
 
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $stage = Join-Path $out "staging-$RuntimeProfile"
-if (Test-Path -LiteralPath $stage) {
-    Remove-Item -LiteralPath $stage -Recurse -Force
-}
+Remove-GeneratedDirectory $stage
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Copy-Item -LiteralPath $jar.FullName -Destination $stage
 
@@ -86,9 +101,7 @@ if ($mavenExitCode -ne 0) {
 }
 
 $jlinkOutput = Join-Path $out "runtime-$RuntimeProfile"
-if (Test-Path -LiteralPath $jlinkOutput) {
-    Remove-Item -LiteralPath $jlinkOutput -Recurse -Force
-}
+Remove-GeneratedDirectory $jlinkOutput
 $modules = "java.base,java.desktop,java.logging,java.sql,java.net.http,java.management,java.xml,java.security.sasl,jdk.crypto.ec,jdk.unsupported"
 & $jlinkCommand.Source --add-modules $modules --strip-debug --no-header-files `
     --no-man-pages --compress=2 --output $jlinkOutput
@@ -96,10 +109,9 @@ if ($LASTEXITCODE -ne 0) {
     throw "jlink failed for Java $RuntimeProfile"
 }
 
-$imageDir = Join-Path $out "Tetherolide"
-if (Test-Path -LiteralPath $imageDir) {
-    Remove-Item -LiteralPath $imageDir -Recurse -Force
-}
+$imageName = if ($IsMacOS) { "Tetherolide.app" } else { "Tetherolide" }
+$imageDir = Join-Path $out $imageName
+Remove-GeneratedDirectory $imageDir
 $javaOptions = @("--java-options", "-Dfile.encoding=UTF-8")
 if ($jlinkFeature -ge 24) {
     $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")
@@ -112,7 +124,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $launcher = if ($IsMacOS) {
-    Join-Path $imageDir "Tetherolide.app/Contents/MacOS/Tetherolide"
+    Join-Path $imageDir "Contents/MacOS/Tetherolide"
 } else {
     Join-Path $imageDir "bin/Tetherolide"
 }
@@ -120,6 +132,8 @@ if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
     throw "jpackage did not produce the expected app-image launcher: $launcher"
 }
 & (Join-Path $repo "scripts/package/copy-notices.ps1") -DistributionRoot $imageDir
+Remove-GeneratedDirectory $stage
+Remove-GeneratedDirectory $jlinkOutput
 
 $sum = Join-Path $out "SHA256SUMS.txt"
 $lines = @()
