@@ -6,7 +6,7 @@ This document records evidence for `FULL_PLAN.md` section 26 and the repository'
 
 **Latest local verification:** 2026-12-06 · **Host:** Windows 11 x64 · **JDK:** Oracle 25.0.1 · **Maven:** 3.9.14 · **JavaFX:** 21.0.13.1 (`win`).
 
-The latest local full suite passed with **413 tests, 0 failures, 0 errors, and 6 assumption skips**. The six skips are four live-provider cases requiring credentials, one POSIX-only read-only-directory case unavailable under Windows ACLs, and the opt-in heap probe. The latest completed GitHub Actions run before the current theme corrections ([47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900), completed 2026-12-06) passed the Ubuntu suite with **406 tests, 0 failures, 0 errors, and 5 skips**, plus all six benchmark/budget probes. The current commit's hosted run is checked after push. Full skip details are in [`TEST_RESULTS.md`](TEST_RESULTS.md).
+The latest local full suite passed with **414 tests, 0 failures, 0 errors, and 6 assumption skips**. The six skips are four live-provider cases requiring credentials, one POSIX-only read-only-directory case unavailable under Windows ACLs, and the opt-in heap probe. GitHub Actions run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361), completed 2026-12-06, passed the Ubuntu suite with **414 tests, 0 failures, 0 errors, and 5 skips**, all six benchmark/budget checks, the theme capture job, and all runtime matrix jobs. Full skip details are in [`TEST_RESULTS.md`](TEST_RESULTS.md).
 
 The 2026-12-05 local `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run completed all nine steps:
 
@@ -25,13 +25,13 @@ The 2026-12-05 local `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run c
 
 The proof includes all six budget/benchmark checks and the one-million-message on-disk history workload. Its 100,000-message probe observed -0.0029 MiB net post-GC heap delta against the 20 MiB limit. The Windows million-message run appended in 537.3 seconds and returned its first 50-row page in 3.6 seconds.
 
-GitHub Actions run [47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900) passed every job. The Ubuntu full suite passed with 406 tests and five skips; all six benchmark/budget probes passed. The one-million-message indexed history appended in 442.1 seconds and its first 50-row page returned in 2.9 seconds. The workflow verified Java 17 bytecode and launched the default JavaFX 21 profile on JDK 17 and JavaFX 25 on JDK 25 under Xvfb, creating the application database without startup exceptions. Hosted matrix jobs also launched both profiles on macOS x64, macOS ARM64, and Linux ARM64. The Windows job passed the theme contract and generated all 22 JavaFX captures. These are bounded startup and capture checks; they do not establish visual or interactive acceptance on macOS/Linux.
+GitHub Actions run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361) passed every job. The Ubuntu full suite passed with 414 tests and five skips; all six benchmark/budget probes passed. The one-million-message indexed history appended in 331.95 seconds and its first 50-row page returned in 2.24 seconds. The workflow verified Java 17 bytecode and launched JavaFX 21 on JDK 17 and JavaFX 25 on JDK 25 under Xvfb, creating the application database without startup exceptions. Hosted matrix jobs launched both profiles on macOS x64, macOS ARM64, and Linux ARM64. The Windows job passed all 11 theme contracts and generated all 27 JavaFX captures. These are bounded startup and capture checks; they do not establish visual or interactive acceptance on macOS/Linux.
 
 The one-million-message heap deltas (649.2 MiB on the 2026-12-05 Windows proof and 386.0 MiB on the latest Ubuntu CI run) are observed process measurements, not assertions. This scale test verifies on-disk insertion and paged history behavior; it does not substitute for the separate warm-idle heap or RSS targets.
 
 ## Screenshots
 
-The capture script regenerated and validated **all 27 PNGs** in `docs/screenshots` on 2026-12-06 from the local JavaFX application, checking PNG signature, minimum size, and exact dimensions. Every tracked image was replaced from that capture set and committed individually. The light and dark Library, Chat, Providers, Tools, Settings, and secondary workspace captures were visually reviewed; the narrow Chat and Library layouts were also checked. The captures use an isolated temporary database with synthetic Library entries and do not read or modify user data.
+The capture script regenerated and validated **all 27 PNGs** in `docs/screenshots` on 2026-12-06 from the local JavaFX application, checking PNG signature, minimum size, and exact dimensions. Diagnostic captures now wait for the asynchronous local sample to complete, so both themes show real measurements. Every changed image was committed individually. The light and dark captures for Library, Chat, Edit, Providers, Tools, Settings, and secondary workspaces were visually reviewed; the narrow Chat and Library layouts were also checked. The captures use an isolated temporary database with synthetic Library entries and do not read or modify user data.
 
 | File | Dimensions | Bytes |
 |---|---:|---:|
@@ -43,23 +43,23 @@ The capture script regenerated and validated **all 27 PNGs** in `docs/screenshot
 | `chat-narrow-light-700.png` | 700x620 | 23567 |
 | `data-dark-1440.png` | 1440x900 | 43525 |
 | `data-light-1440.png` | 1440x900 | 43014 |
-| `diagnostics-dark-1440.png` | 1440x900 | 35535 |
-| `diagnostics-light-1440.png` | 1440x900 | 37922 |
-| `edit-dark-1440.png` | 1440x900 | 52685 |
-| `edit-light-1440.png` | 1440x900 | 51858 |
+| `diagnostics-dark-1440.png` | 1440x900 | 39346 |
+| `diagnostics-light-1440.png` | 1440x900 | 38725 |
+| `edit-dark-1440.png` | 1440x900 | 54866 |
+| `edit-light-1440.png` | 1440x900 | 54107 |
 | `favicon-preview.png` | 256x256 | 2935 |
 | `integrations-dark-1440.png` | 1440x900 | 58904 |
 | `integrations-light-1440.png` | 1440x900 | 58103 |
-| `library-dark-1440.png` | 1440x900 | 69989 |
-| `library-light-1440.png` | 1440x900 | 69812 |
+| `library-dark-1440.png` | 1440x900 | 69869 |
+| `library-light-1440.png` | 1440x900 | 69657 |
 | `library-narrow-700.png` | 700x620 | 37745 |
 | `library-narrow-light-700.png` | 700x620 | 37244 |
 | `models-dark-1440.png` | 1440x900 | 36305 |
 | `models-light-1440.png` | 1440x900 | 35651 |
 | `providers-dark-1440.png` | 1440x900 | 51654 |
 | `providers-light-1440.png` | 1440x900 | 49365 |
-| `settings-dark-1440.png` | 1440x900 | 53077 |
-| `settings-light-1440.png` | 1440x900 | 52465 |
+| `settings-dark-1440.png` | 1440x900 | 56416 |
+| `settings-light-1440.png` | 1440x900 | 55766 |
 | `usage-dark-1440.png` | 1440x900 | 31144 |
 | `usage-light-1440.png` | 1440x900 | 30448 |
 
@@ -83,7 +83,7 @@ This is app-image versus classpath-staging parity. It does not establish install
 
 | Requirement | Evidence |
 |---|---|
-| Application-wide design system, themes, responsive layout | `ui/shell`, `ui/theme`, shared styles, `ThemeStylesTest` (10 theme contracts), 27 regenerated screenshots |
+| Application-wide design system, themes, responsive layout | `ui/shell`, `ui/theme`, shared styles, `ThemeStylesTest` (11 theme contracts), 27 regenerated screenshots |
 | Knowledge Library and search | `ui.library.LibraryView`, `KnowledgeTest`, `SearchServiceTest`, screenshot pair |
 | Chat persistence, typed tool calls/results, regeneration, and scoped tool execution | `ConversationPersistenceTest` (including close/reopen), `ConversationBrancherTest`, `ChatToolRunnerTest`, `ChatFlowWiringTest` |
 | Provider tool-call protocol round-trips | `OpenAiAdapterTest`, `AnthropicAdapterTest`, `OllamaAdapterTest` request serialization tests |
