@@ -7,10 +7,13 @@ untouched. No provider credentials, user accounts, or personal data are present.
 interaction, mouse input, or keyboard input is used to produce them. All 27 listed images are
 generated and checked for PNG signatures and exact dimensions, including light and dark captures
 for every application workspace. The current 27-image capture set was regenerated and validated
-locally on 2026-12-06; successful CI run 47599763361 and refreshed tracked image provenance are recorded in
-[`ACCEPTANCE_PROOF.md`](ACCEPTANCE_PROOF.md). The Library, Chat, Providers, and newly covered
-secondary workspaces were visually reviewed in both themes. Diagnostics captures wait for the real
-asynchronous sample before snapshotting so light and dark images both include current readings.
+locally on 2026-12-06. The latest local set includes the corrected neutral active surface in the
+dark Library sidebar and completed Windows RSS readings in both Diagnostics themes; all changed PNGs
+were committed individually. CI run 47599763361 validated the preceding capture set; the current
+revision's hosted verification is pending and will be recorded in
+[`ACCEPTANCE_PROOF.md`](ACCEPTANCE_PROOF.md). The Library, Chat, Providers, and secondary workspaces
+were visually reviewed in both themes. Diagnostics captures wait for the real asynchronous sample
+before snapshotting so light and dark images include current readings.
 
 Regenerate everything from the repository root:
 
