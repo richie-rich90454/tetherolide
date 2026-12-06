@@ -1,8 +1,8 @@
 # Distribution
 
-## Latest Windows distribution proof (2026-12-05)
+## Latest Windows distribution proof (2026-12-06)
 
-The current nine-step `scripts/verification/prove.ps1` run rebuilt the JAR and Windows app-image, staged 17 notice files into both parity roots, and passed `verify-parity.ps1`: 26 tracked files and 9 jars matched. GitHub Actions run [47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486) also passed the build, Linux JavaFX startup under Xvfb, and real Windows JavaFX light/dark capture jobs. This proves app-image versus classpath-staging parity and capture execution; it does not prove installer parity, code signing, notarization, or a final native installer. The image was built with the installed Oracle JDK 25.0.1 and must not be described as Temurin. The current dependency profile uses JavaFX 21.0.13.1.
+The 2026-12-06 `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run passed all nine steps. It rebuilt the JAR and Windows app-image, regenerated and validated all 27 screenshots, staged 19 notice and license files into each parity root, and passed `verify-parity.ps1`: 29 tracked files and 10 jars matched. The JDK 25 app-image receives the native-access option required by JNA. This proves app-image versus classpath-staging parity and capture execution; it does not prove installer parity, code signing, notarization, or a final native installer. The image was built with the installed Oracle JDK 25.0.1 and must not be described as Temurin. The current dependency profile uses JavaFX 21.0.13.1 and JNA 5.19.1. GitHub Actions run [47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683) passed the prior tree; CI for the current credential-store and packaging changes is pending.
 
 The detailed hashes, launch transcript, and dependency inventory below document a historical Windows package run from 2026-11-30. Their JavaFX 21.0.10 filenames, 15-notice set, and 24-file parity count are specific to that earlier run; use `ACCEPTANCE_PROOF.md` for the latest artifact evidence.
 
