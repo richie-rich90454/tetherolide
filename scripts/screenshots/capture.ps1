@@ -75,11 +75,12 @@ if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
 $outputText = $process.StandardOutput.ReadToEnd()
 $errorText = $process.StandardError.ReadToEnd()
 Write-Host $outputText
+Write-Host $errorText
 if ($process.ExitCode -ne 0) {
     Write-Warning $errorText
     throw "Capture process exited with code $($process.ExitCode)."
 }
-if ($outputText -match 'CAPTURE FAILED|WRITE FAILED|SNAPSHOT FAILED') {
+if (($outputText + "`n" + $errorText) -match 'CAPTURE FAILED|WRITE FAILED|SNAPSHOT FAILED') {
     Write-Warning $errorText
     throw "Capture reported a failure; see the messages above."
 }
@@ -113,6 +114,11 @@ $expected = @(
     @{ Name = "chat-narrow-light-700.png"; Width = 700; Height = 620; Minimum = 8192 },
     @{ Name = "favicon-preview.png"; Width = 256; Height = 256; Minimum = 1024 }
 )
+
+$capturedFiles = [regex]::Matches($outputText, "(?m)^CAPTURED ")
+if ($capturedFiles.Count -ne $expected.Count) {
+    throw "Capture produced $($capturedFiles.Count) images; expected $($expected.Count)."
+}
 
 $failures = @()
 foreach ($item in $expected) {
