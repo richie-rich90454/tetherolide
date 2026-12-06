@@ -77,6 +77,31 @@ public class ThemeStylesTest {
     }
 
     @Test
+    public void accentActionIconsUseReadableForegroundInBothThemes() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        assertAccentActionIcon(dark);
+
+        String darkForeground = rootToken(dark, "-t-strong-foreground");
+        String darkAccent = rootToken(dark, "-t-accent");
+        String lightForeground = rootToken(light, "-t-strong-foreground");
+        String lightAccent = rootToken(light, "-t-accent");
+        Assertions.assertTrue(contrastRatio(darkForeground, darkAccent) >= 4.5,
+            "Dark primary action icons must remain distinguishable from the gold button");
+        Assertions.assertTrue(contrastRatio(lightForeground, lightAccent) >= 4.5,
+            "Light primary action icons must remain distinguishable from the dark button");
+    }
+
+    private static void assertAccentActionIcon(String stylesheet) {
+        String stroke = rule(stylesheet, ".primary-button .icon .icon-stroke");
+        String fill = rule(stylesheet, ".primary-button .icon .icon-fill");
+        Assertions.assertEquals("-t-strong-foreground", declaration(stroke, "-fx-stroke"),
+            "Primary action line icons must use the same high-contrast color as their label");
+        Assertions.assertEquals("-t-strong-foreground", declaration(fill, "-fx-fill"),
+            "Primary action filled icons must use the same high-contrast color as their label");
+    }
+
+    @Test
     public void themePaletteUsesOnlyNeutralOrWarmColors() throws IOException {
         for (Path stylesheet : new Path[] {BASE_CSS, LIGHT_CSS}) {
             Matcher colors = Pattern.compile("#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?")
