@@ -258,7 +258,7 @@ public final class Capture {
         }
 
         private boolean hasCompletedDiagnosticsSample() {
-            for (Node node : scene.lookupAll(".status-line")) {
+            for (Node node : scene.getRoot().lookupAll(".status-line")) {
                 if (node instanceof Label) {
                     String text = ((Label) node).getText();
                     if ("Sample updated.".equals(text) || text.startsWith("Sample failed:")
