@@ -185,6 +185,17 @@ public class ThemeStylesTest {
     }
 
     @Test
+    public void screenshotThemeChangesKeepTheSettingsControlInSync() throws IOException {
+        String capture = read(Paths.get("scripts/screenshots/Capture.java"));
+        Assertions.assertTrue(capture.contains(
+            "ThemeManager.setTheme(scene, state, shot.light ? \"light\" : \"dark\")"),
+            "Theme captures must use the application theme path so Settings reflects each image");
+        Assertions.assertFalse(Pattern.compile("state\\.setTheme\\(shot\\.light")
+            .matcher(capture).find(),
+            "Direct theme mutation bypasses bound controls and can produce misleading captures");
+    }
+
+    @Test
     public void libraryCategoryAndFavoriteStatesDoNotFillOutlineIcons() throws IOException {
         String dark = read(BASE_CSS);
         String activeOutline = rule(dark, ".library-nav-item.active .icon .icon-stroke");
