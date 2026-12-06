@@ -52,8 +52,21 @@ class LinuxSecretServiceCredentialStoreTest {
         FakeSecretTool fake = new FakeSecretTool();
         LinuxSecretServiceCredentialStore store = new LinuxSecretServiceCredentialStore(fake);
 
-        assertThrows(IOException.class, () -> store.store("provider:large", "x".repeat(6001)));
+        assertThrows(IOException.class, new OversizedStore(store));
         assertEquals(0, fake.arguments.size());
+    }
+
+    private static final class OversizedStore
+            implements org.junit.jupiter.api.function.Executable {
+        private final LinuxSecretServiceCredentialStore store;
+
+        OversizedStore(LinuxSecretServiceCredentialStore value) {
+            this.store = value;
+        }
+
+        public void execute() throws Throwable {
+            store.store("provider:large", "x".repeat(6001));
+        }
     }
 
     private static final class MissingRead implements org.junit.jupiter.api.function.Executable {
