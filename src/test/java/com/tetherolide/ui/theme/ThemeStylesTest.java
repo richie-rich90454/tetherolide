@@ -170,9 +170,18 @@ public class ThemeStylesTest {
             ".library-home.active", ".library-nav-item.library-home.active"
         };
         for (String selector : selectedLibrarySelectors) {
-            assertLibraryIconRules(dark, selector);
             assertLibraryIconRules(light, selector);
         }
+
+        Assertions.assertEquals("-t-text", declaration(
+            rule(dark, ".library-home.active .icon .icon-stroke"), "-fx-stroke"));
+        Assertions.assertEquals("-t-text", declaration(
+            rule(dark, ".library-home.active .icon .icon-fill"), "-fx-fill"));
+        Assertions.assertEquals("-t-elevated", declaration(
+            rule(dark, ".library-home.active"), "-fx-background-color"));
+        Assertions.assertTrue(contrastRatio(rootToken(dark, "-t-text"),
+            rootToken(dark, "-t-elevated")) >= 4.5,
+            "Dark Library sidebar selection must remain readable and distinct from the top tab");
     }
 
     @Test
