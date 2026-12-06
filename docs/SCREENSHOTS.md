@@ -10,8 +10,8 @@ for every application workspace. The current 27-image capture set was regenerate
 locally on 2026-12-06. The latest set includes the corrected neutral active surface in the dark
 Library sidebar, a Settings theme checkbox synchronized with the active mode, and completed
 Windows RSS readings in both Diagnostics themes; all changed PNGs were committed individually.
-CI run [47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683)
-regenerated and validated all 27 images. Earlier capture evidence is recorded in
+CI run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258)
+passed the theme job and regenerated and validated all 27 images. Earlier capture evidence is recorded in
 [`ACCEPTANCE_PROOF.md`](ACCEPTANCE_PROOF.md). The Library, Chat, Providers, and secondary workspaces
 were visually reviewed in both themes. Diagnostics captures wait for the real asynchronous sample
 before snapshotting so light and dark images include current readings. Before saving the images,
