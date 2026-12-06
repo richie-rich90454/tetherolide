@@ -27,6 +27,7 @@
     <h2.version>2.5.252</h2.version>
     <jackson.version>2.23.0</jackson.version>
     <junit.version>5.14.5</junit.version>
+    <jna.version>5.19.1</jna.version>
     <compiler.plugin.version>3.16.0</compiler.plugin.version>
     <surefire.plugin.version>3.6.1</surefire.plugin.version>
   </properties>
@@ -53,6 +54,11 @@
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-core</artifactId>
       <version>${jackson.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.java.dev.jna</groupId>
+      <artifactId>jna</artifactId>
+      <version>${jna.version}</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
