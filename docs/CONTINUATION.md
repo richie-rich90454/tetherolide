@@ -2,7 +2,7 @@
 
 ## Current verified state
 
-The 2026-12-06 Windows 11 x64 worktree was verified with Oracle JDK 25.0.1, Maven 3.9.14, and JavaFX 21.0.13. The latest local suite passed with **415 tests, 0 failures, 0 errors, and 6 assumption skips**. Current GitHub Actions run [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674) passed the same 415-test Ubuntu suite, all six benchmark/budget checks, the million-message history workload, theme captures, and the full JavaFX runtime matrix. The latest local capture run regenerated and validated all **27** images at desktop and narrow sizes.
+The 2026-12-06 Windows 11 x64 worktree was verified with Oracle JDK 25.0.1, Maven 3.9.14, and JavaFX 21.0.13. The latest local full suite passed with **415 tests, 0 failures, 0 errors, and 6 assumption skips**; the subsequent focused theme suite passed all 12 tests. Current GitHub Actions run [47610469219](https://github.com/richie-rich90454/tetherolide/actions/runs/47610469219) passed the 416-test Ubuntu suite, all six benchmark/budget checks, the million-message history workload, theme captures, and the full JavaFX runtime matrix. The latest local capture run regenerated and validated all **27** images at desktop and narrow sizes, including the corrected dark Settings theme state.
 
 The current `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run completed all nine steps: tests 176 s, classpath 2 s, strict lint 5 s, benchmarks plus one-million-message history 645 s, screenshots 41 s, JAR 3 s, Windows app-image 10 s, notice staging 1 s, and parity 1 s. It rebuilt the current app-image and verified 26 tracked files on each parity side and 9 matching JARs. The proof runner gives the long history benchmark its own 30-minute timeout.
 
@@ -40,4 +40,4 @@ These are still open and are not represented as complete:
 3. Resolve the provisional warm-idle target through controlled measurement or release review, without editing `FULL_PLAN.md` to hide a miss.
 
 
-The latest corrections described above passed the full local suite and all 27 screenshot validations. The latest tree passed hosted CI run 47607130674. The broader product plan remains active because external and release gates are still open; those gaps remain explicitly tracked in `KNOWN_LIMITATIONS.md` and `IMPLEMENTATION_STATUS.md`.
+The latest corrections described above passed the focused theme suite, all 27 screenshot validations, and hosted CI run 47610469219. The broader product plan remains active because external and release gates are still open; those gaps remain explicitly tracked in `KNOWN_LIMITATIONS.md` and `IMPLEMENTATION_STATUS.md`.
