@@ -103,6 +103,20 @@ public class ThemeStylesTest {
     }
 
     @Test
+    public void emptyTableRowsDoNotLookLikeMissingDataBands() throws IOException {
+        String dark = read(BASE_CSS);
+        String emptyRow = rule(dark, ".table-row-cell:empty");
+        Assertions.assertEquals("-t-panel",
+            declaration(emptyRow, "-fx-background-color"));
+        Assertions.assertEquals("transparent",
+            declaration(emptyRow, "-fx-border-color"));
+
+        String emptyCell = rule(dark, ".table-row-cell:empty .table-cell");
+        Assertions.assertEquals("transparent",
+            declaration(emptyCell, "-fx-border-color"));
+    }
+
+    @Test
     public void accentActionIconsUseReadableForegroundInBothThemes() throws IOException {
         String dark = read(BASE_CSS);
         String light = read(LIGHT_CSS);
