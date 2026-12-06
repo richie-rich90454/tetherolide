@@ -199,7 +199,7 @@ public final class WindowsCredentialManagerStore implements NativeCredentialStor
         }
     }
 
-    private static final class CredentialRecord extends Structure {
+    public static final class CredentialRecord extends Structure {
         public int flags;
         public int type;
         public Pointer targetName;
@@ -214,11 +214,11 @@ public final class WindowsCredentialManagerStore implements NativeCredentialStor
         public Pointer targetAlias;
         public Pointer userName;
 
-        private CredentialRecord() {
+        public CredentialRecord() {
             super();
         }
 
-        private CredentialRecord(Pointer pointer) {
+        public CredentialRecord(Pointer pointer) {
             super(pointer);
         }
 
