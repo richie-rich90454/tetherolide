@@ -5,8 +5,10 @@ temporary data directory. The capture seeds three synthetic knowledge records in
 database so the table, favorite, tags, and counts are visible; product startup and user data are
 untouched. No provider credentials, user accounts, or personal data are present. No GUI
 interaction, mouse input, or keyboard input is used to produce them. All 22 listed images were
-regenerated and dimension/signature checked on 2026-12-05; the light and dark Library and Chat
-captures were also visually reviewed.
+regenerated and dimension/signature checked on 2026-12-06 by the successful Windows capture job in
+[GitHub Actions run 47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900).
+The tracked files were refreshed individually from that artifact; the light and dark Library and
+Chat captures were also visually reviewed.
 
 Regenerate everything from the repository root:
 
