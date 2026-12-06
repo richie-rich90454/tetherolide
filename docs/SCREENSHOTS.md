@@ -7,9 +7,10 @@ untouched. No provider credentials, user accounts, or personal data are present.
 interaction, mouse input, or keyboard input is used to produce them. All 27 listed images are
 generated and checked for PNG signatures and exact dimensions, including light and dark captures
 for every application workspace. The current 27-image capture set was regenerated and validated
-locally on 2026-12-06; the successful CI run and refreshed tracked image provenance are recorded in
+locally on 2026-12-06; successful CI run 47599763361 and refreshed tracked image provenance are recorded in
 [`ACCEPTANCE_PROOF.md`](ACCEPTANCE_PROOF.md). The Library, Chat, Providers, and newly covered
-secondary workspaces were visually reviewed in both themes.
+secondary workspaces were visually reviewed in both themes. Diagnostics captures wait for the real
+asynchronous sample before snapshotting so light and dark images both include current readings.
 
 Regenerate everything from the repository root:
 
@@ -18,8 +19,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/screenshots/capture.
 ```
 
 The script rebuilds the Maven classpath, compiles `scripts/screenshots/Capture.java`, starts the
-application with a fresh temporary data directory, waits for each scene to settle, snapshots it
-with `Scene.snapshot`, and verifies that every PNG has the expected dimensions and signature.
+application with a fresh temporary data directory, waits for each scene to settle (and for the
+Diagnostics sample to complete), snapshots it with `Scene.snapshot`, and verifies that every PNG
+has the expected dimensions and signature.
 It exits nonzero if any image is missing or invalid. CI runs the same capture on Windows and uploads
 the 27 screenshots as a reviewable workflow artifact.
 
