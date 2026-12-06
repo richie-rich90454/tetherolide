@@ -121,11 +121,12 @@ calls as a named CI step.
 | Environment | Append 1,000,000 | First 50-row page | Observed heap delta |
 |---|---:|---:|---:|
 | Windows 11 x64, Oracle JDK 25.0.1, 2026-12-06 proof | 506.9 s | 4.9 s | 673.2 MiB |
-| GitHub Actions Ubuntu x64, Temurin JDK 25.0.5, run 47624857683 | 339.9 s | 3.49 s | 375.6 MiB |
+| GitHub Actions Ubuntu x64, Temurin JDK 25.0.5, run 47638508258 | 318.8 s | 3.20 s | 575.1 MiB |
+| Prior GitHub Actions Ubuntu x64, Temurin JDK 25.0.5, run 47624857683 | 339.9 s | 3.49 s | 375.6 MiB |
 | Historical Windows 11 x64, Oracle JDK 25.0.1 | 537.3 s | 3.6 s | 649.2 MiB |
 | Historical GitHub Actions Ubuntu x64, Temurin JDK 25.0.5, run 47523414486 | 313.5 s | 3.4 s | 383.8 MiB |
 
-The latest hosted measurement passed in [run 47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683); it predates the current native credential-store and packaging changes. The older hosted observation is [run 47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486).
+The latest hosted measurement passed in [run 47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258). The prior hosted observation is [run 47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683); the older historical run is [47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486).
 The heap deltas are descriptive measurements, not limits or warm-idle readings. This workload
 verifies that large indexed histories can be persisted and paged; it does not establish the
 separate 96 MiB warm-idle heap or RSS target.
