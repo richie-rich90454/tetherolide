@@ -14,7 +14,11 @@ CI run [47610469219](https://github.com/richie-rich90454/tetherolide/actions/run
 regenerated and validated all 27 images. Earlier capture evidence is recorded in
 [`ACCEPTANCE_PROOF.md`](ACCEPTANCE_PROOF.md). The Library, Chat, Providers, and secondary workspaces
 were visually reviewed in both themes. Diagnostics captures wait for the real asynchronous sample
-before snapshotting so light and dark images include current readings.
+before snapshotting so light and dark images include current readings. Before saving the images,
+the JavaFX capture process resolves and checks the selected-navigation and Library icons, primary and
+disabled actions, hover, focus, checkbox, dropdown arrow, and dialog colors in both themes. A mismatch
+fails capture instead of producing screenshots that look current while interactive states remain
+unverified.
 
 Regenerate everything from the repository root:
 
