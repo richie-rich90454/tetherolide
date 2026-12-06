@@ -127,9 +127,8 @@ public final class Capture {
             }
             MainShell shell = new MainShell(state);
             shell.show(shot.environment);
-            state.setTheme(shot.light ? "light" : "dark");
             Scene scene = new Scene(shell.root(), shot.width, shot.height);
-            ThemeManager.install(scene, state);
+            ThemeManager.setTheme(scene, state, shot.light ? "light" : "dark");
             Timeline timeline = new Timeline(new KeyFrame(
                 Duration.millis(SETTLE_MILLIS), new SettleAction(this, shot, scene)));
             timeline.play();
