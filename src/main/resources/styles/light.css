@@ -85,6 +85,15 @@
     -fx-background-color: #fafafa;
 }
 
+.table-row-cell:empty {
+    -fx-background-color: -t-panel;
+    -fx-border-color: transparent;
+}
+
+.table-row-cell:empty .table-cell {
+    -fx-border-color: transparent;
+}
+
 .dialog-pane {
     -fx-background-color: -t-panel;
 }
