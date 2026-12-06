@@ -224,7 +224,7 @@ public final class Capture {
     }
 
     private static class SettleAction implements EventHandler<ActionEvent> {
-        private static final int MAX_DIAGNOSTICS_RETRIES = 50;
+        private static final int MAX_DIAGNOSTICS_RETRIES = 150;
 
         private final Session session;
         private final Shot shot;
