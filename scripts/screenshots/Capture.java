@@ -9,7 +9,9 @@ import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.WritableImage;
 import javafx.scene.text.Font;
@@ -222,9 +224,12 @@ public final class Capture {
     }
 
     private static class SettleAction implements EventHandler<ActionEvent> {
+        private static final int MAX_DIAGNOSTICS_RETRIES = 50;
+
         private final Session session;
         private final Shot shot;
         private final Scene scene;
+        private int diagnosticsRetries;
 
         SettleAction(Session value, Shot item, Scene valueScene) {
             this.session = value;
@@ -233,6 +238,14 @@ public final class Capture {
         }
 
         public void handle(ActionEvent event) {
+            if ("Diagnostics".equals(shot.environment)
+                    && !hasCompletedDiagnosticsSample()
+                    && diagnosticsRetries < MAX_DIAGNOSTICS_RETRIES) {
+                diagnosticsRetries++;
+                Timeline retry = new Timeline(new KeyFrame(Duration.millis(100), this));
+                retry.play();
+                return;
+            }
             try {
                 WritableImage image = scene.snapshot(null);
                 session.write(image, shot.file);
@@ -242,6 +255,19 @@ public final class Capture {
                 error.printStackTrace(System.err);
                 Platform.exit();
             }
+        }
+
+        private boolean hasCompletedDiagnosticsSample() {
+            for (Node node : scene.lookupAll(".status-line")) {
+                if (node instanceof Label) {
+                    String text = ((Label) node).getText();
+                    if ("Sample updated.".equals(text) || text.startsWith("Sample failed:")
+                            || text.startsWith("Sampler busy:")) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 
