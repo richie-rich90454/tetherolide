@@ -129,6 +129,43 @@ public class ThemeStylesTest {
         Assertions.assertEquals("-t-accent", declaration(favoriteFill, "-fx-fill"));
     }
 
+    @Test
+    public void commonTextFocusAndDisabledStatesRemainReadable() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        assertReadableThemeStates(dark);
+        assertReadableThemeStates(light);
+
+        String disabled = rule(dark, ".button:disabled");
+        Assertions.assertEquals("1", declaration(disabled, "-fx-opacity"),
+            "Disabled actions must not be dimmed a second time through opacity");
+        Assertions.assertEquals("-t-surface",
+            declaration(disabled, "-fx-background-color"));
+        Assertions.assertEquals("-t-disabled", declaration(disabled, "-fx-text-fill"));
+
+        String disabledStroke = rule(dark, ".button:disabled .icon .icon-stroke");
+        Assertions.assertEquals("-t-disabled", declaration(disabledStroke, "-fx-stroke"));
+        String disabledFill = rule(dark, ".button:disabled .icon .icon-fill");
+        Assertions.assertEquals("-t-disabled", declaration(disabledFill, "-fx-fill"));
+    }
+
+    private static void assertReadableThemeStates(String stylesheet) {
+        String text = rootToken(stylesheet, "-t-text");
+        String muted = rootToken(stylesheet, "-t-muted");
+        String disabled = rootToken(stylesheet, "-t-disabled");
+        String focus = rootToken(stylesheet, "-t-focus");
+        String surface = rootToken(stylesheet, "-t-surface");
+        String elevated = rootToken(stylesheet, "-t-elevated");
+        Assertions.assertTrue(contrastRatio(text, surface) >= 4.5,
+            "Primary text must remain readable on secondary surfaces");
+        Assertions.assertTrue(contrastRatio(muted, elevated) >= 4.5,
+            "Secondary text must remain readable on control surfaces");
+        Assertions.assertTrue(contrastRatio(disabled, surface) >= 4.5,
+            "Disabled control labels must remain legible");
+        Assertions.assertTrue(contrastRatio(focus, elevated) >= 3.0,
+            "Focus outlines must remain visible against controls");
+    }
+
     private static void assertAccentActionIcon(String stylesheet) {
         String stroke = rule(stylesheet, ".primary-button .icon .icon-stroke");
         String fill = rule(stylesheet, ".primary-button .icon .icon-fill");
