@@ -1,8 +1,12 @@
 package com.tetherolide.ui.theme;
 
 import com.tetherolide.app.AppState;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.Parent;
@@ -15,7 +19,9 @@ public final class ThemeManager {
 
     private static final String BASE = resource("/styles/app.css");
     private static final String LIGHT = resource("/styles/light.css");
-    private static final List<CheckBox> THEME_CONTROLS = new ArrayList<CheckBox>();
+    private static final String THEME_CONTROL_CLASS = "theme-mode-toggle";
+    private static final Map<AppState, List<WeakReference<CheckBox>>> THEME_CONTROLS =
+        new WeakHashMap<AppState, List<WeakReference<CheckBox>>>();
 
     private ThemeManager() {
     }
@@ -42,12 +48,7 @@ public final class ThemeManager {
                 scene.getStylesheets().add(LIGHT);
             }
         }
-        for (int index = 0; index < THEME_CONTROLS.size(); index++) {
-            CheckBox control = THEME_CONTROLS.get(index);
-            if (control != null) {
-                control.setSelected("light".equals(normalized));
-            }
-        }
+        synchronizeThemeControls(state, normalized);
     }
 
     public static void toggle(Scene scene, AppState state) {
@@ -59,8 +60,9 @@ public final class ThemeManager {
         if (control == null || state == null) {
             return;
         }
-        if (!THEME_CONTROLS.contains(control)) {
-            THEME_CONTROLS.add(control);
+        registerThemeControl(control, state);
+        if (!control.getStyleClass().contains(THEME_CONTROL_CLASS)) {
+            control.getStyleClass().add(THEME_CONTROL_CLASS);
         }
         control.setSelected("light".equals(state.getTheme()));
         control.setOnAction(new EventHandler<ActionEvent>() {
@@ -68,6 +70,73 @@ public final class ThemeManager {
                 setTheme(control.getScene(), state, control.isSelected() ? "light" : "dark");
             }
         });
+    }
+
+    private static void registerThemeControl(CheckBox control, AppState state) {
+        synchronized (THEME_CONTROLS) {
+            List<WeakReference<CheckBox>> controls = THEME_CONTROLS.get(state);
+            if (controls == null) {
+                controls = new ArrayList<WeakReference<CheckBox>>();
+                THEME_CONTROLS.put(state, controls);
+            }
+            for (Iterator<WeakReference<CheckBox>> iterator = controls.iterator();
+                    iterator.hasNext();) {
+                CheckBox registered = iterator.next().get();
+                if (registered == null) {
+                    iterator.remove();
+                } else if (registered == control) {
+                    return;
+                }
+            }
+            controls.add(new WeakReference<CheckBox>(control));
+        }
+    }
+
+    private static void synchronizeThemeControls(AppState state, String theme) {
+        boolean light = "light".equals(theme);
+        synchronized (THEME_CONTROLS) {
+            List<WeakReference<CheckBox>> controls = THEME_CONTROLS.get(state);
+            if (controls == null) {
+                return;
+            }
+            for (Iterator<WeakReference<CheckBox>> iterator = controls.iterator();
+                    iterator.hasNext();) {
+                CheckBox control = iterator.next().get();
+                if (control == null) {
+                    iterator.remove();
+                } else {
+                    control.setSelected(light);
+                }
+            }
+        }
+    }
+
+    /** Returns whether every live theme toggle reflects the persisted application theme. */
+    public static boolean areThemeControlsSynchronized(AppState state) {
+        if (state == null) {
+            return false;
+        }
+        boolean light = "light".equals(state.getTheme());
+        boolean found = false;
+        synchronized (THEME_CONTROLS) {
+            List<WeakReference<CheckBox>> controls = THEME_CONTROLS.get(state);
+            if (controls == null) {
+                return false;
+            }
+            for (Iterator<WeakReference<CheckBox>> iterator = controls.iterator();
+                    iterator.hasNext();) {
+                CheckBox control = iterator.next().get();
+                if (control == null) {
+                    iterator.remove();
+                } else {
+                    found = true;
+                    if (control.isSelected() != light) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return found;
     }
 
     public static void install(Dialog<?> dialog, AppState state) {
