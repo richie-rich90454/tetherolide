@@ -155,6 +155,15 @@ public class ThemeStylesTest {
         String disabledCheckboxBox = rule(dark, ".check-box:disabled .box");
         Assertions.assertEquals("-t-surface",
             declaration(disabledCheckboxBox, "-fx-background-color"));
+        Assertions.assertEquals("-t-muted",
+            declaration(disabledCheckboxBox, "-fx-border-color"));
+
+        String disabledToolToggle = rule(dark, ".workspace-tool-toggle:disabled");
+        Assertions.assertEquals("1", declaration(disabledToolToggle, "-fx-opacity"));
+        Assertions.assertEquals("-t-disabled",
+            declaration(disabledToolToggle, "-fx-text-fill"));
+        String disabledToolBox = rule(dark, ".workspace-tool-toggle:disabled .box");
+        Assertions.assertEquals("-t-muted", declaration(disabledToolBox, "-fx-border-color"));
 
         String disabledMenuItem = rule(dark, ".menu-item:disabled");
         Assertions.assertEquals("1", declaration(disabledMenuItem, "-fx-opacity"));
