@@ -744,21 +744,21 @@
     -fx-text-fill: -t-text;
 }
 .library-home.active {
-    -fx-background-color: -t-accent;
-    -fx-text-fill: -t-strong-foreground;
+    -fx-background-color: -t-elevated;
+    -fx-text-fill: -t-text;
     -fx-font-weight: 600;
 }
 .library-home.active .icon .icon-stroke,
 .library-nav-item.library-home.active .icon .icon-stroke {
-    -fx-stroke: -t-strong-foreground;
+    -fx-stroke: -t-text;
 }
 .library-home.active .icon .icon-fill,
 .library-nav-item.library-home.active .icon .icon-fill {
-    -fx-fill: -t-strong-foreground;
+    -fx-fill: -t-text;
 }
 .library-nav-item.library-home.active {
-    -fx-background-color: -t-accent;
-    -fx-text-fill: -t-strong-foreground;
+    -fx-background-color: -t-elevated;
+    -fx-text-fill: -t-text;
 }
 .library-nav-item.active {
     -fx-background-color: -t-elevated;
