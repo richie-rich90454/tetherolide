@@ -30,6 +30,10 @@ public class ThemeStylesTest {
             Assertions.assertEquals("\"Noto Sans\"", fonts.group(1).trim());
         }
         Assertions.assertTrue(fontDeclarations > 0);
+        String sharedTextRules = rule(base, "*");
+        Assertions.assertEquals("gray", declaration(sharedTextRules,
+            "-fx-font-smoothing-type"),
+            "All text must use grayscale smoothing to avoid colored subpixel fringes");
         Assertions.assertTrue(Files.isRegularFile(Paths.get(
             "src/main/resources/fonts/NotoSans-Variable.ttf")));
 
@@ -183,7 +187,8 @@ public class ThemeStylesTest {
     }
 
     private static String rule(String css, String selector) {
-        Matcher rules = Pattern.compile("(?s)([^{}]+)\\{([^{}]*)\\}").matcher(css);
+        String source = css.replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher rules = Pattern.compile("(?s)([^{}]+)\\{([^{}]*)\\}").matcher(source);
         while (rules.find()) {
             String[] selectors = rules.group(1).split(",");
             for (String candidate : selectors) {
