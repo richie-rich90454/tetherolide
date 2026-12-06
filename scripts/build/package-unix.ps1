@@ -71,10 +71,17 @@ $profileArguments = @()
 if ($RuntimeProfile -eq "25") {
     $profileArguments += "-Pjavafx25"
 }
-& $maven -q -f $pom @profileArguments `
-    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies `
-    "-DincludeScope=runtime" "-DoutputDirectory=$stage"
-if ($LASTEXITCODE -ne 0) {
+$savedJavaHome = $env:JAVA_HOME
+$env:JAVA_HOME = Split-Path -Parent $jdkBin
+try {
+    & $maven -q -f $pom @profileArguments `
+        org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies `
+        "-DincludeScope=runtime" "-DoutputDirectory=$stage"
+    $mavenExitCode = $LASTEXITCODE
+} finally {
+    $env:JAVA_HOME = $savedJavaHome
+}
+if ($mavenExitCode -ne 0) {
     throw "Maven runtime dependency staging failed"
 }
 
