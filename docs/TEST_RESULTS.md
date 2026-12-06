@@ -1,6 +1,6 @@
 # Test Results
 
-Latest local full-suite run: 2026-12-06, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The suite completed with **415 tests, 0 failures, 0 errors, and 6 assumption skips**. Current app-code CI run [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674) passed the Ubuntu suite with 415 tests, 0 failures, 0 errors, and 6 skips. It also passed the theme capture job, all benchmark/budget probes, the million-message workload, Java 17 bytecode verification, JDK 17/JavaFX 21 and JDK 25/JavaFX 25 runtime smoke checks, and the macOS x64, macOS ARM64, and Linux ARM64 startup matrix. The preceding app-code run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361) passed before the latest corrections; documentation follow-up run [47601842861](https://github.com/richie-rich90454/tetherolide/actions/runs/47601842861) is also historical. The prior `scripts/verification/prove.ps1 -TimeoutSeconds 1800` completed all nine local proof steps, including strict lint, screenshots, JAR packaging, Windows app-image, notice staging, and app-image/classpath parity. Historical 2026-11-30 failures came from concurrent source edits and are superseded; no check was weakened.
+Latest local full-suite run: 2026-12-06, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The suite completed with **415 tests, 0 failures, 0 errors, and 6 assumption skips**; a subsequent targeted `ThemeStylesTest` run passed all 12 theme tests. Current app-code CI run [47610469219](https://github.com/richie-rich90454/tetherolide/actions/runs/47610469219) passed the Ubuntu suite with **416 tests, 0 failures, 0 errors, and 6 skips**. It also passed the theme capture job, all benchmark/budget probes, the million-message workload, Java 17 bytecode verification, JDK 17/JavaFX 21 and JDK 25/JavaFX 25 runtime smoke checks, and the macOS x64, macOS ARM64, and Linux ARM64 startup matrix. The preceding app-code run [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674) and documentation follow-up run [47608597790](https://github.com/richie-rich90454/tetherolide/actions/runs/47608597790) are historical. The prior `scripts/verification/prove.ps1 -TimeoutSeconds 1800` completed all nine local proof steps, including strict lint, screenshots, JAR packaging, Windows app-image, notice staging, and app-image/classpath parity. Historical 2026-11-30 failures came from concurrent source edits and are superseded; no check was weakened.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
@@ -9,7 +9,7 @@ Tests run: 415, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-Surefire counts skipped tests in `Tests run`: **415 is the latest local and hosted full ordinary-suite count**, with zero failures and zero errors. On Windows, the six skips are four live-provider tests requiring credentials, one POSIX read-only-directory case unavailable under Windows ACLs, and the gated heap-budget probe. On Ubuntu, the POSIX-only case runs while the Windows RSS integration check is skipped, leaving six skips total. The suite covers persisted Chat tool events, tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, hardening and error paths, 11 theme contracts for palette, focus, disabled states, popup labels, empty table rows, typography, icon contrast and geometry, straight Library statistics separators, and platform-specific RSS checks. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+Surefire counts skipped tests in `Tests run`: the local full-suite result above predates the capture-theme regression guard, while the current hosted full suite contains 416 tests. Both have zero failures and zero errors. On Windows, the six local skips are four live-provider tests requiring credentials, one POSIX read-only-directory case unavailable under Windows ACLs, and the gated heap-budget probe. On Ubuntu, the POSIX-only case runs while the Windows RSS integration check is skipped, leaving six skips total. The suite covers persisted Chat tool events, tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, hardening and error paths, 12 theme tests covering palette, focus, disabled states, popup labels, empty table rows, typography, icon contrast, geometry and captured Settings state, straight Library statistics separators, and platform-specific RSS checks. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 `.github/workflows/ci.yml` runs the full suite on Ubuntu and an additional Windows UI job. That UI job runs `ThemeStylesTest`, compiles the JavaFX resources, captures all 27 light/dark and responsive views, and uploads them as a workflow artifact.
 Both workflow files also pass `actionlint` validation.
@@ -32,9 +32,9 @@ No credential value is printed or written to reports by the live-provider gate. 
 Two gated probes exist, but only one belongs to `mvn -B clean test`:
 
 - `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It is run separately with that flag by `ci-benchmarks.ps1` and passed in the proof run; see `ACCEPTANCE_PROOF.md`.
-- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 415 nor in the six Windows skips.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the ordinary suite nor in the six Windows skips.
 
-Neither probe's heap threshold was measured in the ordinary 415-test run; the separate gated runs
+Neither probe's heap threshold was measured in the ordinary full-suite run; the separate gated runs
 are recorded below and in `ACCEPTANCE_PROOF.md`, with earlier probe history in `PERFORMANCE_RESULTS.md`.
 
 ## Proof script and compiler check
@@ -51,7 +51,7 @@ warnings and were not suppressed.
 
 ## Gated memory-budget probe (CI benchmark)
 
-The 415-test headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
+The ordinary full-suite headline above does not include `MemoryBudgetProbe`: its filename misses Surefire's
 default include patterns, so plain `mvn test` neither discovers nor skips it. It is gated by
 `-Dtetherolide.stress.memory=true` and enabled by `scripts/development/ci-benchmarks.ps1`, which
 `.github/workflows/ci.yml` calls as a named step. Exact command and result:
@@ -75,9 +75,9 @@ measurements are in `ACCEPTANCE_PROOF.md` and `PERFORMANCE_RESULTS.md`.
 
 The CI benchmark entry point now runs `HistoryStressTest` with
 `-Dtetherolide.stress.messages=1000000` after the six budget and benchmark probes. GitHub Actions
-run [47599763361](https://github.com/richie-rich90454/tetherolide/actions/runs/47599763361) passed
-this test on Ubuntu with Temurin JDK 25. The one-million-message append took 331.95 seconds and the
-first 50-row page took 2.24 seconds. The prior full proof passed locally on Windows: 537.3 seconds
+run [47610469219](https://github.com/richie-rich90454/tetherolide/actions/runs/47610469219) passed
+this test on Ubuntu with Temurin JDK 25. The one-million-message append took 339.9 seconds and the
+first 50-row page took 3.49 seconds. The prior full proof passed locally on Windows: 537.3 seconds
 to append and 3.6 seconds for the first page. These are observed runtime measurements, not hard timing
 budgets; this test verifies on-disk scale and bounded paging, not the separate warm-idle heap/RSS
 targets.
