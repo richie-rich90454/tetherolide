@@ -41,28 +41,28 @@ public class DiagnosticsView {
 
     private final AppState state;
     private final ScrollPane root = new ScrollPane();
-    private final Label heapValue = new Label();
-    private final Label rssValue = new Label();
-    private final Label threadValue = new Label();
-    private final Label agentValue = new Label();
-    private final Label databaseValue = new Label();
-    private final Label cacheValue = new Label();
-    private final Label uptimeValue = new Label();
+    private final Label heapValue = new Label("—");
+    private final Label rssValue = new Label("—");
+    private final Label threadValue = new Label("—");
+    private final Label agentValue = new Label("—");
+    private final Label databaseValue = new Label("—");
+    private final Label cacheValue = new Label("—");
+    private final Label uptimeValue = new Label("—");
     private final Label[] statValues = {
         heapValue, rssValue, threadValue, agentValue, databaseValue, cacheValue, uptimeValue
     };
-    private final Label providerValue = new Label();
-    private final Label modelValue = new Label();
-    private final Label streamValue = new Label();
-    private final Label toolValue = new Label();
+    private final Label providerValue = new Label("—");
+    private final Label modelValue = new Label("—");
+    private final Label streamValue = new Label("—");
+    private final Label toolValue = new Label("—");
     private final Label[] providerValues = { providerValue, modelValue, streamValue, toolValue };
-    private final Label storageValue = new Label();
-    private final Label pluginValue = new Label();
-    private final Label schemaValue = new Label();
-    private final Label cachedValue = new Label();
-    private final Label directoryValue = new Label();
-    private final Label errorCountValue = new Label();
-    private final Label lastErrorValue = new Label();
+    private final Label storageValue = new Label("—");
+    private final Label pluginValue = new Label("—");
+    private final Label schemaValue = new Label("—");
+    private final Label cachedValue = new Label("—");
+    private final Label directoryValue = new Label("—");
+    private final Label errorCountValue = new Label("—");
+    private final Label lastErrorValue = new Label("—");
     private final VBox errorList = new VBox(4);
     private final Label sampleStatus = Ui.status("");
     private final Button refreshButton = Ui.button("Refresh now", "subtle-button",
