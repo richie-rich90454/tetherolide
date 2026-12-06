@@ -21,13 +21,14 @@ The current `scripts/verification/prove.ps1 -TimeoutSeconds 1800` run completed 
 - Matched the dark Library sidebar selection to the reference hierarchy by using a neutral elevated surface distinct from the accented global Library tab; added a theme contract for its text and icon contrast. Increased the bounded Windows PowerShell RSS probe timeout to accommodate cold starts, added a live process integration check, and extended capture retries so both Diagnostics screenshots show real RSS values. All 27 screenshots were regenerated and validated; seven updated artifacts are committed individually.
 - Regenerated the complete 27-image set for all workspaces, both themes, narrow Chat/Library, and the application icon. Reviewed Library, Chat, Edit, Providers, Tools, Models, Data, Diagnostics, Usage, Settings, and secondary workspaces in both themes; committed each changed screenshot in its own Conventional Commit.
 - Added a JavaFX-rendered state audit for selected module and Library icons, primary and disabled actions, hover, focus, checkbox, dropdown arrow, and dialog surfaces; the capture script requires both dark and light audit results before accepting the 27 images.
+- Implemented native credential storage through Windows Credential Manager, macOS Keychain, and Linux Secret Service with verified read-back migration and encrypted fallback. Windows CRUD passes on the Windows host; Linux command handling has an isolated fake-process contract test. Added a native-store selection and migration test suite, a bounded `secret-tool` input limit, packaged JDK 24+ native-access options, and distribution license records for JNA and bundled Noto Sans.
 
 ## Remaining requirements and real-world gates
 
 These are still open and are not represented as complete:
 
 1. Live provider and live harness verification requires real accounts and credentials. Current protocol and compatibility evidence is fixture-based.
-2. Native Credential Manager, Keychain, and Secret Service integrations remain interface hooks; the encrypted-file fallback keeps its key in local settings and does not protect against an attacker with full user-profile access.
+2. The native Credential Manager, Keychain, and Secret Service adapters are implemented. Windows CRUD is verified; live Linux Secret Service behavior and macOS Keychain operations still need native-host checks. The encrypted fallback key remains in local settings and does not protect against an attacker with full user-profile access.
 3. Hosted JavaFX startup smoke checks pass on macOS x64/ARM64 and Linux x64/ARM64, including JavaFX 25/JDK 25. macOS/Linux visual interaction and physical GPU rendering remain unverified; a native macOS host is unavailable here.
 4. Warm idle heap (96 MiB) and RSS (180 MiB) targets have not been measured under controlled steady-state conditions. The measured GUI RSS is above the provisional RSS target; a 384 MiB revision is proposed in `DECISIONS.md` and still needs release review. `FULL_PLAN.md` has not been weakened.
 5. The current Windows app-image is built from the installed Oracle JDK, not a pinned Temurin artifact. Exact Temurin build/hash, rebuild, and re-audit remain open.
@@ -37,7 +38,7 @@ These are still open and are not represented as complete:
 ## Next actions
 
 1. Close the credentialed provider tests when credentials and provider accounts are available; never include credential values in reports.
-2. Use native macOS/Linux hosts for GUI checks, pin and audit the release JDK, and obtain legal/trademark sign-off before producing signed release installers.
+2. Use native macOS/Linux hosts to verify GUI behavior and native vault CRUD, pin and audit the release JDK, and obtain legal/trademark sign-off before producing signed release installers.
 3. Resolve the provisional warm-idle target through controlled measurement or release review, without editing `FULL_PLAN.md` to hide a miss.
 
 
