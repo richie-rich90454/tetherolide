@@ -186,6 +186,13 @@ public final class Capture {
                 background(selectedNav));
             assertColor("selected module text", expectedForeground,
                 (Color) selectedNav.getTextFill());
+            Shape moduleIconStroke = (Shape) ((Group) selectedNav.getGraphic())
+                .lookup(".icon-stroke");
+            if (moduleIconStroke == null) {
+                throw new IllegalStateException(theme + " selected module icon has no stroke");
+            }
+            assertColor("selected module icon", expectedForeground,
+                (Color) moduleIconStroke.getStroke());
             assertColor("selected Library background", expectedLibrary,
                 background(selectedLibrary));
             assertColor("selected Library text", expectedLibraryForeground,
