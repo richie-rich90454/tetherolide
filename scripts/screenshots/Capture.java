@@ -246,6 +246,7 @@ public final class Capture {
                 return;
             }
             try {
+                assertSettingsThemeMatchesCapture();
                 WritableImage image = scene.snapshot(null);
                 session.write(image, shot.file);
                 session.advance();
@@ -253,6 +254,16 @@ public final class Capture {
                 System.err.println("SNAPSHOT FAILED " + shot.file + ": " + error);
                 error.printStackTrace(System.err);
                 Platform.exit();
+            }
+        }
+
+        private void assertSettingsThemeMatchesCapture() {
+            if (!"Settings".equals(shot.environment)) {
+                return;
+            }
+            if (!ThemeManager.areThemeControlsSynchronized(session.state)) {
+                throw new IllegalStateException("Settings theme control was not captured in "
+                    + shot.file);
             }
         }
 
