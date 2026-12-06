@@ -30,6 +30,7 @@
 /* Shared geometry token: all JavaFX nodes inherit this single 10px radius. */
 * {
     -fx-font-family: "Noto Sans";
+    -fx-font-smoothing-type: gray;
     -fx-background-radius: 10;
     -fx-border-radius: 10;
 }
