@@ -147,6 +147,20 @@ public class ThemeStylesTest {
         Assertions.assertEquals("-t-disabled", declaration(disabledStroke, "-fx-stroke"));
         String disabledFill = rule(dark, ".button:disabled .icon .icon-fill");
         Assertions.assertEquals("-t-disabled", declaration(disabledFill, "-fx-fill"));
+
+        String disabledCheckbox = rule(dark, ".check-box:disabled");
+        Assertions.assertEquals("1", declaration(disabledCheckbox, "-fx-opacity"));
+        Assertions.assertEquals("-t-disabled",
+            declaration(disabledCheckbox, "-fx-text-fill"));
+        String disabledCheckboxBox = rule(dark, ".check-box:disabled .box");
+        Assertions.assertEquals("-t-surface",
+            declaration(disabledCheckboxBox, "-fx-background-color"));
+
+        String disabledMenuItem = rule(dark, ".menu-item:disabled");
+        Assertions.assertEquals("1", declaration(disabledMenuItem, "-fx-opacity"));
+        String disabledMenuLabel = rule(dark, ".menu-item:disabled .label");
+        Assertions.assertEquals("-t-disabled",
+            declaration(disabledMenuLabel, "-fx-text-fill"));
     }
 
     private static void assertReadableThemeStates(String stylesheet) {
