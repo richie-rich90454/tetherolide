@@ -168,7 +168,7 @@ public final class Capture {
         }
 
         private static Shot[] buildShots() {
-            Shot[] values = new Shot[22];
+            Shot[] values = new Shot[27];
             int at = 0;
             values[at++] = new Shot("chat-dark-1440.png", "Chat", 1440, 900, false, false);
             values[at++] = new Shot("edit-dark-1440.png", "Edit", 1440, 900, false, false);
@@ -183,6 +183,12 @@ public final class Capture {
             values[at++] = new Shot("data-dark-1440.png", "Data", 1440, 900, false, false);
             values[at++] = new Shot("diagnostics-dark-1440.png", "Diagnostics",
                 1440, 900, false, false);
+            values[at++] = new Shot("agents-light-1440.png", "Agents", 1440, 900, true, false);
+            values[at++] = new Shot("models-light-1440.png", "Models", 1440, 900, true, false);
+            values[at++] = new Shot("usage-light-1440.png", "Usage", 1440, 900, true, false);
+            values[at++] = new Shot("data-light-1440.png", "Data", 1440, 900, true, false);
+            values[at++] = new Shot("diagnostics-light-1440.png", "Diagnostics",
+                1440, 900, true, false);
             values[at++] = new Shot("settings-dark-1440.png", "Settings", 1440, 900, false, false);
             values[at++] = new Shot("chat-light-1440.png", "Chat", 1440, 900, true, false);
             values[at++] = new Shot("edit-light-1440.png", "Edit", 1440, 900, true, false);
