@@ -76,7 +76,7 @@ public final class EncryptedCredentialStore implements CredentialStore {
         requireReference(reference);
         Path file = directory.resolve(fileName(reference));
         if (!Files.exists(file)) {
-            throw new IOException("Credential reference not found");
+            throw new CredentialNotFoundException();
         }
         return unpack(decrypt(Files.readAllBytes(file)))[1];
     }
