@@ -1,6 +1,6 @@
 # Test Results
 
-Latest local full-suite run: 2026-12-05, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The suite completed with 406 tests, 0 failures, 0 errors, and 6 assumption skips. The current `scripts/verification/prove.ps1 -TimeoutSeconds 1800` completed all nine steps, including strict lint, the six benchmark/budget probes, the one-million-message workload, all screenshots, JAR packaging, Windows app-image, notice staging, and parity. [GitHub Actions run 47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486) also passed both jobs, including the 406-test Ubuntu suite, million-message workload, Java 17 bytecode verification, JDK 17 and 25 JavaFX startup under Xvfb, and Windows JavaFX captures. Historical 2026-11-30 failures came from concurrent source edits and are superseded; no check was weakened.
+Latest local full-suite run: 2026-12-05, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. The suite completed with 406 tests, 0 failures, 0 errors, and 6 assumption skips. The latest GitHub Actions run, [47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900), completed on 2026-12-06: the ordinary Ubuntu suite passed with 406 tests, 0 failures, 0 errors, and 5 skips. The run also passed all six benchmark/budget probes, the million-message workload, Java 17 bytecode verification, JDK 17/JavaFX 21 and JDK 25/JavaFX 25 runtime smoke checks, Windows theme captures, and the macOS x64, macOS ARM64, and Linux ARM64 startup matrix. The prior `scripts/verification/prove.ps1 -TimeoutSeconds 1800` completed all nine local proof steps, including strict lint, screenshots, JAR packaging, Windows app-image, notice staging, and app-image/classpath parity. Historical 2026-11-30 failures came from concurrent source edits and are superseded; no check was weakened.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
@@ -9,7 +9,7 @@ Tests run: 406, Failures: 0, Errors: 0, Skipped: 6
 BUILD SUCCESS
 ```
 
-Surefire counts skipped tests in `Tests run`: **406 is the latest full ordinary-suite count**, with zero failures and zero errors. On Windows, the six skips are four live-provider tests requiring credentials, one POSIX read-only-directory case unavailable under Windows ACLs, and the gated heap-budget probe. The GitHub Ubuntu run had five skips: the four live-provider cases and the gated heap probe; the POSIX read-only-directory test ran there. The suite covers persisted Chat tool events, tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, hardening and error paths, and theme invariants. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+Surefire counts skipped tests in `Tests run`: **406 is the latest full ordinary-suite count**, with zero failures and zero errors. On Windows, the six skips are four live-provider tests requiring credentials, one POSIX read-only-directory case unavailable under Windows ACLs, and the gated heap-budget probe. The latest GitHub Ubuntu suite also had 406 tests and five skips: four live-provider cases and the gated heap probe; the POSIX read-only-directory test ran there. The suite covers persisted Chat tool events, tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, hardening and error paths, and theme invariants. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 `.github/workflows/ci.yml` runs the full suite on Ubuntu and an additional Windows UI job. That UI job runs `ThemeStylesTest`, compiles the JavaFX resources, captures all 22 light/dark and responsive views, and uploads them as a workflow artifact.
 Both workflow files also pass `actionlint` validation.
@@ -32,9 +32,9 @@ No credential value is printed or written to reports by the live-provider gate. 
 Two gated probes exist, but only one belongs to `mvn -B clean test`:
 
 - `com.tetherolide.performance.BudgetProbeTest.onePageStaysBoundedAgainstHeapCeiling` matches Surefire's default `*Test.java` include, so it is discovered and is the sixth skip. It counts as a passing test instead of a skip only when `-Dtetherolide.budget.enabled=true` is set, as `scripts/development/check-budget.ps1` does. It is run separately with that flag by `ci-benchmarks.ps1` and passed in the proof run; see `ACCEPTANCE_PROOF.md`.
-- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 406 nor in the six skips.
+- `com.tetherolide.stress.MemoryBudgetProbe.onePageDoesNotRetainTheWholeHistory` is gated by `-Dtetherolide.stress.memory=true`. Its filename does not match Surefire's default include patterns, so plain `mvn test` does not discover it; it is pulled in only by an explicit `-Dtest=MemoryBudgetProbe`, as `scripts/development/ci-benchmarks.ps1` does. It is neither in the 406 nor in the six Windows skips.
 
-Neither probe's heap threshold was measured in the ordinary 406-test run; the separate gated runs
+Neither probe's heap threshold was measured in the ordinary 406-test runs; the separate gated runs
 are recorded below and in `ACCEPTANCE_PROOF.md`, with earlier probe history in `PERFORMANCE_RESULTS.md`.
 
 ## Proof script and compiler check
@@ -63,8 +63,8 @@ BUILD SUCCESS
 
 The probe inserts 100,000 indexed messages through `ConversationRepository.appendMessages`, loads
 one 100-row page, runs GC after the load and discards the page before reading heap. In the latest
-2026-12-05 proof it passed the 20 MiB budget; the observed post-GC net delta was
--0.00286102294921875 MiB.
+2026-12-06 GitHub Actions benchmark it passed the 20 MiB budget. Heap deltas depend on collection
+timing; local proof measurements are recorded in `PERFORMANCE_RESULTS.md`.
 Heap deltas vary with garbage collection and measurement noise; the configured ceiling is 20 MiB.
 This is a gated CI-benchmark assertion, not part of the ordinary suite; all six benchmark and
 budget tests passed with `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0`. The same script then
@@ -75,9 +75,9 @@ measurements are in `ACCEPTANCE_PROOF.md` and `PERFORMANCE_RESULTS.md`.
 
 The CI benchmark entry point now runs `HistoryStressTest` with
 `-Dtetherolide.stress.messages=1000000` after the six budget and benchmark probes. GitHub Actions
-run [47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486) passed
-this test on Ubuntu with Temurin JDK 25. The one-million-message append took 313.5 seconds and the
-first 50-row page took 3.4 seconds. The latest full proof passed locally on Windows: 537.3 seconds
+run [47584447900](https://github.com/richie-rich90454/tetherolide/actions/runs/47584447900) passed
+this test on Ubuntu with Temurin JDK 25. The one-million-message append took 442.1 seconds and the
+first 50-row page took 2.9 seconds. The prior full proof passed locally on Windows: 537.3 seconds
 to append and 3.6 seconds for the first page. These are observed runtime measurements, not hard timing
 budgets; this test verifies on-disk scale and bounded paging, not the separate warm-idle heap/RSS
 targets.
@@ -135,4 +135,4 @@ The live `ConversationRepository` indexer, not a deleted `IndexUpdater`, now bac
 
 ## Outstanding verification
 
-No live provider call is made in the ordinary suite, and no signed installer is produced. macOS GUI execution is unverified; Linux verification is limited to one `linux-x64` liveness run under WSL2, with no other target executed and no GUI inspection. JFR profiling is executed and recorded in `PERFORMANCE_RESULTS.md`; process RSS is now reported on Windows through a bounded cached PowerShell probe and on Linux through `/proc`, with `RssProbeTest` covering cache and parsing behavior. The FULL_PLAN warm-idle heap/RSS targets are still not verified under controlled warm steady-state conditions, and a revised RSS target is proposed in `DECISIONS.md` for release review. Temurin is selected as the JDK vendor and the bundled runtime has been audited (`licenses/third-party/BUNDLED_JDK.md`), but the exact Temurin build is not pinned and professional legal review and trademark clearance remain release gates.
+No live provider call is made in the ordinary suite, and no signed installer is produced. CI now smoke-tests JavaFX startup on macOS x64, macOS ARM64, Linux ARM64, and Linux x64 under Xvfb, with JavaFX 21/JDK 17 and JavaFX 25/JDK 25; the Intel macOS JavaFX 25 smoke uses Prism software rendering because the hosted VM cannot provide a usable hardware pipeline. These are bounded startup checks, not visual or interactive acceptance on macOS/Linux, and physical GPU rendering remains unverified. JFR profiling is executed and recorded in `PERFORMANCE_RESULTS.md`; process RSS is reported on Windows through a bounded cached PowerShell probe and on Linux through `/proc`, with `RssProbeTest` covering cache and parsing behavior. The FULL_PLAN warm-idle heap/RSS targets are still not verified under controlled warm steady-state conditions, and a revised RSS target is proposed in `DECISIONS.md` for release review. Temurin is selected as the JDK vendor and the bundled runtime has been audited (`licenses/third-party/BUNDLED_JDK.md`), but the exact Temurin build is not pinned and professional legal review and trademark clearance remain release gates.
