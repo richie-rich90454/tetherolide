@@ -4,6 +4,7 @@
     -fx-text-fill: #1a1a1a;
     -fx-control-inner-background: #f4f4f4;
     -fx-accent: #8c6a32;
+    -fx-selection-bar-text: #ffffff;
     -fx-focus-color: #8c6a32;
     -fx-faint-focus-color: #8c6a3233;
 
@@ -19,85 +20,16 @@
     -t-accent-strong: #735426;
     -t-strong-foreground: #ffffff;
     -t-accent-soft: #ededed;
+    -t-action: #1a1a1a;
+    -t-action-hover: #333333;
+    -t-nav-selected: #1a1a1a;
+    -t-library-selected: #1a1a1a;
+    -t-library-selected-foreground: #ffffff;
+    -t-message-user: #f1f1f1;
+    -t-approval-surface: #ededed;
+    -t-row-alternate: #fafafa;
     -t-positive: #666666;
     -t-danger: #80623a;
     -t-focus: #8c6a32;
     -t-shadow: #00000012;
-}
-
-.primary-button, .send-button {
-    -fx-text-fill: -t-strong-foreground;
-}
-
-.primary-button:hover, .send-button:hover {
-    -fx-background-color: #333333;
-    -fx-border-color: #333333;
-}
-
-.primary-button, .send-button {
-    -fx-background-color: #1a1a1a;
-    -fx-border-color: #1a1a1a;
-    -fx-text-fill: -t-strong-foreground;
-}
-
-.message-user {
-    -fx-background-color: #f1f1f1;
-}
-
-.approval-card {
-    -fx-background-color: #ededed;
-    -fx-border-color: #8c6a32;
-}
-
-.nav-button:selected, .nav-button.nav-selected, .nav-more.nav-selected {
-    -fx-background-color: #1a1a1a;
-    -fx-text-fill: -t-strong-foreground;
-}
-
-.nav-button:selected .icon .icon-stroke,
-.nav-button.nav-selected .icon .icon-stroke,
-.nav-more.nav-selected .icon .icon-stroke {
-    -fx-stroke: -t-strong-foreground;
-}
-
-.nav-button:selected .icon .icon-fill,
-.nav-button.nav-selected .icon .icon-fill,
-.nav-more.nav-selected .icon .icon-fill {
-    -fx-fill: -t-strong-foreground;
-}
-
-.library-nav-item.library-home.active, .library-tab:selected {
-    -fx-background-color: #1a1a1a;
-    -fx-text-fill: -t-strong-foreground;
-}
-
-.library-home.active .icon .icon-stroke,
-.library-nav-item.library-home.active .icon .icon-stroke {
-    -fx-stroke: -t-strong-foreground;
-}
-
-.library-home.active .icon .icon-fill,
-.library-nav-item.library-home.active .icon .icon-fill {
-    -fx-fill: -t-strong-foreground;
-}
-
-.table-row-cell:odd {
-    -fx-background-color: #fafafa;
-}
-
-.table-row-cell:empty {
-    -fx-background-color: -t-panel;
-    -fx-border-color: transparent;
-}
-
-.table-row-cell:empty .table-cell {
-    -fx-border-color: transparent;
-}
-
-.dialog-pane {
-    -fx-background-color: -t-panel;
-}
-
-.dialog-pane .header-panel {
-    -fx-background-color: -t-panel;
 }
