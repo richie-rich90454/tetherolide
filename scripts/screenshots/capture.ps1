@@ -85,6 +85,12 @@ if (($outputText + "`n" + $errorText) -match 'CAPTURE FAILED|WRITE FAILED|SNAPSH
     throw "Capture reported a failure; see the messages above."
 }
 
+$darkStatesVerified = $outputText -match '(?m)^THEME_STATES_VERIFIED dark\b'
+$lightStatesVerified = $outputText -match '(?m)^THEME_STATES_VERIFIED light\b'
+if (-not $darkStatesVerified -or -not $lightStatesVerified) {
+    throw "Capture did not verify interactive states in both themes."
+}
+
 $expected = @(
     @{ Name = "chat-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
     @{ Name = "edit-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
