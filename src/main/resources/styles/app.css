@@ -16,7 +16,7 @@
     -t-border: #424242;
     -t-text: #f5f5f5;
     -t-muted: #a3a3a3;
-    -t-disabled: #707070;
+    -t-disabled: #808080;
     -t-accent: #c2a066;
     -t-accent-strong: #d8ba7d;
     -t-strong-foreground: #080808;
@@ -198,10 +198,22 @@
     -fx-border-color: -t-focus;
 }
 
-.button:disabled, .toggle-button:disabled, .menu-button:disabled {
-    -fx-opacity: 0.55;
+.button:disabled, .toggle-button:disabled, .menu-button:disabled,
+.split-menu-button:disabled {
+    -fx-opacity: 1;
+    -fx-background-color: -t-surface;
+    -fx-border-color: -t-border;
     -fx-text-fill: -t-disabled;
 }
+
+.button:disabled .icon .icon-stroke,
+.toggle-button:disabled .icon .icon-stroke,
+.menu-button:disabled .icon .icon-stroke,
+.split-menu-button:disabled .icon .icon-stroke { -fx-stroke: -t-disabled; }
+.button:disabled .icon .icon-fill,
+.toggle-button:disabled .icon .icon-fill,
+.menu-button:disabled .icon .icon-fill,
+.split-menu-button:disabled .icon .icon-fill { -fx-fill: -t-disabled; }
 
 .primary-button, .send-button {
     -fx-background-color: -t-accent;
