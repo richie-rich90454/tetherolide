@@ -81,6 +81,14 @@
     -fx-text-fill: -t-strong-foreground;
 }
 
+.nav-more.nav-selected .label {
+    -fx-text-fill: -t-strong-foreground;
+}
+
+.nav-more.nav-selected .arrow {
+    -fx-background-color: -t-strong-foreground;
+}
+
 .nav-button:selected .icon .icon-stroke,
 .nav-button.nav-selected .icon .icon-stroke {
     -fx-stroke: -t-strong-foreground;
