@@ -65,24 +65,20 @@ public class ThemeStylesTest {
         Assertions.assertEquals("#ffffff", rootToken(light, "-t-bg"));
 
         String darkForeground = rootToken(dark, "-t-strong-foreground");
-        String darkSurface = rootToken(dark, "-t-accent");
+        String darkSurface = rootToken(dark, "-t-nav-selected");
         String lightForeground = rootToken(light, "-t-strong-foreground");
-        String lightSurface = declaration(rule(light, ".nav-button:selected"),
-            "-fx-background-color");
+        String lightSurface = rootToken(light, "-t-nav-selected");
         Assertions.assertTrue(contrastRatio(darkForeground, darkSurface) >= 4.5,
             "Dark selected navigation must meet readable contrast");
         Assertions.assertTrue(contrastRatio(lightForeground, lightSurface) >= 4.5,
             "Light selected navigation must meet readable contrast");
 
-        String lightStroke = rule(light, ".nav-button:selected .icon .icon-stroke");
-        String lightFill = rule(light, ".nav-button:selected .icon .icon-fill");
-        Assertions.assertEquals("-t-strong-foreground", declaration(lightStroke, "-fx-stroke"));
-        Assertions.assertEquals("-t-strong-foreground", declaration(lightFill, "-fx-fill"));
-
         String darkStroke = rule(dark, ".nav-button:selected .icon .icon-stroke");
         String darkFill = rule(dark, ".nav-button:selected .icon .icon-fill");
         Assertions.assertEquals("-t-strong-foreground", declaration(darkStroke, "-fx-stroke"));
         Assertions.assertEquals("-t-strong-foreground", declaration(darkFill, "-fx-fill"));
+        Assertions.assertEquals("#ffffff", rootToken(light, "-t-strong-foreground"),
+            "Light selected labels and icons must share the high-contrast white token");
     }
 
     @Test
@@ -96,15 +92,10 @@ public class ThemeStylesTest {
         Assertions.assertEquals("-t-strong-foreground",
             declaration(selectedArrow, "-fx-background-color"));
 
-        String darkBackground = declaration(rule(dark, ".nav-more.nav-selected"),
-            "-fx-background-color");
-        String lightBackground = declaration(rule(light, ".nav-more.nav-selected"),
-            "-fx-background-color");
         Assertions.assertTrue(contrastRatio(rootToken(dark, "-t-strong-foreground"),
-            rootToken(dark, "-t-accent")) >= 4.5);
+            rootToken(dark, "-t-nav-selected")) >= 4.5);
         Assertions.assertTrue(contrastRatio(rootToken(light, "-t-strong-foreground"),
-            lightBackground) >= 4.5);
-        Assertions.assertEquals("#1a1a1a", lightBackground);
+            rootToken(light, "-t-nav-selected")) >= 4.5);
     }
 
     @Test
@@ -121,11 +112,8 @@ public class ThemeStylesTest {
         Assertions.assertEquals("transparent",
             declaration(emptyCell, "-fx-border-color"));
 
-        String lightEmptyRow = rule(light, ".table-row-cell:empty");
-        Assertions.assertEquals("-t-panel",
-            declaration(lightEmptyRow, "-fx-background-color"));
-        Assertions.assertEquals("transparent",
-            declaration(lightEmptyRow, "-fx-border-color"));
+        Assertions.assertFalse(light.contains(".table-row-cell:empty"),
+            "The light palette must inherit the shared empty-row treatment");
     }
 
     @Test
@@ -175,18 +163,21 @@ public class ThemeStylesTest {
             ".library-home.active", ".library-nav-item.library-home.active"
         };
         for (String selector : selectedLibrarySelectors) {
-            assertLibraryIconRules(light, selector);
+            assertLibraryIconRules(dark, selector);
         }
 
-        Assertions.assertEquals("-t-text", declaration(
+        Assertions.assertEquals("-t-library-selected-foreground", declaration(
             rule(dark, ".library-home.active .icon .icon-stroke"), "-fx-stroke"));
-        Assertions.assertEquals("-t-text", declaration(
+        Assertions.assertEquals("-t-library-selected-foreground", declaration(
             rule(dark, ".library-home.active .icon .icon-fill"), "-fx-fill"));
-        Assertions.assertEquals("-t-elevated", declaration(
+        Assertions.assertEquals("-t-library-selected", declaration(
             rule(dark, ".library-home.active"), "-fx-background-color"));
         Assertions.assertTrue(contrastRatio(rootToken(dark, "-t-text"),
-            rootToken(dark, "-t-elevated")) >= 4.5,
+            rootToken(dark, "-t-library-selected")) >= 4.5,
             "Dark Library sidebar selection must remain readable and distinct from the top tab");
+        Assertions.assertTrue(contrastRatio(rootToken(light, "-t-library-selected-foreground"),
+            rootToken(light, "-t-library-selected")) >= 4.5,
+            "Light Library sidebar selection must keep its icon and label readable");
     }
 
     @Test
@@ -213,12 +204,14 @@ public class ThemeStylesTest {
     public void libraryCategoryAndFavoriteStatesDoNotFillOutlineIcons() throws IOException {
         String dark = read(BASE_CSS);
         String activeOutline = rule(dark, ".library-nav-item.active .icon .icon-stroke");
-        Assertions.assertEquals("-t-accent", declaration(activeOutline, "-fx-stroke"));
+        Assertions.assertEquals("-t-library-selected-foreground",
+            declaration(activeOutline, "-fx-stroke"));
         Assertions.assertFalse(hasDeclaration(activeOutline, "-fx-fill"),
             "Selecting a Library category must not fill its outline icon");
 
         String activeFill = rule(dark, ".library-nav-item.active .icon .icon-fill");
-        Assertions.assertEquals("-t-accent", declaration(activeFill, "-fx-fill"));
+        Assertions.assertEquals("-t-library-selected-foreground",
+            declaration(activeFill, "-fx-fill"));
 
         String favoriteHover = rule(dark, ".library-favorite-button:hover .icon .icon-stroke");
         Assertions.assertEquals("-t-accent", declaration(favoriteHover, "-fx-stroke"));
@@ -272,6 +265,78 @@ public class ThemeStylesTest {
             declaration(disabledMenuLabel, "-fx-text-fill"));
     }
 
+    @Test
+    public void bothThemesStyleCheckboxAndNativeControlStatesExplicitly() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = lightStylesheet();
+        for (String stylesheet : new String[] {dark, light}) {
+            Assertions.assertEquals("-t-text", declaration(
+                rule(stylesheet, ".check-box"), "-fx-text-fill"));
+            Assertions.assertEquals("-t-elevated", declaration(
+                rule(stylesheet, ".check-box .box"), "-fx-background-color"));
+            Assertions.assertEquals("-t-muted", declaration(
+                rule(stylesheet, ".check-box .box"), "-fx-border-color"));
+            Assertions.assertEquals("-t-focus", declaration(
+                rule(stylesheet, ".check-box:focused .box"), "-fx-border-color"));
+            Assertions.assertEquals("-t-action", declaration(rule(stylesheet,
+                ".check-box:selected .box"),
+                "-fx-background-color"));
+            Assertions.assertEquals("-t-strong-foreground", declaration(rule(stylesheet,
+                ".check-box:selected .mark"),
+                "-fx-background-color"));
+            Assertions.assertTrue(contrastRatio(rootToken(stylesheet, "-t-strong-foreground"),
+                rootToken(stylesheet, "-t-action")) >= 4.5,
+                "Selected checkbox marks must remain readable against the action color");
+
+            Assertions.assertEquals("-t-muted", declaration(rule(stylesheet,
+                ".combo-box .arrow"), "-fx-background-color"));
+            Assertions.assertEquals("-t-disabled", declaration(rule(stylesheet,
+                ".combo-box:disabled .arrow"), "-fx-background-color"));
+            Assertions.assertEquals("1", declaration(rule(stylesheet,
+                ".combo-box:disabled"), "-fx-opacity"));
+            Assertions.assertEquals("-t-disabled", declaration(rule(stylesheet,
+                ".text-field:disabled .text"), "-fx-fill"));
+        }
+    }
+
+    @Test
+    public void themeColorsAreDefinedOnlyByCentralPaletteTokens() throws IOException {
+        for (Path stylesheet : new Path[] {BASE_CSS, LIGHT_CSS}) {
+            String source = read(stylesheet);
+            String outsideRoot = source.replaceAll("(?s)\\.root\\s*\\{[^}]*\\}", "");
+            Assertions.assertFalse(Pattern.compile("#[0-9a-fA-F]{3,8}")
+                .matcher(outsideRoot).find(),
+                "Theme-specific component colors must come from root tokens: " + stylesheet);
+        }
+    }
+
+    @Test
+    public void selectedDestinationsAndActionsMeetContrastInBothThemes() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = lightStylesheet();
+        for (String stylesheet : new String[] {dark, light}) {
+            Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
+                "-t-library-selected-foreground"), rootToken(stylesheet,
+                    "-t-library-selected")) >= 4.5,
+                "The selected Library destination must remain readable");
+            Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
+                "-t-library-selected-foreground"), rootToken(stylesheet,
+                    "-t-library-selected")) >= 4.5,
+                "Selected category icons must remain readable on their selected surface");
+            Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
+                "-t-library-selected"), rootToken(stylesheet, "-t-bg")) >= 3.0,
+                "A selected Library row must be visually distinct from its background");
+            Assertions.assertEquals("-t-nav-selected", declaration(rule(stylesheet,
+                ".nav-button:selected"),
+                "-fx-background-color"));
+            Assertions.assertEquals("-t-action", declaration(rule(stylesheet,
+                ".primary-button"), "-fx-background-color"));
+            Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
+                "-t-strong-foreground"), rootToken(stylesheet, "-t-action")) >= 4.5,
+                "Primary action icons and labels must contrast with their shared fill");
+        }
+    }
+
     private static void assertReadableThemeStates(String stylesheet) {
         String text = rootToken(stylesheet, "-t-text");
         String muted = rootToken(stylesheet, "-t-muted");
@@ -300,12 +365,14 @@ public class ThemeStylesTest {
 
     private static void assertLibraryIconRules(String stylesheet, String selector) {
         String outline = rule(stylesheet, selector + " .icon .icon-stroke");
-        Assertions.assertEquals("-t-strong-foreground", declaration(outline, "-fx-stroke"));
+        Assertions.assertEquals("-t-library-selected-foreground",
+            declaration(outline, "-fx-stroke"));
         Assertions.assertFalse(hasDeclaration(outline, "-fx-fill"),
             "Selected Library outline icons must stay hollow: " + selector);
 
         String filled = rule(stylesheet, selector + " .icon .icon-fill");
-        Assertions.assertEquals("-t-strong-foreground", declaration(filled, "-fx-fill"));
+        Assertions.assertEquals("-t-library-selected-foreground",
+            declaration(filled, "-fx-fill"));
     }
 
     private static boolean hasDeclaration(String block, String name) {
@@ -335,8 +402,16 @@ public class ThemeStylesTest {
 
     private static String rootToken(String css, String name) {
         Matcher root = Pattern.compile("(?s)\\.root\\s*\\{([^}]*)\\}").matcher(css);
-        Assertions.assertTrue(root.find(), "Theme stylesheet must define a root block");
-        return declaration(root.group(1), name);
+        String latestRoot = null;
+        while (root.find()) {
+            latestRoot = root.group(1);
+        }
+        Assertions.assertNotNull(latestRoot, "Theme stylesheet must define a root block");
+        return declaration(latestRoot, name);
+    }
+
+    private static String lightStylesheet() throws IOException {
+        return read(BASE_CSS) + "\n" + read(LIGHT_CSS);
     }
 
     private static String declaration(String block, String name) {
