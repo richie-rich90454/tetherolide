@@ -81,6 +81,28 @@ public class ThemeStylesTest {
     }
 
     @Test
+    public void selectedMoreWorkspaceKeepsItsLabelAndArrowReadable() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        String selectedLabel = rule(dark, ".nav-more.nav-selected .label");
+        String selectedArrow = rule(dark, ".nav-more.nav-selected .arrow");
+        Assertions.assertEquals("-t-strong-foreground",
+            declaration(selectedLabel, "-fx-text-fill"));
+        Assertions.assertEquals("-t-strong-foreground",
+            declaration(selectedArrow, "-fx-background-color"));
+
+        String darkBackground = declaration(rule(dark, ".nav-more.nav-selected"),
+            "-fx-background-color");
+        String lightBackground = declaration(rule(light, ".nav-more.nav-selected"),
+            "-fx-background-color");
+        Assertions.assertTrue(contrastRatio(rootToken(dark, "-t-strong-foreground"),
+            rootToken(dark, "-t-accent")) >= 4.5);
+        Assertions.assertTrue(contrastRatio(rootToken(light, "-t-strong-foreground"),
+            lightBackground) >= 4.5);
+        Assertions.assertEquals("#1a1a1a", lightBackground);
+    }
+
+    @Test
     public void accentActionIconsUseReadableForegroundInBothThemes() throws IOException {
         String dark = read(BASE_CSS);
         String light = read(LIGHT_CSS);
