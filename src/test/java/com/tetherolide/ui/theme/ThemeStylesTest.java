@@ -124,6 +124,18 @@ public class ThemeStylesTest {
     }
 
     @Test
+    public void libraryStatisticsUseStraightThemeAwareSeparators() throws IOException {
+        String dark = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        Assertions.assertEquals("-t-border", declaration(
+            rule(dark, ".library-stat-separator"), "-fx-stroke"));
+        Assertions.assertFalse(dark.contains(".library-stat.separated"),
+            "Statistics separators must not be drawn by rounded container borders");
+        Assertions.assertFalse(light.contains(".library-stat.separated"),
+            "The light theme must use the same straight separator geometry");
+    }
+
+    @Test
     public void popupLabelsUseThemeForegroundTokens() throws IOException {
         String dark = read(BASE_CSS);
         Assertions.assertEquals("-t-text",
