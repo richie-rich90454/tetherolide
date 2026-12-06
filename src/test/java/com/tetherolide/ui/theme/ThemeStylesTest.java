@@ -105,6 +105,26 @@ public class ThemeStylesTest {
         }
     }
 
+    @Test
+    public void libraryCategoryAndFavoriteStatesDoNotFillOutlineIcons() throws IOException {
+        String dark = read(BASE_CSS);
+        String activeOutline = rule(dark, ".library-nav-item.active .icon .icon-stroke");
+        Assertions.assertEquals("-t-accent", declaration(activeOutline, "-fx-stroke"));
+        Assertions.assertFalse(hasDeclaration(activeOutline, "-fx-fill"),
+            "Selecting a Library category must not fill its outline icon");
+
+        String activeFill = rule(dark, ".library-nav-item.active .icon .icon-fill");
+        Assertions.assertEquals("-t-accent", declaration(activeFill, "-fx-fill"));
+
+        String favoriteHover = rule(dark, ".library-favorite-button:hover .icon .icon-stroke");
+        Assertions.assertEquals("-t-accent", declaration(favoriteHover, "-fx-stroke"));
+        Assertions.assertFalse(hasDeclaration(favoriteHover, "-fx-fill"),
+            "Hovering a favorite action must not make its outline star look saved");
+
+        String favoriteFill = rule(dark, ".library-favorite-button .icon .icon-fill");
+        Assertions.assertEquals("-t-accent", declaration(favoriteFill, "-fx-fill"));
+    }
+
     private static void assertAccentActionIcon(String stylesheet) {
         String stroke = rule(stylesheet, ".primary-button .icon .icon-stroke");
         String fill = rule(stylesheet, ".primary-button .icon .icon-fill");
