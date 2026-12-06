@@ -16,7 +16,9 @@ import java.util.concurrent.TimeUnit;
 /** Linux Secret Service adapter using secret-tool without placing values in arguments. */
 public final class LinuxSecretServiceCredentialStore implements NativeCredentialStore {
 
-    private static final int MAX_CREDENTIAL_BYTES = 1024 * 1024;
+    // secret-tool reads a single line from stdin into an 8192-byte buffer.
+    // Base64 expands input by 4/3, so 6000 raw bytes stay below that boundary.
+    private static final int MAX_CREDENTIAL_BYTES = 6000;
     private static final int MAX_COMMAND_OUTPUT_BYTES = 2 * 1024 * 1024;
     private static final long COMMAND_TIMEOUT_SECONDS = 30;
     private static final String SERVICE = "com.tetherolide.credentials";
