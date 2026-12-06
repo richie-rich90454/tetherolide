@@ -6,6 +6,7 @@
     -fx-text-fill: #f5f5f5;
     -fx-control-inner-background: #111111;
     -fx-accent: #c2a066;
+    -fx-selection-bar-text: #080808;
     -fx-focus-color: #c2a066;
     -fx-faint-focus-color: #c2a06633;
 
@@ -21,6 +22,14 @@
     -t-accent-strong: #d8ba7d;
     -t-strong-foreground: #080808;
     -t-accent-soft: #252525;
+    -t-action: #c2a066;
+    -t-action-hover: #d8ba7d;
+    -t-nav-selected: #c2a066;
+    -t-library-selected: #5c5c5c;
+    -t-library-selected-foreground: #f5f5f5;
+    -t-message-user: #1c1c1c;
+    -t-approval-surface: #252525;
+    -t-row-alternate: #050505;
     -t-positive: #a3a3a3;
     -t-danger: #b79e76;
     -t-focus: #c2a066;
@@ -77,7 +86,7 @@
 }
 
 .nav-button:selected, .nav-button.nav-selected, .nav-more.nav-selected {
-    -fx-background-color: -t-accent;
+    -fx-background-color: -t-nav-selected;
     -fx-text-fill: -t-strong-foreground;
 }
 
@@ -223,6 +232,30 @@
 .menu-button:disabled .icon .icon-fill,
 .split-menu-button:disabled .icon .icon-fill { -fx-fill: -t-disabled; }
 
+.check-box {
+    -fx-text-fill: -t-text;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+.check-box .box {
+    -fx-background-color: -t-elevated;
+    -fx-border-color: -t-muted;
+    -fx-border-width: 1;
+}
+.check-box:hover .box {
+    -fx-border-color: -t-focus;
+}
+.check-box:focused .box {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 2;
+}
+.check-box:selected .box, .check-box:indeterminate .box {
+    -fx-background-color: -t-action;
+    -fx-border-color: -t-action;
+}
+.check-box:selected .mark, .check-box:indeterminate .mark {
+    -fx-background-color: -t-strong-foreground;
+}
 .check-box:disabled {
     -fx-opacity: 1;
     -fx-text-fill: -t-disabled;
@@ -231,11 +264,17 @@
     -fx-background-color: -t-surface;
     -fx-border-color: -t-muted;
 }
-.check-box:disabled:selected .mark { -fx-background-color: -t-disabled; }
+.check-box:disabled:selected .box, .check-box:disabled:indeterminate .box {
+    -fx-background-color: -t-surface;
+    -fx-border-color: -t-muted;
+}
+.check-box:disabled:selected .mark, .check-box:disabled:indeterminate .mark {
+    -fx-background-color: -t-disabled;
+}
 
 .primary-button, .send-button {
-    -fx-background-color: -t-accent;
-    -fx-border-color: -t-accent;
+    -fx-background-color: -t-action;
+    -fx-border-color: -t-action;
     -fx-text-fill: -t-strong-foreground;
     -fx-font-weight: 700;
 }
@@ -251,8 +290,8 @@
 }
 
 .primary-button:hover, .send-button:hover {
-    -fx-background-color: -t-accent-strong;
-    -fx-border-color: -t-accent-strong;
+    -fx-background-color: -t-action-hover;
+    -fx-border-color: -t-action-hover;
 }
 
 .ghost-button, .subtle-button {
@@ -304,6 +343,26 @@
 .combo-box .list-cell {
     -fx-text-fill: -t-text;
 }
+
+.combo-box .arrow-button, .menu-button .arrow-button {
+    -fx-background-color: transparent;
+}
+.combo-box .arrow, .menu-button .arrow {
+    -fx-background-color: -t-muted;
+}
+.combo-box:disabled, .text-field:disabled, .password-field:disabled,
+.text-area:disabled, .search-field:disabled {
+    -fx-opacity: 1;
+    -fx-background-color: -t-surface;
+    -fx-control-inner-background: -t-surface;
+    -fx-border-color: -t-border;
+    -fx-text-fill: -t-disabled;
+    -fx-prompt-text-fill: -t-disabled;
+}
+.combo-box:disabled .list-cell { -fx-text-fill: -t-disabled; }
+.combo-box:disabled .arrow { -fx-background-color: -t-disabled; }
+.text-area:disabled .text, .text-field:disabled .text,
+.password-field:disabled .text { -fx-fill: -t-disabled; }
 
 .combo-box-popup .list-view, .list-view {
     -fx-background-color: -t-panel;
@@ -411,7 +470,7 @@
 }
 
 .table-row-cell:odd {
-    -fx-background-color: derive(-t-panel, 2%);
+    -fx-background-color: -t-row-alternate;
 }
 
 .table-row-cell:empty {
@@ -477,7 +536,7 @@
 }
 
 .message-user {
-    -fx-background-color: -t-elevated;
+    -fx-background-color: -t-message-user;
 }
 
 .message-assistant {
@@ -584,7 +643,7 @@
 }
 
 .approval-card {
-    -fx-background-color: -t-accent-soft;
+    -fx-background-color: -t-approval-surface;
     -fx-border-color: -t-accent;
     -fx-padding: 14;
 }
@@ -744,31 +803,33 @@
     -fx-text-fill: -t-text;
 }
 .library-home.active {
-    -fx-background-color: -t-elevated;
-    -fx-text-fill: -t-text;
+    -fx-background-color: -t-library-selected;
+    -fx-text-fill: -t-library-selected-foreground;
     -fx-font-weight: 600;
 }
 .library-home.active .icon .icon-stroke,
 .library-nav-item.library-home.active .icon .icon-stroke {
-    -fx-stroke: -t-text;
+    -fx-stroke: -t-library-selected-foreground;
 }
 .library-home.active .icon .icon-fill,
 .library-nav-item.library-home.active .icon .icon-fill {
-    -fx-fill: -t-text;
+    -fx-fill: -t-library-selected-foreground;
 }
 .library-nav-item.library-home.active {
-    -fx-background-color: -t-elevated;
-    -fx-text-fill: -t-text;
+    -fx-background-color: -t-library-selected;
+    -fx-text-fill: -t-library-selected-foreground;
 }
 .library-nav-item.active {
-    -fx-background-color: -t-elevated;
-    -fx-text-fill: -t-text;
+    -fx-background-color: -t-library-selected;
+    -fx-text-fill: -t-library-selected-foreground;
     -fx-font-weight: 600;
 }
-.library-nav-item.active .icon .icon-stroke { -fx-stroke: -t-accent; }
+.library-nav-item.active .icon .icon-stroke {
+    -fx-stroke: -t-library-selected-foreground;
+}
 .library-nav-item.active .icon .icon-fill {
-    -fx-stroke: -t-accent;
-    -fx-fill: -t-accent;
+    -fx-stroke: -t-library-selected-foreground;
+    -fx-fill: -t-library-selected-foreground;
 }
 .library-tab {
     -fx-background-color: transparent;
@@ -778,7 +839,10 @@
     -fx-min-height: 34;
     -fx-font-size: 12px;
 }
-.library-tab:selected { -fx-background-color: -t-accent; -fx-text-fill: -t-strong-foreground; }
+.library-tab:selected {
+    -fx-background-color: -t-nav-selected;
+    -fx-text-fill: -t-strong-foreground;
+}
 .library-header {
     -fx-border-color: transparent transparent -t-border transparent;
     -fx-border-width: 0 0 1 0;
