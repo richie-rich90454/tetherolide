@@ -687,15 +687,16 @@
     -fx-font-weight: 600;
 }
 .library-home.active .icon .icon-stroke,
-.library-home.active .icon .icon-fill { -fx-stroke: -t-strong-foreground; -fx-fill: -t-strong-foreground; }
+.library-nav-item.library-home.active .icon .icon-stroke {
+    -fx-stroke: -t-strong-foreground;
+}
+.library-home.active .icon .icon-fill,
+.library-nav-item.library-home.active .icon .icon-fill {
+    -fx-fill: -t-strong-foreground;
+}
 .library-nav-item.library-home.active {
     -fx-background-color: -t-accent;
     -fx-text-fill: -t-strong-foreground;
-}
-.library-nav-item.library-home.active .icon .icon-stroke,
-.library-nav-item.library-home.active .icon .icon-fill {
-    -fx-stroke: -t-strong-foreground;
-    -fx-fill: -t-strong-foreground;
 }
 .library-nav-item.active {
     -fx-background-color: -t-elevated;
