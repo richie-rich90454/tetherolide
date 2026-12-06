@@ -319,10 +319,7 @@ public class ThemeStylesTest {
                 "-t-library-selected-foreground"), rootToken(stylesheet,
                     "-t-library-selected")) >= 4.5,
                 "The selected Library destination must remain readable");
-            Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
-                "-t-library-selected-foreground"), rootToken(stylesheet,
-                    "-t-library-selected")) >= 4.5,
-                "Selected category icons must remain readable on their selected surface");
+            assertLibraryIconRules(stylesheet, ".library-nav-item.active");
             Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
                 "-t-library-selected"), rootToken(stylesheet, "-t-bg")) >= 3.0,
                 "A selected Library row must be visually distinct from its background");
@@ -334,6 +331,31 @@ public class ThemeStylesTest {
             Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
                 "-t-strong-foreground"), rootToken(stylesheet, "-t-action")) >= 4.5,
                 "Primary action icons and labels must contrast with their shared fill");
+        }
+    }
+
+    @Test
+    public void popupsDialogsAndSelectedRowsUseReadableThemeTokens() throws IOException {
+        for (String stylesheet : new String[] {read(BASE_CSS), lightStylesheet()}) {
+            Assertions.assertEquals("-t-panel", declaration(rule(stylesheet,
+                ".dialog-pane"), "-fx-background-color"));
+            Assertions.assertEquals("-t-border", declaration(rule(stylesheet,
+                ".dialog-pane"), "-fx-border-color"));
+            Assertions.assertEquals("-t-text", declaration(rule(stylesheet,
+                ".dialog-pane .label"), "-fx-text-fill"));
+            Assertions.assertEquals("-t-panel", declaration(rule(stylesheet,
+                ".context-menu"), "-fx-background-color"));
+            Assertions.assertEquals("-t-text", declaration(rule(stylesheet,
+                ".menu-item .label"), "-fx-text-fill"));
+            Assertions.assertEquals("-t-elevated", declaration(rule(stylesheet,
+                ".menu-item:hover"), "-fx-background-color"));
+            Assertions.assertEquals("-t-accent-soft", declaration(rule(stylesheet,
+                ".table-row-cell:selected"), "-fx-background-color"));
+            Assertions.assertEquals("-t-text", declaration(rule(stylesheet,
+                ".table-row-cell:selected .table-cell"), "-fx-text-fill"));
+            Assertions.assertTrue(contrastRatio(rootToken(stylesheet, "-t-text"),
+                rootToken(stylesheet, "-t-accent-soft")) >= 4.5,
+                "Selected table rows must preserve readable text in both themes");
         }
     }
 
