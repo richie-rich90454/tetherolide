@@ -1,6 +1,7 @@
 package com.tetherolide.knowledge;
 
 import com.tetherolide.domain.Ids;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -9,6 +10,9 @@ import java.util.UUID;
 public class KnowledgeService {
 
     public static final int DEFAULT_SNIPPET_CHARS = 240;
+    public static final int DEFAULT_PAGE_SIZE = 4000;
+    public static final int MAX_PAGE_SIZE = 100000;
+    public static final int MAX_BULK_ITEMS = 1000;
 
     private final KnowledgeRepository repository;
 
@@ -97,6 +101,91 @@ public class KnowledgeService {
 
     public int delete(UUID id) {
         return this.repository.delete(id);
+    }
+
+    /** Streams active items to a sink without loading the whole library first. */
+    public void exportAll(int pageSize, KnowledgeRepository.ExportSink sink) {
+        this.repository.exportAll(pageSize, sink);
+    }
+
+    /** Returns one bounded window of an item's text for a paged preview. */
+    public KnowledgePage page(UUID id, int offset, int pageSize) {
+        int size = pageSize <= 0 ? DEFAULT_PAGE_SIZE : Math.min(pageSize, MAX_PAGE_SIZE);
+        KnowledgeItem item = this.repository.find(id);
+        if (item == null) {
+            return new KnowledgePage("", 0, size, 0);
+        }
+        String text = item.getText();
+        int start = Math.max(0, Math.min(offset, text.length()));
+        int end = Math.min(text.length(), start + size);
+        return new KnowledgePage(text.substring(start, end), start, size, text.length());
+    }
+
+    /** Deletes the selected items and returns how many really existed. */
+    public int deleteAll(List<UUID> ids) {
+        int deleted = 0;
+        List<UUID> bounded = bounded(ids);
+        for (int index = 0; index < bounded.size(); index++) {
+            deleted += this.repository.delete(bounded.get(index));
+        }
+        return deleted;
+    }
+
+    /** Archives or restores the selected items and returns how many changed. */
+    public int archiveAll(List<UUID> ids, boolean archived) {
+        int changed = 0;
+        List<UUID> bounded = bounded(ids);
+        for (int index = 0; index < bounded.size(); index++) {
+            if (this.repository.setArchived(bounded.get(index), archived)) {
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    /** Adds one tag to each selected item, skipping duplicates, and returns how many changed. */
+    public int addTagAll(List<UUID> ids, String tag) {
+        String clean = tag == null ? "" : tag.trim();
+        if (clean.length() == 0) {
+            return 0;
+        }
+        int changed = 0;
+        List<UUID> bounded = bounded(ids);
+        for (int index = 0; index < bounded.size(); index++) {
+            KnowledgeItem item = this.repository.find(bounded.get(index));
+            if (item == null || containsIgnoreCase(item.getTags(), clean)) {
+                continue;
+            }
+            ArrayList<String> tags = new ArrayList<String>(item.getTags());
+            tags.add(clean);
+            item.setTags(tags);
+            if (this.repository.update(item)) {
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private static List<UUID> bounded(List<UUID> ids) {
+        ArrayList<UUID> result = new ArrayList<UUID>();
+        if (ids == null) {
+            return result;
+        }
+        for (int index = 0; index < ids.size() && result.size() < MAX_BULK_ITEMS; index++) {
+            if (ids.get(index) != null) {
+                result.add(ids.get(index));
+            }
+        }
+        return result;
+    }
+
+    private static boolean containsIgnoreCase(List<String> values, String target) {
+        for (int index = 0; index < values.size(); index++) {
+            if (values.get(index).equalsIgnoreCase(target)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public String snippet(String text, String query, int maxChars) {

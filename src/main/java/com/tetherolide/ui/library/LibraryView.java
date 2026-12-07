@@ -2,7 +2,12 @@ package com.tetherolide.ui.library;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.domain.ChatMessage;
+import com.tetherolide.knowledge.KnowledgeCollection;
+import com.tetherolide.knowledge.KnowledgeCollectionRepository;
+import com.tetherolide.knowledge.KnowledgeExporter;
+import com.tetherolide.knowledge.KnowledgeImporter;
 import com.tetherolide.knowledge.KnowledgeItem;
+import com.tetherolide.knowledge.KnowledgePage;
 import com.tetherolide.search.SearchHit;
 import com.tetherolide.search.SearchQuery;
 import com.tetherolide.ui.accessibility.FocusSupport;
@@ -12,7 +17,6 @@ import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.theme.ThemeManager;
-import com.tetherolide.provider.Json;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ChangeListener;
@@ -31,12 +35,17 @@ import javafx.scene.Scene;
 import javafx.scene.AccessibleRole;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.SelectionMode;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
@@ -65,6 +74,7 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.stage.WindowEvent;
 import javafx.util.Callback;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
@@ -78,7 +88,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -89,24 +98,33 @@ import java.util.concurrent.TimeUnit;
 public final class LibraryView {
 
     private static final int PAGE_SIZE = 25;
+    private static final int KNOWLEDGE_PAGE_SIZE = 4000;
     private static final KeyCombination SEARCH_SHORTCUT =
         KeyCombination.keyCombination("CTRL+K");
     private static final KeyCombination SEARCH_META_SHORTCUT =
         KeyCombination.keyCombination("META+K");
 
     private final AppState state;
+    private final KnowledgeCollectionRepository collections;
+    private final KnowledgeImporter importer = new KnowledgeImporter();
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
         new UiThreadFactory("library"), new ThreadPoolExecutor.AbortPolicy());
     private final BorderPane root = new BorderPane();
     private final VBox libraryNavigation = new VBox(4);
     private final VBox tagNavigation = new VBox(3);
+    private final VBox collectionNavigation = new VBox(3);
     private Button libraryHomeButton;
     private Button allItemsNavButton;
     private Button favoritesNavButton;
     private Button tagsNavButton;
+    private Button collectionsNavButton;
     private Button archivedNavButton;
     private MenuButton narrowFilterChoice;
+    private MenuButton bulkChoice;
+    private List<KnowledgeCollection> currentCollections = new ArrayList<KnowledgeCollection>();
+    private boolean collectionsExpanded;
+    private UUID selectedCollection;
     private final VBox mainWorkspace = new VBox(14);
     private final VBox rightRail = new VBox(12);
     private final HBox columns = new HBox(16);
@@ -174,6 +192,7 @@ public final class LibraryView {
 
     public LibraryView(AppState stateValue) {
         this.state = stateValue;
+        this.collections = new KnowledgeCollectionRepository(stateValue.getDatabase());
         buildControls();
         buildTables();
         buildWorkspace();
@@ -247,6 +266,18 @@ public final class LibraryView {
             queryField.requestFocus();
         } else if ("export".equals(command)) {
             exportLibrary();
+        } else if ("bulk-delete".equals(command)) {
+            bulkDelete();
+        } else if ("bulk-archive".equals(command)) {
+            bulkArchive(true);
+        } else if ("bulk-restore".equals(command)) {
+            bulkArchive(false);
+        } else if ("bulk-tag".equals(command)) {
+            bulkTag();
+        } else if ("bulk-collection".equals(command)) {
+            bulkAddToCollection();
+        } else if ("bulk-remove-collection".equals(command)) {
+            bulkRemoveFromCollection();
         }
     }
 
@@ -297,6 +328,7 @@ public final class LibraryView {
 
     private void buildTables() {
         knowledgeTable.setItems(knowledgeRows);
+        knowledgeTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         knowledgeTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         knowledgeTable.setPlaceholder(new Label("No knowledge entries match this view."));
         knowledgeTable.setAccessibleText("Knowledge entries");
@@ -518,6 +550,12 @@ public final class LibraryView {
         VBox.setVgrow(tableStack, Priority.ALWAYS);
     }
 
+    private MenuItem commandItem(String label, final String command) {
+        MenuItem item = new MenuItem(label);
+        item.setOnAction(action(command));
+        return item;
+    }
+
     private MenuItem sortItem(String label, final String sortKey) {
         final String displayedLabel = label;
         MenuItem item = new MenuItem(displayedLabel);
@@ -686,10 +724,20 @@ public final class LibraryView {
                 updateSidebarSelection();
             }
         });
+        collectionsNavButton = sidebarButton("Collections", "folder", new Runnable() {
+            public void run() {
+                collectionsExpanded = !collectionsExpanded;
+                collectionNavigation.setVisible(collectionsExpanded);
+                collectionNavigation.setManaged(collectionsExpanded);
+                updateSidebarSelection();
+            }
+        });
         libraryNavigation.getChildren().setAll(allItemsNavButton, favoritesNavButton,
-            tagsNavButton, archivedNavButton);
+            tagsNavButton, collectionsNavButton, archivedNavButton);
         tagNavigation.setVisible(false);
         tagNavigation.setManaged(false);
+        collectionNavigation.setVisible(false);
+        collectionNavigation.setManaged(false);
         Image mountain = new Image(getClass().getResource("/images/library-mountains.png")
             .toExternalForm());
         mountainImage.setImage(mountain);
@@ -697,7 +745,8 @@ public final class LibraryView {
         mountainImage.setFitHeight(100);
         mountainImage.setPreserveRatio(true);
         mountainImage.getStyleClass().add("library-mountain-art");
-        VBox navBody = new VBox(8, libraryHomeButton, libraryNavigation, tagNavigation);
+        VBox navBody = new VBox(8, libraryHomeButton, libraryNavigation, tagNavigation,
+            collectionNavigation);
         navBody.getStyleClass().add("library-sidebar-inner");
         navBody.setPadding(new Insets(0, 8, 8, 0));
         navBody.setMinWidth(168);
@@ -766,8 +815,20 @@ public final class LibraryView {
         newItemButton.setGraphic(AppIcons.create("plus"));
         newItemButton.setMinWidth(78);
         newItemButton.setAccessibleText("Add knowledge");
+        bulkChoice = new MenuButton("Bulk");
+        bulkChoice.getStyleClass().add("library-filter-choice");
+        bulkChoice.getItems().setAll(
+            commandItem("Add to collection", "bulk-collection"),
+            commandItem("Remove from collection", "bulk-remove-collection"),
+            commandItem("Add tag", "bulk-tag"),
+            new javafx.scene.control.SeparatorMenuItem(),
+            commandItem("Archive selected", "bulk-archive"),
+            commandItem("Restore selected", "bulk-restore"),
+            new javafx.scene.control.SeparatorMenuItem(),
+            commandItem("Delete selected", "bulk-delete"));
+        FocusSupport.install(bulkChoice, "Actions for selected entries");
         searchControl.setMinWidth(195);
-        HBox toolbar = new HBox(9, narrowFilterChoice, itemsTab, conversationsTab,
+        HBox toolbar = new HBox(9, narrowFilterChoice, itemsTab, conversationsTab, bulkChoice,
             Ui.spacer(), searchControl, newItemButton);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(searchControl, Priority.ALWAYS);
@@ -900,12 +961,24 @@ public final class LibraryView {
 
     private void applyFilter(String filter, boolean favoriteOnly, boolean archiveOnly,
                              String tag) {
+        selectedCollection = null;
+        applyFilterInternal(filter, favoriteOnly, archiveOnly, tag);
+    }
+
+    private void applyCollectionFilter(KnowledgeCollection collection) {
+        selectedCollection = collection.getId();
+        applyFilterInternal(collection.getName(), false, false, null);
+    }
+
+    private void applyFilterInternal(String filter, boolean favoriteOnly, boolean archiveOnly,
+                                     String tag) {
         conversationMode = false;
         itemsTab.setSelected(true);
         conversationsTab.setSelected(false);
         tableStack.getChildren().setAll(knowledgeTable);
         sortChoice.setDisable(false);
         narrowFilterChoice.setDisable(false);
+        bulkChoice.setDisable(false);
         formCard.setVisible(true);
         formCard.setManaged(true);
         newItemButton.setVisible(true);
@@ -958,6 +1031,7 @@ public final class LibraryView {
         tableStack.getChildren().setAll(value ? conversationTable : knowledgeTable);
         sortChoice.setDisable(value);
         narrowFilterChoice.setDisable(value);
+        bulkChoice.setDisable(value);
         formCard.setVisible(!value);
         formCard.setManaged(!value);
         newItemButton.setVisible(!value);
@@ -980,6 +1054,7 @@ public final class LibraryView {
         final String sort = sortKey();
         final boolean ascending = oldestFirst;
         final int resultOffset = offset;
+        final UUID resultCollection = selectedCollection;
         try {
             background.execute(new Runnable() {
                 public void run() {
@@ -1000,19 +1075,34 @@ public final class LibraryView {
                                 }
                             });
                         } else {
-                            final List<KnowledgeItem> items = state.getKnowledge().list(term,
-                                favoriteOnly, archiveOnly, tag, sort, ascending, PAGE_SIZE,
-                                resultOffset);
-                            final int count = state.getKnowledge().count(term, favoriteOnly,
-                                archiveOnly, tag);
+                            final UUID collection = resultCollection;
+                            final List<KnowledgeItem> items;
+                            final int count;
+                            if (collection != null) {
+                                items = collections.items(collection, term, tag, PAGE_SIZE,
+                                    resultOffset);
+                                count = collections.countItems(collection, term, tag);
+                            } else {
+                                items = state.getKnowledge().list(term, favoriteOnly,
+                                    archiveOnly, tag, sort, ascending, PAGE_SIZE, resultOffset);
+                                count = state.getKnowledge().count(term, favoriteOnly,
+                                    archiveOnly, tag);
+                            }
                             final int itemCount = state.getKnowledge().count(false, false, null);
                             final int favoriteCount = state.getKnowledge().count(true, false, null);
                             final int archivedCount = state.getKnowledge().count(false, true, null);
                             final List<String> tags = state.getKnowledge().tags();
+                            final List<KnowledgeCollection> collectionList =
+                                collections.list(KnowledgeCollectionRepository.MAX_PAGE_SIZE, 0);
+                            final List<Integer> collectionCounts = new ArrayList<Integer>();
+                            for (int index = 0; index < collectionList.size(); index++) {
+                                collectionCounts.add(Integer.valueOf(collections.countItems(
+                                    collectionList.get(index).getId())));
+                            }
                             Platform.runLater(new Runnable() {
                                 public void run() {
                                     applyKnowledgePage(items, count, itemCount, favoriteCount,
-                                        archivedCount, tags);
+                                        archivedCount, tags, collectionList, collectionCounts);
                                 }
                             });
                         }
@@ -1032,7 +1122,9 @@ public final class LibraryView {
     }
 
     private void applyKnowledgePage(List<KnowledgeItem> items, int count, int itemCount,
-                                    int favoriteCount, int archivedCount, List<String> tags) {
+                                    int favoriteCount, int archivedCount, List<String> tags,
+                                    List<KnowledgeCollection> collectionList,
+                                    List<Integer> collectionCounts) {
         requestRunning = false;
         UUID previousSelection = selectedKnowledge == null ? null : selectedKnowledge.getId();
         currentResultCount = count;
@@ -1045,6 +1137,7 @@ public final class LibraryView {
         favoritesNavButton.setText("Favorites   " + favoriteCount);
         archivedNavButton.setText("Archived   " + archivedCount);
         rebuildTagNavigation(tags);
+        rebuildCollectionNavigation(collectionList, collectionCounts);
         updatePagination(count, items.size());
         clearStatus();
         if (previousSelection != null) {
@@ -1124,6 +1217,124 @@ public final class LibraryView {
         narrowFilterChoice.setText("All items".equals(activeFilter) ? "Filter" : activeFilter);
         tagNavigation.getChildren().setAll(nodes);
         updateSidebarSelection();
+    }
+
+    private void rebuildCollectionNavigation(List<KnowledgeCollection> list,
+                                             List<Integer> counts) {
+        this.currentCollections = new ArrayList<KnowledgeCollection>(list);
+        ArrayList<javafx.scene.Node> nodes = new ArrayList<javafx.scene.Node>();
+        nodes.add(sidebarButton("New collection", "plus", new Runnable() {
+            public void run() {
+                createCollection();
+            }
+        }));
+        for (int index = 0; index < list.size(); index++) {
+            final KnowledgeCollection collection = list.get(index);
+            int count = index < counts.size() ? counts.get(index).intValue() : 0;
+            Button button = sidebarButton(collection.getName() + "   " + count, "folder",
+                new Runnable() {
+                    public void run() {
+                        applyCollectionFilter(collection);
+                    }
+                });
+            button.setContextMenu(collectionMenu(collection));
+            if (collection.getId().equals(selectedCollection)) {
+                button.getStyleClass().add("active");
+            }
+            nodes.add(button);
+        }
+        collectionNavigation.getChildren().setAll(nodes);
+    }
+
+    private ContextMenu collectionMenu(final KnowledgeCollection collection) {
+        MenuItem rename = new MenuItem("Rename collection");
+        rename.setOnAction(new EventHandler<ActionEvent>() {
+            public void handle(ActionEvent event) {
+                renameCollection(collection);
+            }
+        });
+        MenuItem delete = new MenuItem("Delete collection");
+        delete.setOnAction(new EventHandler<ActionEvent>() {
+            public void handle(ActionEvent event) {
+                deleteCollection(collection);
+            }
+        });
+        return new ContextMenu(rename, delete);
+    }
+
+    private void createCollection() {
+        String name = promptCollectionName("New collection", "Name the collection", "");
+        if (name == null) {
+            return;
+        }
+        final String value = name;
+        submit("Creating collection...", new Work() {
+            public void run() {
+                collections.create(value);
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        refresh();
+                    }
+                });
+            }
+        });
+    }
+
+    private void renameCollection(final KnowledgeCollection collection) {
+        String name = promptCollectionName("Rename collection", "New name",
+            collection.getName());
+        if (name == null) {
+            return;
+        }
+        final String value = name;
+        submit("Renaming collection...", new Work() {
+            public void run() {
+                collections.rename(collection.getId(), value);
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        refresh();
+                    }
+                });
+            }
+        });
+    }
+
+    private void deleteCollection(final KnowledgeCollection collection) {
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("Delete collection");
+        confirm.setHeaderText("Delete “" + collection.getName() + "”?");
+        confirm.setContentText("The entries stay in the library; only the collection is removed.");
+        ThemeManager.install(confirm, state);
+        if (!confirm.showAndWait().orElse(ButtonType.CANCEL).equals(ButtonType.OK)) {
+            return;
+        }
+        submit("Deleting collection...", new Work() {
+            public void run() {
+                collections.delete(collection.getId());
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        if (collection.getId().equals(selectedCollection)) {
+                            selectedCollection = null;
+                            applyFilter("All items", false, false, null);
+                        } else {
+                            refresh();
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private String promptCollectionName(String title, String label, String initial) {
+        TextInputDialog dialog = new TextInputDialog(initial);
+        dialog.setTitle(title);
+        dialog.setHeaderText(null);
+        dialog.setContentText(label);
+        dialog.initOwner(ownerWindow());
+        ThemeManager.install(dialog, state);
+        String value = dialog.showAndWait().orElse("");
+        String clean = value == null ? "" : value.trim();
+        return clean.length() == 0 ? null : clean;
     }
 
     private void applyArtworkTheme() {
@@ -1329,21 +1540,115 @@ public final class LibraryView {
         }
         selectedKnowledge = item;
         selectedHit = null;
-        Alert dialog = new Alert(Alert.AlertType.INFORMATION);
-        dialog.setTitle(item.getTitle());
+        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.setTitle(item.getTitle().length() == 0 ? "Knowledge entry" : item.getTitle());
         dialog.setHeaderText(item.getTitle());
-        Label metadata = Ui.muted(item.getSourceType() + " · Updated "
-            + formatDate(item.getUpdatedAt()) + " · " + joinTags(item.getTags()));
-        TextArea body = new TextArea(item.getText());
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        Label metadata = Ui.muted(item.getSourceType() + " · " + item.getSourceId()
+            + " · Updated " + formatDate(item.getUpdatedAt()) + " · " + joinTags(item.getTags()));
+        metadata.setWrapText(true);
+        TextArea body = new TextArea();
         body.setEditable(false);
         body.setWrapText(true);
         body.setPrefRowCount(16);
-        VBox content = new VBox(10, metadata, body);
-        content.setPrefWidth(640);
+        Label pageLabel = Ui.muted("");
+        Button previousPage = new Button("Previous");
+        Button nextPage = new Button("Next");
+        HBox paging = new HBox(8, pageLabel, Ui.spacer(), previousPage, nextPage);
+        paging.setAlignment(Pos.CENTER_LEFT);
+        VBox related = new VBox(6);
+        related.getChildren().add(Ui.muted("Related conversation messages"));
+        VBox content = new VBox(10, metadata, body, paging, related);
+        content.setPrefWidth(680);
         dialog.getDialogPane().setContent(content);
         dialog.initOwner(ownerWindow());
         ThemeManager.install(dialog, state);
+        PreviewPager pager = new PreviewPager(item.getId(), body, pageLabel,
+            previousPage, nextPage);
+        previousPage.setOnAction(new EventHandler<ActionEvent>() {
+            public void handle(ActionEvent event) {
+                loadPreviewPage(pager, Math.max(0, pager.offset - pager.pageSize));
+            }
+        });
+        nextPage.setOnAction(new EventHandler<ActionEvent>() {
+            public void handle(ActionEvent event) {
+                loadPreviewPage(pager, pager.offset + pager.pageSize);
+            }
+        });
+        loadPreviewPage(pager, 0);
+        loadRelatedHits(item, related);
         dialog.showAndWait();
+    }
+
+    private void loadPreviewPage(final PreviewPager pager, final int offset) {
+        submit("Loading preview...", new Work() {
+            public void run() {
+                final KnowledgePage page = state.getKnowledge().page(pager.itemId, offset,
+                    KNOWLEDGE_PAGE_SIZE);
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        pager.area.setText(page.getText());
+                        pager.label.setText("Page " + page.getPageNumber() + " of "
+                            + page.getPageCount() + " · " + page.getTotalLength() + " chars");
+                        pager.offset = page.getOffset();
+                        pager.pageSize = page.getPageSize();
+                        pager.previous.setDisable(!page.hasPrevious());
+                        pager.next.setDisable(!page.hasNext());
+                    }
+                });
+            }
+        });
+    }
+
+    private void loadRelatedHits(final KnowledgeItem item, final VBox box) {
+        final String query = item.getTitle().trim();
+        if (query.length() == 0) {
+            return;
+        }
+        submit("Finding related messages...", new Work() {
+            public void run() {
+                SearchQuery search = new SearchQuery();
+                search.setText(query);
+                search.setLimit(5);
+                final List<SearchHit> hits = state.getSearch().search(search);
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        if (hits.isEmpty()) {
+                            box.getChildren().add(Ui.muted("No related messages found."));
+                            return;
+                        }
+                        for (int index = 0; index < hits.size(); index++) {
+                            SearchHit hit = hits.get(index);
+                            Label row = new Label("· " + hit.getSnippet());
+                            row.setWrapText(true);
+                            row.getStyleClass().add("library-tag");
+                            box.getChildren().add(row);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private final class PreviewPager {
+        private final UUID itemId;
+        private final TextArea area;
+        private final Label label;
+        private final Button previous;
+        private final Button next;
+        private int offset;
+        private int pageSize;
+
+        private PreviewPager(UUID itemId, TextArea area, Label label, Button previous,
+                             Button next) {
+            this.itemId = itemId;
+            this.area = area;
+            this.label = label;
+            this.previous = previous;
+            this.next = next;
+            this.offset = 0;
+            this.pageSize = KNOWLEDGE_PAGE_SIZE;
+        }
     }
 
     private void showConversation(final SearchHit hit) {
@@ -1496,150 +1801,294 @@ public final class LibraryView {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Import knowledge files");
         chooser.getExtensionFilters().addAll(
-            new FileChooser.ExtensionFilter("Text and JSON", "*.txt", "*.md", "*.markdown", "*.json"),
+            new FileChooser.ExtensionFilter("Documents",
+                "*.txt", "*.md", "*.markdown", "*.pdf", "*.json", "*.csv"),
             new FileChooser.ExtensionFilter("All files", "*.*"));
         List<java.io.File> files = chooser.showOpenMultipleDialog(ownerWindow());
         if (files == null || files.isEmpty()) {
             return;
         }
-        final List<java.io.File> selectedFiles = new ArrayList<java.io.File>(files);
-        submit("Importing " + selectedFiles.size() + " file(s)...", new Work() {
+        final List<Path> paths = new ArrayList<Path>();
+        for (int index = 0; index < files.size(); index++) {
+            paths.add(files.get(index).toPath());
+        }
+        submit("Importing " + paths.size() + " file(s)...", new Work() {
             public void run() throws Exception {
-                ArrayList<KnowledgeItem> importedItems = new ArrayList<KnowledgeItem>();
-                for (int index = 0; index < selectedFiles.size(); index++) {
-                    importedItems.addAll(parseImportFile(selectedFiles.get(index)));
-                }
+                List<KnowledgeItem> importedItems = importer.importFiles(paths);
                 state.getKnowledge().addAll(importedItems);
                 final int count = importedItems.size();
                 Platform.runLater(new Runnable() {
                     public void run() {
                         applyFilter("All items", false, false, null);
-                        showSuccess(
-                            "Imported " + count + " knowledge item(s).");
+                        showSuccess("Imported " + count + " knowledge item(s).");
                     }
                 });
             }
         });
-    }
-
-    private List<KnowledgeItem> parseImportFile(java.io.File file) throws IOException {
-        String fileName = file.getName();
-        String lower = fileName.toLowerCase(Locale.ROOT);
-        String source = lower.endsWith(".md") || lower.endsWith(".markdown")
-            ? "markdown" : lower.endsWith(".json") ? "import" : "text";
-        String body = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        ArrayList<KnowledgeItem> parsed = new ArrayList<KnowledgeItem>();
-        if (lower.endsWith(".json")) {
-            String itemsJson = Json.field(body, "items");
-            if (itemsJson.length() == 0) {
-                throw new IOException("JSON file has no items array: " + fileName);
-            }
-            List<String> items = Json.elements(itemsJson);
-            for (int index = 0; index < items.size(); index++) {
-                Map<String, String> fields = Json.object(items.get(index));
-                KnowledgeItem item = new KnowledgeItem();
-                item.setTitle(valueOr(fields.get("title"), fileName));
-                item.setSourceType(valueOr(fields.get("sourceType"), "import"));
-                item.setSourceId(fields.get("sourceId"));
-                item.setText(fields.get("text"));
-                item.setTags(parseTagArray(fields.get("tags")));
-                item.setFavorite(Json.bool(fields.get("favorite")));
-                item.setArchived(Json.bool(fields.get("archived")));
-                item.setCreatedAt(Json.number(fields.get("createdAt"), System.currentTimeMillis()));
-                parsed.add(item);
-            }
-            return parsed;
-        }
-        KnowledgeItem item = new KnowledgeItem();
-        item.setTitle(stripExtension(fileName));
-        item.setSourceType(source);
-        item.setSourceId(file.toPath().toAbsolutePath().toString());
-        item.setText(body);
-        item.setTags(new ArrayList<String>());
-        parsed.add(item);
-        return parsed;
-    }
-
-    private List<String> parseTagArray(String json) throws IOException {
-        ArrayList<String> tags = new ArrayList<String>();
-        if (json == null || json.length() == 0) {
-            return tags;
-        }
-        List<String> values = Json.elements(json);
-        tags.addAll(values);
-        return tags;
     }
 
     private void exportLibrary() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Export knowledge library");
-        chooser.setInitialFileName("tetherolide-library.json");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+        chooser.setTitle(selectedCollection == null
+            ? "Export knowledge library" : "Export collection");
+        chooser.setInitialFileName(selectedCollection == null
+            ? "tetherolide-library.json" : "tetherolide-collection.json");
+        chooser.getExtensionFilters().addAll(
+            new FileChooser.ExtensionFilter("JSON", "*.json"),
+            new FileChooser.ExtensionFilter("Markdown", "*.md"));
         java.io.File file = chooser.showSaveDialog(ownerWindow());
         if (file == null) {
             return;
         }
+        final Path target = file.toPath();
+        final boolean markdown = file.getName().toLowerCase(Locale.ROOT).endsWith(".md");
+        final UUID collection = selectedCollection;
         submit("Preparing library export...", new Work() {
             public void run() throws Exception {
-                List<KnowledgeItem> all =
-                    new ArrayList<KnowledgeItem>(state.getKnowledge().listAll());
-                all.addAll(state.getKnowledge().list(false, true, null, "updated", false,
-                    Integer.MAX_VALUE, 0));
-                String json = exportJson(all);
-                writeExportAtomically(file.toPath(), json);
+                final int count = exportTo(target, markdown, collection);
                 Platform.runLater(new Runnable() {
                     public void run() {
-                        showSuccess(
-                            "Exported " + all.size() + " entries to " + file.getName() + ".");
+                        showSuccess("Exported " + count + " entries to "
+                            + target.getFileName() + ".");
                     }
                 });
             }
         });
     }
 
-    private void writeExportAtomically(Path target, String contents) throws IOException {
+    /** Streams items into a temporary file, then moves it over the target. */
+    private int exportTo(Path target, boolean markdown, UUID collection) throws IOException {
         Path destination = target.toAbsolutePath();
         Path parent = destination.getParent();
         Path temporary = Files.createTempFile(parent, "tetherolide-export-", ".tmp");
+        int count = 0;
         try {
-            Files.write(temporary, contents.getBytes(StandardCharsets.UTF_8));
+            BufferedWriter writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8);
             try {
-                Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException unsupported) {
-                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
-            } catch (FileAlreadyExistsException targetExists) {
-                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+                KnowledgeExporter exporter = markdown
+                    ? KnowledgeExporter.markdown(writer) : KnowledgeExporter.json(writer);
+                if (collection == null) {
+                    state.getKnowledge().exportAll(200, exporter.sink());
+                } else {
+                    collections.exportCollection(collection, 200, exporter.sink());
+                }
+                count = exporter.finish();
+            } finally {
+                writer.close();
             }
-        } finally {
+        } catch (IOException error) {
             Files.deleteIfExists(temporary);
+            throw error;
+        }
+        moveAtomically(temporary, destination);
+        return count;
+    }
+
+    private void moveAtomically(Path temporary, Path destination) throws IOException {
+        try {
+            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+        } catch (FileAlreadyExistsException targetExists) {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
-    private String exportJson(List<KnowledgeItem> items) {
-        StringBuilder output = new StringBuilder("{\"format\":1,\"items\":[");
-        for (int index = 0; index < items.size(); index++) {
-            if (index > 0) {
-                output.append(',');
-            }
-            KnowledgeItem item = items.get(index);
-            output.append("{\"title\":").append(Json.quote(item.getTitle()));
-            output.append(",\"sourceType\":").append(Json.quote(item.getSourceType()));
-            output.append(",\"sourceId\":").append(Json.quote(item.getSourceId()));
-            output.append(",\"text\":").append(Json.quote(item.getText()));
-            output.append(",\"createdAt\":").append(item.getCreatedAt());
-            output.append(",\"favorite\":").append(item.isFavorite());
-            output.append(",\"archived\":").append(item.isArchived());
-            output.append(",\"tags\":[");
-            for (int tagIndex = 0; tagIndex < item.getTags().size(); tagIndex++) {
-                if (tagIndex > 0) {
-                    output.append(',');
-                }
-                output.append(Json.quote(item.getTags().get(tagIndex)));
-            }
-            output.append("]}");
+    private List<KnowledgeItem> selectedItems() {
+        ArrayList<KnowledgeItem> items = new ArrayList<KnowledgeItem>();
+        items.addAll(knowledgeTable.getSelectionModel().getSelectedItems());
+        return items;
+    }
+
+    private List<UUID> selectedIds(List<KnowledgeItem> selected) {
+        ArrayList<UUID> ids = new ArrayList<UUID>();
+        for (int index = 0; index < selected.size(); index++) {
+            ids.add(selected.get(index).getId());
         }
-        return output.append("]}").toString();
+        return ids;
+    }
+
+    private boolean confirm(String title, String header, String text) {
+        Alert dialog = new Alert(Alert.AlertType.CONFIRMATION);
+        dialog.setTitle(title);
+        dialog.setHeaderText(header);
+        dialog.setContentText(text);
+        dialog.initOwner(ownerWindow());
+        ThemeManager.install(dialog, state);
+        return dialog.showAndWait().orElse(ButtonType.CANCEL).equals(ButtonType.OK);
+    }
+
+    private void bulkDelete() {
+        List<KnowledgeItem> selected = selectedItems();
+        if (selected.isEmpty()) {
+            showError("Select one or more entries first.");
+            return;
+        }
+        if (!confirm("Delete entries", "Delete " + selected.size() + " selected entries?",
+                "This removes the entries and their search index.")) {
+            return;
+        }
+        final List<UUID> ids = selectedIds(selected);
+        submit("Deleting entries...", new Work() {
+            public void run() {
+                final int changed = state.getKnowledge().deleteAll(ids);
+                collections.invalidate();
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        selectedKnowledge = null;
+                        clearForm();
+                        refresh();
+                        showSuccess("Deleted " + changed + " of " + ids.size()
+                            + " selected entries.");
+                    }
+                });
+            }
+        });
+    }
+
+    private void bulkArchive(final boolean archived) {
+        List<KnowledgeItem> selected = selectedItems();
+        if (selected.isEmpty()) {
+            showError("Select one or more entries first.");
+            return;
+        }
+        String verb = archived ? "Archive" : "Restore";
+        if (!confirm(verb + " entries", verb + " " + selected.size() + " selected entries?",
+                archived ? "Archived entries leave the main library view."
+                    : "Restored entries return to the main library view.")) {
+            return;
+        }
+        final List<UUID> ids = selectedIds(selected);
+        submit(verb + " entries...", new Work() {
+            public void run() {
+                final int changed = state.getKnowledge().archiveAll(ids, archived);
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        refresh();
+                        showSuccess(changed + " of " + ids.size() + " selected entries "
+                            + (archived ? "archived." : "restored."));
+                    }
+                });
+            }
+        });
+    }
+
+    private void bulkTag() {
+        List<KnowledgeItem> selected = selectedItems();
+        if (selected.isEmpty()) {
+            showError("Select one or more entries first.");
+            return;
+        }
+        TextInputDialog dialog = new TextInputDialog("");
+        dialog.setTitle("Add tag");
+        dialog.setHeaderText(null);
+        dialog.setContentText("Tag for " + selected.size() + " selected entries");
+        dialog.initOwner(ownerWindow());
+        ThemeManager.install(dialog, state);
+        String tag = dialog.showAndWait().orElse("").trim();
+        if (tag.length() == 0) {
+            return;
+        }
+        final String value = tag;
+        final List<UUID> ids = selectedIds(selected);
+        submit("Tagging entries...", new Work() {
+            public void run() {
+                final int changed = state.getKnowledge().addTagAll(ids, value);
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        refresh();
+                        showSuccess("Tagged " + changed + " of " + ids.size()
+                            + " selected entries with “" + value + "”.");
+                    }
+                });
+            }
+        });
+    }
+
+    private void bulkAddToCollection() {
+        List<KnowledgeItem> selected = selectedItems();
+        if (selected.isEmpty()) {
+            showError("Select one or more entries first.");
+            return;
+        }
+        if (currentCollections.isEmpty()) {
+            showError("Create a collection first.");
+            return;
+        }
+        ArrayList<String> names = new ArrayList<String>();
+        for (int index = 0; index < currentCollections.size(); index++) {
+            names.add(currentCollections.get(index).getName());
+        }
+        ChoiceDialog<String> dialog = new ChoiceDialog<String>(names.get(0), names);
+        dialog.setTitle("Add to collection");
+        dialog.setHeaderText(null);
+        dialog.setContentText("Collection");
+        dialog.initOwner(ownerWindow());
+        ThemeManager.install(dialog, state);
+        String chosen = dialog.showAndWait().orElse("");
+        KnowledgeCollection target = null;
+        for (int index = 0; index < currentCollections.size(); index++) {
+            if (currentCollections.get(index).getName().equals(chosen)) {
+                target = currentCollections.get(index);
+                break;
+            }
+        }
+        if (target == null) {
+            return;
+        }
+        final KnowledgeCollection collection = target;
+        final List<UUID> ids = selectedIds(selected);
+        submit("Adding to collection...", new Work() {
+            public void run() {
+                int added = 0;
+                for (int index = 0; index < ids.size(); index++) {
+                    if (collections.addItem(collection.getId(), ids.get(index))) {
+                        added++;
+                    }
+                }
+                final int count = added;
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        refresh();
+                        showSuccess("Added " + count + " of " + ids.size()
+                            + " entries to “" + collection.getName() + "”.");
+                    }
+                });
+            }
+        });
+    }
+
+    private void bulkRemoveFromCollection() {
+        if (selectedCollection == null) {
+            showError("Open a collection first.");
+            return;
+        }
+        List<KnowledgeItem> selected = selectedItems();
+        if (selected.isEmpty()) {
+            showError("Select one or more entries first.");
+            return;
+        }
+        final UUID collectionId = selectedCollection;
+        final List<UUID> ids = selectedIds(selected);
+        submit("Removing from collection...", new Work() {
+            public void run() {
+                int removed = 0;
+                for (int index = 0; index < ids.size(); index++) {
+                    if (collections.removeItem(collectionId, ids.get(index))) {
+                        removed++;
+                    }
+                }
+                final int count = removed;
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        refresh();
+                        showSuccess("Removed " + count + " of " + ids.size()
+                            + " entries from the collection.");
+                    }
+                });
+            }
+        });
     }
 
     private void submit(String activity, Work work) {
@@ -1743,15 +2192,6 @@ public final class LibraryView {
         }
         String firstLine = text.trim().split("\\R", 2)[0].trim();
         return firstLine.length() > 68 ? firstLine.substring(0, 65) + "..." : firstLine;
-    }
-
-    private String valueOr(String value, String fallback) {
-        return value == null || value.length() == 0 ? fallback : value;
-    }
-
-    private String stripExtension(String fileName) {
-        int dot = fileName.lastIndexOf('.');
-        return dot <= 0 ? fileName : fileName.substring(0, dot);
     }
 
     private class ResponsiveListener implements ChangeListener<Number> {
