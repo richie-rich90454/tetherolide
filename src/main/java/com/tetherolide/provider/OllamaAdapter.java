@@ -13,6 +13,7 @@ import java.io.StringWriter;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,19 +92,22 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
         }
     }
 
-    private String requestBody(InferenceRequest request) throws IOException {
+    private String requestBody(InferenceRequest request, List<String> mediaNotes)
+            throws IOException {
         StringWriter output = new StringWriter();
         JsonGenerator generator = Json.factory().createGenerator(output);
         try {
             generator.writeStartObject();
             generator.writeStringField("model", request.getModelId());
             generator.writeArrayFieldStart("messages");
+            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
             List<RequestMessage> messages = request.getMessages();
             for (int index = 0; index < messages.size(); index++) {
                 RequestMessage message = messages.get(index);
                 generator.writeStartObject();
                 generator.writeStringField("role", message.getRole());
                 generator.writeStringField("content", message.getContent());
+                writeImages(generator, message, mediaBudget, mediaNotes);
                 if (message.getToolCalls().size() > 0) {
                     generator.writeArrayFieldStart("tool_calls");
                     for (int callIndex = 0; callIndex < message.getToolCalls().size(); callIndex++) {
@@ -148,6 +152,31 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
             generator.close();
         }
         return output.toString();
+    }
+
+    /** Ollama carries images only, as base64 strings next to the text content. */
+    private void writeImages(JsonGenerator generator, RequestMessage message,
+            RequestMessage.MediaBudget budget, List<String> notes) throws IOException {
+        List<RequestMessage.MediaPart> accepted = RequestMessage.planMedia(
+                message.getMediaParts(), RequestMessage.MEDIA_IMAGE, "ollama", budget, notes);
+        ArrayList<RequestMessage.MediaPart> images = new ArrayList<RequestMessage.MediaPart>();
+        for (int index = 0; index < accepted.size(); index++) {
+            RequestMessage.MediaPart part = accepted.get(index);
+            if (part.hasData()) {
+                images.add(part);
+            } else {
+                notes.add(RequestMessage.skippedNote(part,
+                        "ollama images need inline data"));
+            }
+        }
+        if (images.size() == 0) {
+            return;
+        }
+        generator.writeArrayFieldStart("images");
+        for (int index = 0; index < images.size(); index++) {
+            generator.writeString(images.get(index).base64());
+        }
+        generator.writeEndArray();
     }
 
     private String decodeNdjson(InputStream stream, HttpInferenceHandle handle,
@@ -303,6 +332,7 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
         private final HttpInferenceHandle handle;
         private final InferenceRequest request;
         private final StreamListener listener;
+        private final ArrayList<String> mediaNotes = new ArrayList<String>();
         private String finishReason = "";
 
         ExecuteJob(HttpInferenceHandle value, InferenceRequest inference, StreamListener output) {
@@ -319,8 +349,8 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
                 String secret = ProviderHttp.secret(credentials, request.getAccount());
                 HttpRequest.Builder builder = ProviderHttp.authorized(target, secret, "Authorization")
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(request),
-                                StandardCharsets.UTF_8));
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                requestBody(request, mediaNotes), StandardCharsets.UTF_8));
                 HttpResponse<InputStream> response = ProviderHttp.send(builder.build());
                 InputStream stream = response.body();
                 handle.setResponseStream(stream);
@@ -343,7 +373,8 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
                 if (succeeded && !handle.isCancellationRequested()) {
                     InferenceChunk done = new InferenceChunk();
                     done.setType(InferenceChunk.DONE);
-                    done.setFinishReason(finishReason);
+                    done.setFinishReason(
+                            RequestMessage.withMediaNotes(finishReason, mediaNotes));
                     emit(done, handle, listener);
                     listener.onComplete();
                 }

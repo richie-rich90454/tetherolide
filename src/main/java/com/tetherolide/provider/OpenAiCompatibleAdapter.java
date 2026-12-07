@@ -93,13 +93,15 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
         }
     }
 
-    private String requestBody(InferenceRequest request) throws IOException {
+    private String requestBody(InferenceRequest request, List<String> mediaNotes)
+            throws IOException {
         StringWriter output = new StringWriter();
         JsonGenerator generator = Json.factory().createGenerator(output);
         try {
             generator.writeStartObject();
             generator.writeStringField("model", request.getModelId());
             generator.writeArrayFieldStart("messages");
+            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
             String system = request.getSystemInstruction();
             if (system != null && system.length() > 0) {
                 generator.writeStartObject();
@@ -117,7 +119,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                 RequestMessage message = messages.get(index);
                 generator.writeStartObject();
                 generator.writeStringField("role", message.getRole());
-                generator.writeStringField("content", message.getContent());
+                writeContent(generator, message, mediaBudget, mediaNotes);
                 if ("tool".equals(message.getRole())) {
                     generator.writeStringField("tool_call_id", message.getToolCallId());
                     if (message.getToolName().length() > 0) {
@@ -162,6 +164,104 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
             generator.close();
         }
         return output.toString();
+    }
+
+    /**
+     * Writes a plain string content when there is no media, otherwise a content
+     * array. Unsupported parts are recorded in the media notes.
+     */
+    private void writeContent(JsonGenerator generator, RequestMessage message,
+            RequestMessage.MediaBudget budget, List<String> notes) throws IOException {
+        List<RequestMessage.MediaPart> parts = message.getMediaParts();
+        if (parts.size() == 0) {
+            generator.writeStringField("content", message.getContent());
+            return;
+        }
+        if ("tool".equals(message.getRole())) {
+            for (int index = 0; index < parts.size(); index++) {
+                notes.add(RequestMessage.skippedNote(parts.get(index),
+                        "tool messages carry text content only"));
+            }
+            generator.writeStringField("content", message.getContent());
+            return;
+        }
+        List<RequestMessage.MediaPart> accepted = RequestMessage.planMedia(parts,
+                RequestMessage.MEDIA_IMAGE | RequestMessage.MEDIA_AUDIO
+                        | RequestMessage.MEDIA_DOCUMENT | RequestMessage.MEDIA_CODE,
+                "openai-compatible", budget, notes);
+        if (accepted.size() == 0) {
+            generator.writeStringField("content", message.getContent());
+            return;
+        }
+        generator.writeArrayFieldStart("content");
+        if (message.getContent() != null && message.getContent().length() > 0) {
+            generator.writeStartObject();
+            generator.writeStringField("type", "text");
+            generator.writeStringField("text", message.getContent());
+            generator.writeEndObject();
+        }
+        for (int index = 0; index < accepted.size(); index++) {
+            String note = writeOpenAiPart(generator, accepted.get(index));
+            if (note.length() > 0) {
+                notes.add(note);
+            }
+        }
+        generator.writeEndArray();
+    }
+
+    private String writeOpenAiPart(JsonGenerator generator, RequestMessage.MediaPart part)
+            throws IOException {
+        String kind = part.getKind();
+        if (RequestMessage.MediaPart.CODE.equals(kind)) {
+            generator.writeStartObject();
+            generator.writeStringField("type", "text");
+            generator.writeStringField("text", part.asText());
+            generator.writeEndObject();
+            return "";
+        }
+        if (RequestMessage.MediaPart.IMAGE.equals(kind)) {
+            String url = part.hasData() ? part.dataUrl()
+                    : (part.isUrlReference() ? part.getReference() : "");
+            if (url.length() == 0) {
+                return RequestMessage.skippedNote(part, "image has no inline data or URL");
+            }
+            generator.writeStartObject();
+            generator.writeStringField("type", "image_url");
+            generator.writeObjectFieldStart("image_url");
+            generator.writeStringField("url", url);
+            generator.writeEndObject();
+            generator.writeEndObject();
+            return "";
+        }
+        if (RequestMessage.MediaPart.AUDIO.equals(kind)) {
+            if (!part.hasData()) {
+                return RequestMessage.skippedNote(part, "audio needs inline data");
+            }
+            generator.writeStartObject();
+            generator.writeStringField("type", "input_audio");
+            generator.writeObjectFieldStart("input_audio");
+            generator.writeStringField("data", part.base64());
+            generator.writeStringField("format",
+                    RequestMessage.audioFormat(part.effectiveMediaType()));
+            generator.writeEndObject();
+            generator.writeEndObject();
+            return "";
+        }
+        if (RequestMessage.MediaPart.DOCUMENT.equals(kind)) {
+            if (!part.hasData()) {
+                return RequestMessage.skippedNote(part, "document needs inline data");
+            }
+            generator.writeStartObject();
+            generator.writeStringField("type", "file");
+            generator.writeObjectFieldStart("file");
+            generator.writeStringField("filename", part.displayName());
+            generator.writeStringField("file_data", part.dataUrl());
+            generator.writeEndObject();
+            generator.writeEndObject();
+            return "";
+        }
+        return RequestMessage.skippedNote(part,
+                "openai-compatible has no " + kind + " content part");
     }
 
     private boolean cacheMarkerRequested(InferenceRequest request) {
@@ -425,6 +525,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
         private final HttpInferenceHandle handle;
         private final InferenceRequest request;
         private final StreamListener listener;
+        private final ArrayList<String> mediaNotes = new ArrayList<String>();
         private String finishReason = "";
 
         ExecuteJob(HttpInferenceHandle value, InferenceRequest inference, StreamListener output) {
@@ -441,8 +542,8 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                 String secret = ProviderHttp.secret(credentials, request.getAccount());
                 HttpRequest call = ProviderHttp.authorized(target, secret, "Authorization")
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(request),
-                                StandardCharsets.UTF_8))
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                requestBody(request, mediaNotes), StandardCharsets.UTF_8))
                         .build();
                 HttpResponse<InputStream> response = ProviderHttp.send(call);
                 InputStream stream = response.body();
@@ -470,7 +571,8 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                 if (succeeded && !handle.isCancellationRequested()) {
                     InferenceChunk done = new InferenceChunk();
                     done.setType(InferenceChunk.DONE);
-                    done.setFinishReason(finishReason);
+                    done.setFinishReason(
+                            RequestMessage.withMediaNotes(finishReason, mediaNotes));
                     emit(done, handle, listener);
                     listener.onComplete();
                 }

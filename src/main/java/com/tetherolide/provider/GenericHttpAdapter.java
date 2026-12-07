@@ -59,7 +59,9 @@ import java.util.function.Supplier;
  *
  * Placeholders: {@code ${model}} (JSON string), {@code ${messages}},
  * {@code ${system}} (JSON string), {@code ${tools}}, {@code ${temperature}},
- * {@code ${maxTokens}} and {@code ${stream}}. Paths are dot-separated; a
+ * {@code ${maxTokens}}, {@code ${stream}} and {@code ${media}} (an array of
+ * bounded media descriptors with type, mediaType, name and base64 data or a
+ * reference). Paths are dot-separated; a
  * numeric segment indexes an array. When {@code wsPath} is set, streaming uses
  * a bounded WebSocket instead of an HTTP response body.
  */
@@ -183,9 +185,14 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
         }
     }
 
-    private String requestBody(InferenceRequest request) throws IOException {
+    private String requestBody(InferenceRequest request, List<String> mediaNotes)
+            throws IOException {
         if (configurationError.length() > 0) {
             throw new IOException(configurationError);
+        }
+        RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
+        if (hasMedia(request) && requestTemplate.indexOf("${media}") < 0) {
+            mediaNotes.add("media parts were skipped: the request template has no ${media} placeholder");
         }
         StringBuilder output = new StringBuilder();
         int index = 0;
@@ -200,18 +207,33 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
             if (end < 0) {
                 throw new IOException("generic-http request template has an unterminated placeholder");
             }
-            output.append(placeholder(requestTemplate.substring(start + 2, end), request));
+            output.append(placeholder(requestTemplate.substring(start + 2, end), request,
+                    mediaBudget, mediaNotes));
             index = end + 1;
         }
         return output.toString();
     }
 
-    private String placeholder(String name, InferenceRequest request) throws IOException {
+    private boolean hasMedia(InferenceRequest request) {
+        List<RequestMessage> messages = request.getMessages();
+        for (int index = 0; index < messages.size(); index++) {
+            if (messages.get(index).getMediaParts().size() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String placeholder(String name, InferenceRequest request,
+            RequestMessage.MediaBudget budget, List<String> notes) throws IOException {
         if ("model".equals(name)) {
             return Json.quote(request.getModelId());
         }
         if ("messages".equals(name)) {
             return messagesJson(request);
+        }
+        if ("media".equals(name)) {
+            return mediaJson(request, budget, notes);
         }
         if ("system".equals(name)) {
             return Json.quote(request.getSystemInstruction());
@@ -265,6 +287,45 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
                     generator.writeEndArray();
                 }
                 generator.writeEndObject();
+            }
+            generator.writeEndArray();
+        } finally {
+            generator.close();
+        }
+        return output.toString();
+    }
+
+    /**
+     * Declarative media channel: an array of bounded media descriptors. A profile
+     * opts in by placing {@code ${media}} in its request template.
+     */
+    private String mediaJson(InferenceRequest request, RequestMessage.MediaBudget budget,
+            List<String> notes) throws IOException {
+        StringWriter output = new StringWriter();
+        JsonGenerator generator = Json.factory().createGenerator(output);
+        try {
+            generator.writeStartArray();
+            List<RequestMessage> messages = request.getMessages();
+            for (int messageIndex = 0; messageIndex < messages.size(); messageIndex++) {
+                List<RequestMessage.MediaPart> accepted = RequestMessage.planMedia(
+                        messages.get(messageIndex).getMediaParts(),
+                        RequestMessage.MEDIA_ALL, "generic-http", budget, notes);
+                for (int index = 0; index < accepted.size(); index++) {
+                    RequestMessage.MediaPart part = accepted.get(index);
+                    generator.writeStartObject();
+                    generator.writeNumberField("messageIndex", messageIndex);
+                    generator.writeStringField("type", part.getKind());
+                    generator.writeStringField("mediaType", part.effectiveMediaType());
+                    generator.writeStringField("name", part.displayName());
+                    if (part.hasData()) {
+                        generator.writeStringField("data", part.base64());
+                        generator.writeStringField("dataUrl", part.dataUrl());
+                    }
+                    if (part.hasReference()) {
+                        generator.writeStringField("reference", part.getReference());
+                    }
+                    generator.writeEndObject();
+                }
             }
             generator.writeEndArray();
         } finally {
@@ -611,6 +672,7 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
         private final HttpInferenceHandle handle;
         private final InferenceRequest request;
         private final StreamListener listener;
+        private final ArrayList<String> mediaNotes = new ArrayList<String>();
         private String finishReason = "";
 
         ExecuteJob(HttpInferenceHandle value, InferenceRequest inference, StreamListener output) {
@@ -623,7 +685,7 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
             boolean succeeded = false;
             try {
                 String secret = ProviderHttp.secret(credentials, request.getAccount());
-                String body = requestBody(request);
+                String body = requestBody(request, mediaNotes);
                 if (wsPath.length() > 0) {
                     finishReason = runWebSocket(body, request, handle, listener);
                 } else {
@@ -639,7 +701,8 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
                 if (succeeded && !handle.isCancellationRequested()) {
                     InferenceChunk done = new InferenceChunk();
                     done.setType(InferenceChunk.DONE);
-                    done.setFinishReason(finishReason);
+                    done.setFinishReason(
+                            RequestMessage.withMediaNotes(finishReason, mediaNotes));
                     listener.onChunk(done);
                     listener.onComplete();
                 }

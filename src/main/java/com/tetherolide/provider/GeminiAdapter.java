@@ -134,7 +134,8 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
         return "/" + apiVersion + "/models/" + model + ":generateContent";
     }
 
-    private String requestBody(InferenceRequest request) throws IOException {
+    private String requestBody(InferenceRequest request, List<String> mediaNotes)
+            throws IOException {
         StringWriter output = new StringWriter();
         JsonGenerator generator = Json.factory().createGenerator(output);
         try {
@@ -150,6 +151,7 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
                 generator.writeEndObject();
             }
             generator.writeArrayFieldStart("contents");
+            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
             List<RequestMessage> messages = request.getMessages();
             int index = 0;
             while (index < messages.size()) {
@@ -163,7 +165,7 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
                 generator.writeStringField("role", role);
                 generator.writeArrayFieldStart("parts");
                 for (int cursor = index; cursor < end; cursor++) {
-                    writeParts(generator, messages.get(cursor));
+                    writeParts(generator, messages.get(cursor), mediaBudget, mediaNotes);
                 }
                 generator.writeEndArray();
                 generator.writeEndObject();
@@ -194,8 +196,14 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
         return "user";
     }
 
-    private void writeParts(JsonGenerator generator, RequestMessage message) throws IOException {
+    private void writeParts(JsonGenerator generator, RequestMessage message,
+            RequestMessage.MediaBudget budget, List<String> notes) throws IOException {
         if ("tool".equals(message.getRole())) {
+            for (int mediaIndex = 0; mediaIndex < message.getMediaParts().size();
+                    mediaIndex++) {
+                notes.add(RequestMessage.skippedNote(message.getMediaParts().get(mediaIndex),
+                        "function responses carry text results only"));
+            }
             generator.writeStartObject();
             generator.writeObjectFieldStart("functionResponse");
             String name = message.getToolName().length() > 0
@@ -217,6 +225,14 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
             generator.writeStringField("text", message.getContent());
             generator.writeEndObject();
         }
+        List<RequestMessage.MediaPart> accepted = RequestMessage.planMedia(
+                message.getMediaParts(), RequestMessage.MEDIA_ALL, "gemini", budget, notes);
+        for (int index = 0; index < accepted.size(); index++) {
+            String note = writeMediaPart(generator, accepted.get(index));
+            if (note.length() > 0) {
+                notes.add(note);
+            }
+        }
         for (int index = 0; index < message.getToolCalls().size(); index++) {
             ToolCall call = message.getToolCalls().get(index);
             generator.writeStartObject();
@@ -227,6 +243,29 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
             generator.writeEndObject();
             generator.writeEndObject();
         }
+    }
+
+    private String writeMediaPart(JsonGenerator generator, RequestMessage.MediaPart part)
+            throws IOException {
+        if (RequestMessage.MediaPart.CODE.equals(part.getKind())) {
+            generator.writeStartObject();
+            generator.writeStringField("text", part.asText());
+            generator.writeEndObject();
+            return "";
+        }
+        generator.writeStartObject();
+        if (part.hasData()) {
+            generator.writeObjectFieldStart("inlineData");
+            generator.writeStringField("mimeType", part.effectiveMediaType());
+            generator.writeStringField("data", part.base64());
+        } else {
+            generator.writeObjectFieldStart("fileData");
+            generator.writeStringField("mimeType", part.effectiveMediaType());
+            generator.writeStringField("fileUri", part.getReference());
+        }
+        generator.writeEndObject();
+        generator.writeEndObject();
+        return "";
     }
 
     private String asObject(String arguments) {
@@ -632,6 +671,7 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
         private final HttpInferenceHandle handle;
         private final InferenceRequest request;
         private final StreamListener listener;
+        private final ArrayList<String> mediaNotes = new ArrayList<String>();
         private String finishReason = "";
 
         ExecuteJob(HttpInferenceHandle value, InferenceRequest inference, StreamListener output) {
@@ -649,8 +689,8 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
                 String secret = ProviderHttp.secret(credentials, request.getAccount());
                 HttpRequest call = ProviderHttp.authorized(target, secret, authHeader)
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(request),
-                                StandardCharsets.UTF_8))
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                requestBody(request, mediaNotes), StandardCharsets.UTF_8))
                         .build();
                 HttpResponse<InputStream> response = ProviderHttp.send(call);
                 InputStream stream = response.body();
@@ -678,7 +718,8 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
                 if (succeeded && !handle.isCancellationRequested()) {
                     InferenceChunk done = new InferenceChunk();
                     done.setType(InferenceChunk.DONE);
-                    done.setFinishReason(finishReason);
+                    done.setFinishReason(
+                            RequestMessage.withMediaNotes(finishReason, mediaNotes));
                     emit(done, handle, listener);
                     listener.onComplete();
                 }

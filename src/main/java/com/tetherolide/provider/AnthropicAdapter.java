@@ -96,7 +96,8 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
         }
     }
 
-    private String requestBody(InferenceRequest request) throws IOException {
+    private String requestBody(InferenceRequest request, List<String> mediaNotes)
+            throws IOException {
         StringWriter output = new StringWriter();
         JsonGenerator generator = Json.factory().createGenerator(output);
         try {
@@ -122,6 +123,7 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                 }
             }
             generator.writeArrayFieldStart("messages");
+            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
             List<RequestMessage> messages = request.getMessages();
             // The Messages API requires alternating roles, so consecutive messages
             // with the same role are merged into one turn.
@@ -138,7 +140,7 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                     generator.writeStringField("role", role);
                     generator.writeArrayFieldStart("content");
                     for (int cursor = index; cursor < end; cursor++) {
-                        writeBlocks(generator, messages.get(cursor));
+                        writeBlocks(generator, messages.get(cursor), mediaBudget, mediaNotes);
                     }
                     generator.writeEndArray();
                     generator.writeEndObject();
@@ -180,13 +182,20 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
             if (message.getContent() != null && message.getContent().length() > 0) {
                 return true;
             }
+            if (message.getMediaParts().size() > 0) {
+                return true;
+            }
         }
         return false;
     }
 
-    private void writeBlocks(JsonGenerator generator, RequestMessage message)
-            throws IOException {
+    private void writeBlocks(JsonGenerator generator, RequestMessage message,
+            RequestMessage.MediaBudget budget, List<String> notes) throws IOException {
         if ("tool".equals(message.getRole())) {
+            for (int index = 0; index < message.getMediaParts().size(); index++) {
+                notes.add(RequestMessage.skippedNote(message.getMediaParts().get(index),
+                        "tool results carry text content only"));
+            }
             generator.writeStartObject();
             generator.writeStringField("type", "tool_result");
             generator.writeStringField("tool_use_id", message.getToolCallId());
@@ -203,6 +212,17 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
             generator.writeStringField("text", message.getContent());
             generator.writeEndObject();
         }
+        List<RequestMessage.MediaPart> accepted = RequestMessage.planMedia(
+                message.getMediaParts(),
+                RequestMessage.MEDIA_IMAGE | RequestMessage.MEDIA_DOCUMENT
+                        | RequestMessage.MEDIA_CODE,
+                "anthropic", budget, notes);
+        for (int index = 0; index < accepted.size(); index++) {
+            String note = writeMediaBlock(generator, accepted.get(index));
+            if (note.length() > 0) {
+                notes.add(note);
+            }
+        }
         for (int index = 0; index < message.getToolCalls().size(); index++) {
             ToolCall call = message.getToolCalls().get(index);
             generator.writeStartObject();
@@ -213,6 +233,43 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
             generator.writeRawValue(call.getArguments());
             generator.writeEndObject();
         }
+    }
+
+    private String writeMediaBlock(JsonGenerator generator, RequestMessage.MediaPart part)
+            throws IOException {
+        String kind = part.getKind();
+        if (RequestMessage.MediaPart.CODE.equals(kind)) {
+            generator.writeStartObject();
+            generator.writeStringField("type", "text");
+            generator.writeStringField("text", part.asText());
+            generator.writeEndObject();
+            return "";
+        }
+        if (!RequestMessage.MediaPart.IMAGE.equals(kind)
+                && !RequestMessage.MediaPart.DOCUMENT.equals(kind)) {
+            return RequestMessage.skippedNote(part,
+                    "anthropic has no " + kind + " content block");
+        }
+        if (!part.hasData()
+                && !(RequestMessage.MediaPart.DOCUMENT.equals(kind)
+                        && part.isUrlReference())) {
+            return RequestMessage.skippedNote(part,
+                    "anthropic needs inline data or a document URL");
+        }
+        generator.writeStartObject();
+        generator.writeStringField("type", kind);
+        generator.writeObjectFieldStart("source");
+        if (part.hasData()) {
+            generator.writeStringField("type", "base64");
+            generator.writeStringField("media_type", part.effectiveMediaType());
+            generator.writeStringField("data", part.base64());
+        } else {
+            generator.writeStringField("type", "url");
+            generator.writeStringField("url", part.getReference());
+        }
+        generator.writeEndObject();
+        generator.writeEndObject();
+        return "";
     }
 
     private String decodeSse(InputStream stream, HttpInferenceHandle handle,
@@ -471,6 +528,7 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
         private final HttpInferenceHandle handle;
         private final InferenceRequest request;
         private final StreamListener listener;
+        private final ArrayList<String> mediaNotes = new ArrayList<String>();
         private String finishReason = "";
 
         ExecuteJob(HttpInferenceHandle value, InferenceRequest inference, StreamListener output) {
@@ -488,8 +546,8 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                 HttpRequest.Builder builder = ProviderHttp.authorized(target, secret, "x-api-key")
                         .header("anthropic-version", VERSION)
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(request),
-                                StandardCharsets.UTF_8));
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                requestBody(request, mediaNotes), StandardCharsets.UTF_8));
                 HttpResponse<InputStream> response = ProviderHttp.send(builder.build());
                 InputStream stream = response.body();
                 try {
@@ -514,7 +572,8 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                 if (succeeded && !handle.isCancellationRequested()) {
                     InferenceChunk done = new InferenceChunk();
                     done.setType(InferenceChunk.DONE);
-                    done.setFinishReason(finishReason);
+                    done.setFinishReason(
+                            RequestMessage.withMediaNotes(finishReason, mediaNotes));
                     emit(done, handle, listener);
                     listener.onComplete();
                 }

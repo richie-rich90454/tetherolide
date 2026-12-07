@@ -102,7 +102,8 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
         }
     }
 
-    private String requestBody(InferenceRequest request) throws IOException {
+    private String requestBody(InferenceRequest request, List<String> mediaNotes)
+            throws IOException {
         StringWriter output = new StringWriter();
         JsonGenerator generator = Json.factory().createGenerator(output);
         try {
@@ -113,9 +114,10 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                 generator.writeStringField("instructions", system);
             }
             generator.writeArrayFieldStart("input");
+            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
             List<RequestMessage> messages = request.getMessages();
             for (int index = 0; index < messages.size(); index++) {
-                writeInputItem(generator, messages.get(index));
+                writeInputItem(generator, messages.get(index), mediaBudget, mediaNotes);
             }
             generator.writeEndArray();
             String tools = request.getToolsJson();
@@ -140,9 +142,14 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
         return output.toString();
     }
 
-    private void writeInputItem(JsonGenerator generator, RequestMessage message) throws IOException {
+    private void writeInputItem(JsonGenerator generator, RequestMessage message,
+            RequestMessage.MediaBudget budget, List<String> notes) throws IOException {
         String role = message.getRole();
         if ("tool".equals(role)) {
+            for (int index = 0; index < message.getMediaParts().size(); index++) {
+                notes.add(RequestMessage.skippedNote(message.getMediaParts().get(index),
+                        "function call outputs carry text only"));
+            }
             generator.writeStartObject();
             generator.writeStringField("type", "function_call_output");
             generator.writeStringField("call_id", message.getToolCallId());
@@ -150,15 +157,29 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
             generator.writeEndObject();
             return;
         }
-        if (message.getContent() != null && message.getContent().length() > 0) {
+        List<RequestMessage.MediaPart> accepted = RequestMessage.planMedia(
+                message.getMediaParts(),
+                RequestMessage.MEDIA_IMAGE | RequestMessage.MEDIA_DOCUMENT
+                        | RequestMessage.MEDIA_CODE,
+                "responses", budget, notes);
+        boolean hasContent = message.getContent() != null && message.getContent().length() > 0;
+        if (hasContent || accepted.size() > 0) {
             generator.writeStartObject();
             generator.writeStringField("role", "assistant".equals(role) ? "assistant" : role);
             generator.writeArrayFieldStart("content");
-            generator.writeStartObject();
-            generator.writeStringField("type",
-                    "assistant".equals(role) ? "output_text" : "input_text");
-            generator.writeStringField("text", message.getContent());
-            generator.writeEndObject();
+            if (hasContent) {
+                generator.writeStartObject();
+                generator.writeStringField("type",
+                        "assistant".equals(role) ? "output_text" : "input_text");
+                generator.writeStringField("text", message.getContent());
+                generator.writeEndObject();
+            }
+            for (int index = 0; index < accepted.size(); index++) {
+                String note = writeResponsesPart(generator, accepted.get(index));
+                if (note.length() > 0) {
+                    notes.add(note);
+                }
+            }
             generator.writeEndArray();
             generator.writeEndObject();
         }
@@ -171,6 +192,52 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
             generator.writeStringField("arguments", call.getArguments());
             generator.writeEndObject();
         }
+    }
+
+    private String writeResponsesPart(JsonGenerator generator, RequestMessage.MediaPart part)
+            throws IOException {
+        String kind = part.getKind();
+        if (RequestMessage.MediaPart.CODE.equals(kind)) {
+            generator.writeStartObject();
+            generator.writeStringField("type", "input_text");
+            generator.writeStringField("text", part.asText());
+            generator.writeEndObject();
+            return "";
+        }
+        if (RequestMessage.MediaPart.IMAGE.equals(kind)) {
+            String url = part.hasData() ? part.dataUrl()
+                    : (part.isUrlReference() ? part.getReference() : "");
+            if (url.length() == 0) {
+                return RequestMessage.skippedNote(part, "image has no inline data or URL");
+            }
+            generator.writeStartObject();
+            generator.writeStringField("type", "input_image");
+            generator.writeStringField("image_url", url);
+            generator.writeEndObject();
+            return "";
+        }
+        if (RequestMessage.MediaPart.DOCUMENT.equals(kind)) {
+            if (part.hasData()) {
+                generator.writeStartObject();
+                generator.writeStringField("type", "input_file");
+                generator.writeStringField("filename", part.displayName());
+                generator.writeStringField("file_data", part.base64());
+                generator.writeEndObject();
+                return "";
+            }
+            if (part.isUrlReference()) {
+                generator.writeStartObject();
+                generator.writeStringField("type", "input_file");
+                generator.writeStringField("filename", part.displayName());
+                generator.writeStringField("file_url", part.getReference());
+                generator.writeEndObject();
+                return "";
+            }
+            return RequestMessage.skippedNote(part,
+                    "document needs inline data or a URL reference");
+        }
+        return RequestMessage.skippedNote(part,
+                "responses has no " + kind + " content item");
     }
 
     /**
@@ -543,6 +610,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
         private final HttpInferenceHandle handle;
         private final InferenceRequest request;
         private final StreamListener listener;
+        private final ArrayList<String> mediaNotes = new ArrayList<String>();
         private String finishReason = "";
 
         ExecuteJob(HttpInferenceHandle value, InferenceRequest inference, StreamListener output) {
@@ -559,8 +627,8 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                 String secret = ProviderHttp.secret(credentials, request.getAccount());
                 HttpRequest call = ProviderHttp.authorized(target, secret, "Authorization")
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(request),
-                                StandardCharsets.UTF_8))
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                requestBody(request, mediaNotes), StandardCharsets.UTF_8))
                         .build();
                 HttpResponse<InputStream> response = ProviderHttp.send(call);
                 InputStream stream = response.body();
@@ -588,7 +656,8 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                 if (succeeded && !handle.isCancellationRequested()) {
                     InferenceChunk done = new InferenceChunk();
                     done.setType(InferenceChunk.DONE);
-                    done.setFinishReason(finishReason);
+                    done.setFinishReason(
+                            RequestMessage.withMediaNotes(finishReason, mediaNotes));
                     emit(done, handle, listener);
                     listener.onComplete();
                 }
