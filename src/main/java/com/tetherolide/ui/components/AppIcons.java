@@ -112,6 +112,10 @@ public final class AppIcons {
             group.getChildren().add(stroke(4, 17, 16, 17));
             group.getChildren().add(stroke(16, 17, 16, 12));
         } else {
+            Group svg = com.tetherolide.ui.icons.SvgIconLoader.create(name);
+            if (svg != null) {
+                return svg;
+            }
             group.getChildren().add(outline(4, 4, 12, 12));
         }
         return group;
