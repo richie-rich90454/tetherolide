@@ -2,6 +2,7 @@ package com.tetherolide.ui.data;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.storage.AttachmentStore;
+import com.tetherolide.storage.BackupScheduler;
 import com.tetherolide.storage.BackupService;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
@@ -31,6 +32,8 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import java.io.File;
 import java.nio.file.Path;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -44,6 +47,7 @@ public class DataView {
 
     private final AppState state;
     private final BackupService backups;
+    private final BackupScheduler backupScheduler;
     private final ScrollPane root = new ScrollPane();
     // A bounded queue keeps repeated clicks from accumulating backup work.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
@@ -60,6 +64,10 @@ public class DataView {
     private final Label cleanupStatus = Ui.status("No cleanup has been run.");
     private final Label lastBackupValue = new Label("None yet");
     private final VBox backupResult = new VBox(8);
+    private final TextField intervalField = new TextField();
+    private final Label scheduleStatus = Ui.status("Automatic backups are off.");
+    private final Label scheduledLastBackup = new Label("Never");
+    private final Label scheduledLastResult = new Label("No automatic backup has run.");
 
     private final Button chooseDestinationButton = Ui.button(
         "Choose destination", "ghost-button", new ChooseDestinationHandler());
@@ -75,6 +83,8 @@ public class DataView {
         "Restore", "danger-button", new RestoreHandler());
     private final Button cleanupButton = Ui.button(
         "Cleanup unreferenced attachments", "subtle-button", new CleanupHandler());
+    private final Button saveIntervalButton = Ui.button(
+        "Save interval", "subtle-button", new SaveIntervalHandler());
 
     private volatile Path destinationDirectory;
     private volatile Path verifyDirectory;
@@ -84,6 +94,7 @@ public class DataView {
     public DataView(AppState stateValue) {
         this.state = stateValue;
         this.backups = stateValue.getBackups();
+        this.backupScheduler = stateValue.getBackupScheduler();
         this.destinationField.setEditable(false);
         this.destinationField.setPromptText("Choose a backup destination");
         this.destinationField.getStyleClass().add("text-field");
@@ -101,8 +112,13 @@ public class DataView {
         FocusSupport.install(verifyButton, "Verify backup hashes");
         FocusSupport.install(restoreButton, "Restore into the chosen target folder");
         FocusSupport.install(cleanupButton, "Clean up unreferenced attachments");
+        FocusSupport.install(saveIntervalButton, "Save the automatic backup interval");
         this.backupResult.getChildren().add(new EmptyState("folder", "No backup yet",
             "Choose a destination, then create the first consistent backup."));
+        this.intervalField.getStyleClass().add("text-field");
+        this.intervalField.setPromptText("Hours between automatic backups; 0 turns them off");
+        this.intervalField.setText(formatHours(this.backupScheduler.getIntervalHours()));
+        this.refreshScheduleLabels();
     }
 
     public Parent root() {
@@ -121,6 +137,9 @@ public class DataView {
             backupContent()));
         inner.getChildren().add(new SectionCard("Verify a backup",
             "Check the recorded hashes before you rely on a backup.", verifyContent()));
+        inner.getChildren().add(new SectionCard("Automatic backup",
+            "Runs on a timer in the background. Off by default.",
+            scheduleContent()));
         inner.getChildren().add(new SectionCard("Backup rotation",
             "Old backups are pruned automatically.", rotationContent()));
         inner.getChildren().add(new SectionCard("Attachment manifest",
@@ -177,6 +196,44 @@ public class DataView {
             "Keep the destination on a separate disk if you need protection "
             + "against drive failure."));
         return box;
+    }
+
+    private VBox scheduleContent() {
+        VBox box = new VBox(10);
+        box.getChildren().add(fieldLabel("Interval in hours (0 keeps automatic backups off)",
+            intervalField));
+        box.getChildren().add(intervalField);
+        box.getChildren().add(new HBox(8, saveIntervalButton));
+        box.getChildren().add(statTile("Last automatic backup", scheduledLastBackup));
+        box.getChildren().add(statTile("Last automatic result", scheduledLastResult));
+        box.getChildren().add(Ui.muted(
+            "An automatic backup is unverified until you run Verify on it. "
+            + "A failure is recorded here and never hides an older good backup."));
+        box.getChildren().add(scheduleStatus);
+        return box;
+    }
+
+    private void refreshScheduleLabels() {
+        long time = this.backupScheduler.getLastTime();
+        this.scheduledLastBackup.setText(time <= 0 ? "Never" : formatTime(time));
+        String result = this.backupScheduler.getLastResult();
+        this.scheduledLastResult.setText(result == null || result.length() == 0
+            ? "No automatic backup has run." : result);
+        double hours = this.backupScheduler.getIntervalHours();
+        this.scheduleStatus.setText(hours <= 0
+            ? "Automatic backups are off."
+            : "Automatic backups every " + formatHours(hours) + " hours.");
+    }
+
+    private static String formatHours(double hours) {
+        if (hours == Math.floor(hours)) {
+            return Long.toString((long) hours);
+        }
+        return Double.toString(hours);
+    }
+
+    private static String formatTime(long millis) {
+        return new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date(millis));
     }
 
     private VBox manifestContent() {
@@ -408,6 +465,28 @@ public class DataView {
         }
     }
 
+    private class SaveIntervalHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String text = intervalField.getText() == null ? "" : intervalField.getText().trim();
+            double hours;
+            try {
+                hours = Double.parseDouble(text);
+            } catch (NumberFormatException error) {
+                Ui.setStatusError(scheduleStatus, "Enter a number of hours, or 0 to turn it off.");
+                return;
+            }
+            if (hours < 0 || hours > 8760) {
+                Ui.setStatusError(scheduleStatus, "Enter an interval between 0 and 8760 hours.");
+                return;
+            }
+            saveIntervalButton.setDisable(true);
+            Ui.setStatus(scheduleStatus, "Saving interval...");
+            if (!submit(new SaveIntervalTask(hours), scheduleStatus)) {
+                saveIntervalButton.setDisable(false);
+            }
+        }
+    }
+
     private class ConfirmationListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source, String oldText,
                             String newText) {
@@ -452,6 +531,55 @@ public class DataView {
             } else {
                 Platform.runLater(new CleanupFailed(errorMessage));
             }
+        }
+    }
+
+    /** Writes the interval setting off the FX thread, then reports back on it. */
+    private class SaveIntervalTask implements Runnable {
+        private final double hours;
+
+        SaveIntervalTask(double value) {
+            this.hours = value;
+        }
+
+        public void run() {
+            try {
+                backupScheduler.setIntervalHours(this.hours);
+                Platform.runLater(new IntervalSaved(this.hours));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new IntervalSaveFailed(
+                    message == null ? error.toString() : message));
+            }
+        }
+    }
+
+    private class IntervalSaved implements Runnable {
+        private final double hours;
+
+        IntervalSaved(double value) {
+            this.hours = value;
+        }
+
+        public void run() {
+            saveIntervalButton.setDisable(false);
+            refreshScheduleLabels();
+            Ui.setStatusSuccess(scheduleStatus, this.hours <= 0
+                ? "Automatic backups are off."
+                : "Automatic backups every " + formatHours(this.hours) + " hours.");
+        }
+    }
+
+    private class IntervalSaveFailed implements Runnable {
+        private final String message;
+
+        IntervalSaveFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            saveIntervalButton.setDisable(false);
+            Ui.setStatusError(scheduleStatus, "Could not save the interval: " + this.message);
         }
     }
 

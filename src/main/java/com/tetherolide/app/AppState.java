@@ -28,6 +28,7 @@ import com.tetherolide.security.CredentialStoreFactory;
 import com.tetherolide.storage.AccountRepository;
 import com.tetherolide.storage.AgentRepository;
 import com.tetherolide.storage.AttachmentStore;
+import com.tetherolide.storage.BackupScheduler;
 import com.tetherolide.storage.BackupService;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
@@ -59,6 +60,8 @@ public class AppState {
     private final ProjectRepository projects;
     private final AccountRepository accountRepository;
     private final AttachmentStore attachments;
+    private final BackupService backups;
+    private final BackupScheduler backupScheduler;
     private final AgentRepository agentStore;
     private final CredentialStore credentials;
     private final ProviderService providers;
@@ -93,6 +96,11 @@ public class AppState {
         this.projects = new ProjectRepository(database);
         this.accountRepository = new AccountRepository(database);
         this.attachments = new AttachmentStore(dataDirectory.resolve("attachments"), database);
+        Path backupsDirectory = dataDirectory.resolve("backups");
+        this.backups = new BackupService(database);
+        // Why: a crash can leave a half-written backup folder that must not count as usable.
+        this.backups.recover(backupsDirectory);
+        this.backupScheduler = new BackupScheduler(this.backups, settings, backupsDirectory);
         this.agentStore = new AgentRepository(database);
         this.credentials = CredentialStoreFactory.create(
             dataDirectory.resolve("credentials"), settings);
@@ -132,6 +140,7 @@ public class AppState {
         this.executor = RuntimeProfile.detect().createExecutor();
         diagnostics.setSources(new LocalDiagnosticsSources());
         this.theme = settings.get("theme", "dark");
+        this.backupScheduler.start();
     }
 
     public static AppState create(Path dataDirectory) throws Exception {
@@ -267,7 +276,11 @@ public class AppState {
     }
 
     public BackupService getBackups() {
-        return new BackupService(database);
+        return backups;
+    }
+
+    public BackupScheduler getBackupScheduler() {
+        return backupScheduler;
     }
 
     public CacheMetrics getCacheMetrics() {
@@ -481,6 +494,7 @@ public class AppState {
     }
 
     public void close() {
+        backupScheduler.shutdown();
         agents.shutdown();
         executor.shutdown();
         modelLab.close();

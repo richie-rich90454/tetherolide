@@ -1,7 +1,10 @@
 package com.tetherolide.storage;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -26,6 +29,11 @@ public final class BackupService {
     private static final int DEFAULT_KEEP_COUNT = 5;
     private static final String ATTACHMENT_PREFIX = "attachments/";
     private static final String STAGING_PREFIX = ".tetherolide-restore-";
+    private static final String MANIFEST_NAME = "manifest.txt";
+    private static final String DATABASE_SQL = "database.sql";
+    private static final String SCHEMA_VERSION_FILE = "schema-version.txt";
+    private static final String QUARANTINE_PREFIX = ".partial-";
+    private static final String MIGRATION_MANIFEST = "database/migrations/migrations.txt";
     // Why: a backup is untrusted input; these H2 constructs can run Java or reach
     // the file system even when the statement starts with an allowed keyword.
     private static final String[] FORBIDDEN_TOKENS = {
@@ -81,6 +89,7 @@ public final class BackupService {
     /** Verifies that every file listed in the manifest still has its recorded hash. */
     public void verify(Path backupDirectory) {
         Path root = backupDirectory.toAbsolutePath().normalize();
+        this.requireSupportedSchema(this.manifestSchemaVersion(root), "Backup");
         List<String> lines = this.readManifest(root);
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
@@ -141,8 +150,9 @@ public final class BackupService {
             staging = Files.createTempDirectory(target.getParent(), STAGING_PREFIX);
             Database restored = new Database(staging);
             try {
-                this.runScript(root.resolve("database.sql"), restored);
+                this.runScript(root.resolve(DATABASE_SQL), restored);
                 this.verifyImported(restored);
+                this.migrateRestored(restored, staging);
             } finally {
                 restored.close();
             }
@@ -159,6 +169,20 @@ public final class BackupService {
                 this.deleteTree(staging.toFile());
             }
         }
+    }
+
+    /** Brings an older restored database up to the current schema; refuses a newer one. */
+    private void migrateRestored(Database restored, Path staging) {
+        int restoredVersion = this.readSchemaVersion(restored);
+        this.requireSupportedSchema(restoredVersion, "Restored backup");
+        int supported = this.supportedSchemaVersion();
+        if (restoredVersion >= supported) {
+            return;
+        }
+        new MigrationRunner().migrate(restored);
+        // MigrationRunner takes a safety backup before applying; it is a temp copy only.
+        this.deleteTree(staging.resolve("backups").toFile());
+        this.verifyImported(restored);
     }
 
     private void writeDatabaseBackup(Path sqlFile) throws SQLException {
@@ -500,12 +524,140 @@ public final class BackupService {
     }
 
     private List<String> readManifest(Path backupDirectory) {
-        Path manifest = backupDirectory.resolve("manifest.txt");
+        Path manifest = backupDirectory.resolve(MANIFEST_NAME);
         try {
             return Files.readAllLines(manifest, StandardCharsets.UTF_8);
         } catch (Exception error) {
             throw new IllegalStateException("Could not read backup manifest: " + manifest, error);
         }
+    }
+
+    /** Returns the schema version recorded beside the manifest, or -1 for an older backup. */
+    private int manifestSchemaVersion(Path backupDirectory) {
+        Path versionFile = backupDirectory.resolve(SCHEMA_VERSION_FILE);
+        if (!Files.exists(versionFile)) {
+            return -1;
+        }
+        try {
+            String text = new String(Files.readAllBytes(versionFile), StandardCharsets.UTF_8).trim();
+            return Integer.parseInt(text);
+        } catch (Exception error) {
+            throw new IllegalStateException("Backup has an invalid schema version file: " + versionFile, error);
+        }
+    }
+
+    private int currentSchemaVersion() {
+        return this.readSchemaVersion(this.database);
+    }
+
+    private int readSchemaVersion(Database target) {
+        Connection connection = null;
+        try {
+            connection = target.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT MAX(version) FROM schema_version");
+            try {
+                ResultSet result = statement.executeQuery();
+                if (result.next()) {
+                    return result.getInt(1);
+                }
+                return 0;
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            return 0;
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    /** Highest migration version shipped with this application. */
+    private int supportedSchemaVersion() {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        if (loader == null) {
+            loader = BackupService.class.getClassLoader();
+        }
+        InputStream stream = loader.getResourceAsStream(MIGRATION_MANIFEST);
+        if (stream == null) {
+            return Integer.MAX_VALUE;
+        }
+        BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        int count = 0;
+        try {
+            String line = reader.readLine();
+            while (line != null) {
+                String trimmed = line.trim();
+                if (trimmed.length() > 0 && !trimmed.startsWith("#")) {
+                    count++;
+                }
+                line = reader.readLine();
+            }
+        } catch (IOException error) {
+            return Integer.MAX_VALUE;
+        } finally {
+            try {
+                reader.close();
+            } catch (IOException ignored) {
+                // The manifest stream is classpath-only and needs no recovery.
+            }
+        }
+        return count;
+    }
+
+    private void requireSupportedSchema(int version, String source) {
+        if (version < 0) {
+            return;
+        }
+        int supported = this.supportedSchemaVersion();
+        if (version > supported) {
+            throw new IllegalStateException(source + " schema version " + version
+                    + " is newer than this application supports (" + supported
+                    + "). Update Tetherolide before restoring.");
+        }
+    }
+
+    private boolean isValidBackup(Path backupDirectory) {
+        return Files.isRegularFile(backupDirectory.resolve(MANIFEST_NAME))
+                && Files.isRegularFile(backupDirectory.resolve(DATABASE_SQL));
+    }
+
+    /**
+     * Quarantines backup directories left incomplete by a crash so rotation and restore
+     * never treat them as usable. Returns the number of directories moved aside.
+     */
+    public int recover(Path destinationDirectory) {
+        if (!Files.isDirectory(destinationDirectory)) {
+            return 0;
+        }
+        File[] entries = destinationDirectory.toFile().listFiles();
+        if (entries == null) {
+            return 0;
+        }
+        int quarantined = 0;
+        for (int index = 0; index < entries.length; index++) {
+            File entry = entries[index];
+            if (!entry.isDirectory() || !entry.getName().startsWith("backup-")) {
+                continue;
+            }
+            if (this.isValidBackup(entry.toPath())) {
+                continue;
+            }
+            Path source = entry.toPath();
+            Path target = source.resolveSibling(QUARANTINE_PREFIX + entry.getName());
+            int suffix = 1;
+            while (Files.exists(target)) {
+                target = source.resolveSibling(QUARANTINE_PREFIX + entry.getName() + "-" + suffix);
+                suffix++;
+            }
+            try {
+                Files.move(source, target);
+                quarantined++;
+            } catch (IOException error) {
+                // Why: a locked partial folder is retried on the next startup, not deleted.
+            }
+        }
+        return quarantined;
     }
 
     private Path resolveEntry(Path backupDirectory, String relative) {
@@ -543,7 +695,7 @@ public final class BackupService {
 
     private void writeManifest(Path backupDirectory, Path sqlFile) throws Exception {
         StringBuilder contents = new StringBuilder();
-        this.appendEntry(contents, "database.sql", sqlFile);
+        this.appendEntry(contents, DATABASE_SQL, sqlFile);
         ArrayList<File> files = new ArrayList<File>();
         this.collectFiles(this.attachmentsRoot.toFile(), files);
         for (int index = 0; index < files.size(); index++) {
@@ -551,8 +703,11 @@ public final class BackupService {
             String key = this.attachmentsRoot.relativize(file.toPath()).toString().replace('\\', '/');
             this.appendEntry(contents, ATTACHMENT_PREFIX + key, file.toPath());
         }
-        Files.write(backupDirectory.resolve("manifest.txt"),
+        Files.write(backupDirectory.resolve(MANIFEST_NAME),
                 contents.toString().getBytes(StandardCharsets.UTF_8));
+        // Why: kept beside the hash manifest so an older app can refuse a newer backup.
+        Files.write(backupDirectory.resolve(SCHEMA_VERSION_FILE),
+                Integer.toString(this.currentSchemaVersion()).getBytes(StandardCharsets.UTF_8));
     }
 
     private void appendEntry(StringBuilder contents, String relative, Path file) throws Exception {
@@ -595,7 +750,18 @@ public final class BackupService {
             }
         }
         Collections.sort(backups, new BackupNameOrder());
+        // Why: a partial newer folder must never make rotation delete the newest good backup.
+        int newestValid = -1;
+        for (int index = backups.size() - 1; index >= 0; index--) {
+            if (this.isValidBackup(backups.get(index).toPath())) {
+                newestValid = index;
+                break;
+            }
+        }
         for (int index = 0; index < backups.size() - this.keepCount; index++) {
+            if (index == newestValid) {
+                continue;
+            }
             this.deleteTree(backups.get(index));
         }
     }
