@@ -1,5 +1,6 @@
 package com.tetherolide.provider;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,6 +11,8 @@ final class BoundedLineReader {
 
     static final int MAX_LINE_BYTES = 256 * 1024;
 
+    private static final int BUFFER_BYTES = 8192;
+
     private final PushbackInputStream input;
     private final int limit;
 
@@ -18,7 +21,8 @@ final class BoundedLineReader {
     }
 
     BoundedLineReader(InputStream source, int maxBytes) {
-        this.input = new PushbackInputStream(source, 8);
+        // why: buffer the underlying stream so a line is not read one byte per call
+        this.input = new PushbackInputStream(new BufferedInputStream(source, BUFFER_BYTES), 8);
         this.limit = maxBytes;
     }
 

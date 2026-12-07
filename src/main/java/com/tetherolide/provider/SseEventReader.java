@@ -6,6 +6,9 @@ import java.io.InputStream;
 /** Reads named SSE events with a bounded per-line buffer. */
 public final class SseEventReader {
 
+    /** Total event payload bound, matching the MCP SSE reader. */
+    static final int MAX_EVENT_CHARS = 256 * 1024;
+
     private final BoundedLineReader lines;
 
     public SseEventReader(InputStream source) {
@@ -43,6 +46,10 @@ public final class SseEventReader {
             if ("event".equals(name)) {
                 eventType = value;
             } else if ("data".equals(name)) {
+                int separator = hasData ? 1 : 0;
+                if (data.length() + separator + value.length() > MAX_EVENT_CHARS) {
+                    throw new IOException("SSE event data exceeds " + MAX_EVENT_CHARS + " characters");
+                }
                 if (hasData) {
                     data.append('\n');
                 }

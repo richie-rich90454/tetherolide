@@ -163,11 +163,22 @@ public class IncrementalSummarizer {
         }
         if (kept.isEmpty() && last >= 0) {
             String newest = parts[last];
-            while (newest.length() > 1 && this.adapter.count(newest).getCount() > cap) {
-                newest = newest.substring(0, newest.length() - 1);
+            // why: binary search the longest prefix that fits instead of shrinking
+            // one character at a time, which costs a token count per character.
+            int low = 1;
+            int high = newest.length();
+            int best = 0;
+            while (low <= high) {
+                int middle = low + (high - low) / 2;
+                if (this.adapter.count(newest.substring(0, middle)).getCount() <= cap) {
+                    best = middle;
+                    low = middle + 1;
+                } else {
+                    high = middle - 1;
+                }
             }
-            if (this.adapter.count(newest).getCount() <= cap) {
-                builder.append(newest).append('\n');
+            if (best > 0) {
+                builder.append(newest.substring(0, best)).append('\n');
             }
         }
         return builder.toString();

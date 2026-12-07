@@ -14,6 +14,9 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         "git-credentials", "private_key", ".env", "secret_key", "api_key", "password"
     };
 
+    /** In-memory audit keeps only recent entries when no durable log is configured. */
+    static final int MAX_MEMORY_AUDIT = 1024;
+
     private final List<PermissionRule> rules;
     private final AuditLog auditLog;
     private final List<String> memoryAudit;
@@ -105,6 +108,9 @@ public final class DefaultPermissionEngine implements PermissionEngine {
             this.auditLog.append(request, decision);
         } else {
             this.memoryAudit.add(AuditLog.eventText(request, decision));
+            if (this.memoryAudit.size() > MAX_MEMORY_AUDIT) {
+                this.memoryAudit.remove(0);
+            }
         }
     }
 

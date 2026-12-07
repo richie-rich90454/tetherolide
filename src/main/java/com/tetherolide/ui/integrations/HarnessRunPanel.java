@@ -42,7 +42,7 @@ public final class HarnessRunPanel {
         new CancelHandler());
     private final TextArea output = new TextArea();
     private final Label status = Ui.status("");
-    private final StringBuilder log = new StringBuilder();
+    private final BoundedOutput log = new BoundedOutput(MAX_OUTPUT_CHARS);
     private volatile String activeSession = "";
     private volatile boolean running;
 
@@ -126,12 +126,43 @@ public final class HarnessRunPanel {
         cancelButton.setDisable(true);
     }
 
-    private synchronized void append(String text) {
-        log.append(text);
-        if (log.length() > MAX_OUTPUT_CHARS) {
-            log.delete(0, log.length() - MAX_OUTPUT_CHARS);
+    private void append(String text) {
+        // why: one pending UI update renders the whole bounded log, so bursts of
+        // events cost O(n) instead of O(n) each.
+        if (log.append(text)) {
+            Platform.runLater(new OutputPosted());
         }
-        Platform.runLater(new OutputPosted(log.toString()));
+    }
+
+    /** Bounded text buffer that coalesces updates into one pending render. */
+    public static final class BoundedOutput {
+
+        private final StringBuilder text = new StringBuilder();
+        private final int limit;
+        private boolean pending;
+
+        public BoundedOutput(int limitValue) {
+            this.limit = limitValue > 0 ? limitValue : 1;
+        }
+
+        public synchronized boolean append(String value) {
+            if (value != null) {
+                this.text.append(value);
+            }
+            if (this.text.length() > this.limit) {
+                this.text.delete(0, this.text.length() - this.limit);
+            }
+            if (this.pending) {
+                return false;
+            }
+            this.pending = true;
+            return true;
+        }
+
+        public synchronized String take() {
+            this.pending = false;
+            return this.text.toString();
+        }
     }
 
     private final class RunHandler implements EventHandler<ActionEvent> {
@@ -217,15 +248,10 @@ public final class HarnessRunPanel {
 
     private final class OutputPosted implements Runnable {
 
-        private final String text;
-
-        OutputPosted(String value) {
-            this.text = value;
-        }
-
         public void run() {
-            output.setText(this.text);
-            output.positionCaret(this.text.length());
+            String text = log.take();
+            output.setText(text);
+            output.positionCaret(text.length());
         }
     }
 

@@ -2,6 +2,9 @@ package com.tetherolide.provider;
 
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.ProviderDescriptor;
+import com.tetherolide.platform.RuntimeProfile;
+import com.tetherolide.platform.TaskExecutor;
+import com.tetherolide.platform.VirtualThreadExecutor;
 import com.tetherolide.security.CredentialStore;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -11,8 +14,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -23,16 +30,28 @@ final class ProviderHttp {
             .connectTimeout(Duration.ofSeconds(15))
             .build();
 
+    private static final int VIRTUAL_LIMIT = 64;
+
     // A bounded queue stops repeated requests from accumulating unbounded work.
-    private static final ExecutorService EXECUTOR = new ThreadPoolExecutor(8, 8, 0L,
-            TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(16),
-            new ProviderThreadFactory(), new ThreadPoolExecutor.AbortPolicy());
+    // When the runtime offers virtual threads the same bound applies through a
+    // semaphore, so a long streaming inference cannot starve discovery calls.
+    private static final ExecutorService EXECUTOR = createExecutor();
 
     private ProviderHttp() {
     }
 
     static ExecutorService executor() {
         return EXECUTOR;
+    }
+
+    private static ExecutorService createExecutor() {
+        if (RuntimeProfile.detect().virtualThreadsEnabled()) {
+            return new TaskExecutorService(
+                    new VirtualThreadExecutor("provider-executor", VIRTUAL_LIMIT));
+        }
+        return new ThreadPoolExecutor(8, 8, 0L,
+                TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(16),
+                new ProviderThreadFactory(), new ThreadPoolExecutor.AbortPolicy());
     }
 
     static String base(InferenceRequest request, ProviderDescriptor descriptor,
@@ -135,6 +154,56 @@ final class ProviderHttp {
             return value == null ? "" : value;
         } catch (IOException malformedMetadata) {
             return "";
+        }
+    }
+
+    /** Adapts a bounded {@link TaskExecutor} to the ExecutorService API providers use. */
+    static final class TaskExecutorService extends AbstractExecutorService {
+
+        private final TaskExecutor delegate;
+        private volatile boolean shutdown;
+
+        TaskExecutorService(TaskExecutor value) {
+            this.delegate = value;
+        }
+
+        public void execute(Runnable command) {
+            if (command == null) {
+                throw new NullPointerException("task is required");
+            }
+            if (this.shutdown) {
+                throw new RejectedExecutionException("provider executor is shut down");
+            }
+            this.delegate.submit(command);
+        }
+
+        public void shutdown() {
+            this.shutdown = true;
+            this.delegate.shutdown();
+        }
+
+        public List<Runnable> shutdownNow() {
+            shutdown();
+            return new ArrayList<Runnable>();
+        }
+
+        public boolean isShutdown() {
+            return this.shutdown;
+        }
+
+        public boolean isTerminated() {
+            return this.shutdown && this.delegate.activeCount() == 0;
+        }
+
+        public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+            long deadline = System.nanoTime() + unit.toNanos(timeout);
+            while (!isTerminated()) {
+                if (System.nanoTime() >= deadline) {
+                    return false;
+                }
+                Thread.sleep(10L);
+            }
+            return true;
         }
     }
 }

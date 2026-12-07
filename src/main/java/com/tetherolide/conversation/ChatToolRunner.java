@@ -25,7 +25,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -204,24 +206,33 @@ public final class ChatToolRunner {
         }
     }
 
-    private PermissionRequest permission(ToolCall call, String workspace) {
+    PermissionRequest permission(ToolCall call, String workspace) {
         PermissionRequest request = new PermissionRequest();
+        // why: parse the arguments once per call instead of once per field lookup
+        Map<String, String> arguments = arguments(call.getArguments());
         request.setWorkspace(workspace == null ? "" : workspace);
         request.setAgentId("chat-" + Ids.text(Ids.newId()));
         request.setTool(call.getName());
         request.setOperation(ToolOperation.forCall(call.getName(), call.getArguments()));
-        request.setPath(permissionPath(call));
-        request.setCommand(permissionCommand(call));
-        request.setNetworkDestination(firstField(call.getArguments(), "url", "destination"));
-        request.setOutsideWorkspace(hasOutsidePath(workspace, call));
+        request.setPath(permissionPath(call, arguments));
+        request.setCommand(permissionCommand(arguments));
+        request.setNetworkDestination(firstField(arguments, "url", "destination"));
+        request.setOutsideWorkspace(hasOutsidePath(workspace, call, arguments));
         request.setDestructive("delete_file".equals(call.getName())
             || "move_file".equals(call.getName()));
         return request;
     }
 
-    private String permissionPath(ToolCall call) {
+    private Map<String, String> arguments(String json) {
+        try {
+            return com.tetherolide.provider.Json.object(json);
+        } catch (IOException error) {
+            return new HashMap<String, String>();
+        }
+    }
+
+    private String permissionPath(ToolCall call, Map<String, String> arguments) {
         String name = call.getName();
-        String arguments = call.getArguments();
         if ("move_file".equals(name)) {
             return field(arguments, "from") + " -> " + field(arguments, "to");
         }
@@ -235,18 +246,18 @@ public final class ChatToolRunner {
         return path;
     }
 
-    private String permissionCommand(ToolCall call) {
-        String command = field(call.getArguments(), "command");
+    private String permissionCommand(Map<String, String> arguments) {
+        String command = field(arguments, "command");
         if (command.length() > 0) {
             return command;
         }
-        String executable = field(call.getArguments(), "executable");
+        String executable = field(arguments, "executable");
         if (executable.length() == 0) {
             return "";
         }
         StringBuilder display = new StringBuilder(executable);
         for (int index = 0; index < 256; index++) {
-            String argument = field(call.getArguments(), "arg" + index);
+            String argument = field(arguments, "arg" + index);
             if (argument.length() == 0) {
                 break;
             }
@@ -255,19 +266,19 @@ public final class ChatToolRunner {
         return display.toString();
     }
 
-    private String firstField(String arguments, String first, String second) {
+    private String firstField(Map<String, String> arguments, String first, String second) {
         String value = field(arguments, first);
         return value.length() == 0 ? field(arguments, second) : value;
     }
 
-    private boolean hasOutsidePath(String workspace, ToolCall call) {
+    private boolean hasOutsidePath(String workspace, ToolCall call, Map<String, String> arguments) {
         ArrayList<String> paths = new ArrayList<String>();
-        addPath(paths, field(call.getArguments(), "path"));
-        addPath(paths, field(call.getArguments(), "file_path"));
-        addPath(paths, field(call.getArguments(), "from"));
-        addPath(paths, field(call.getArguments(), "to"));
+        addPath(paths, field(arguments, "path"));
+        addPath(paths, field(arguments, "file_path"));
+        addPath(paths, field(arguments, "from"));
+        addPath(paths, field(arguments, "to"));
         if ("git".equals(call.getName())) {
-            String[] entries = field(call.getArguments(), "paths").split(",");
+            String[] entries = field(arguments, "paths").split(",");
             for (int index = 0; index < entries.length; index++) {
                 addPath(paths, entries[index].trim());
             }
@@ -286,12 +297,9 @@ public final class ChatToolRunner {
         }
     }
 
-    private String field(String json, String name) {
-        try {
-            return com.tetherolide.provider.Json.field(json, name);
-        } catch (IOException error) {
-            return "";
-        }
+    private String field(Map<String, String> arguments, String name) {
+        String value = arguments.get(name);
+        return value == null ? "" : value;
     }
 
     private boolean isOutside(String workspace, String path) {
