@@ -2,6 +2,7 @@ package com.tetherolide.conversation;
 
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
+import com.tetherolide.domain.ConversationCollection;
 import com.tetherolide.provider.ToolCall;
 import com.tetherolide.storage.ConversationRepository;
 import java.io.IOException;
@@ -33,6 +34,56 @@ public class ConversationService {
 
     public List<Conversation> list(int limit, int offset) {
         return repository.list(limit, offset);
+    }
+
+    public List<Conversation> list(int limit, int offset, String query,
+                                   Boolean pinned, Boolean archived) {
+        return repository.list(limit, offset, query, pinned, archived);
+    }
+
+    public List<ConversationCollection> listCollections(int limit, int offset) {
+        return repository.listCollections(limit, offset);
+    }
+
+    public int countCollections() {
+        return repository.countCollections();
+    }
+
+    /** Creates a collection with a trimmed, non-empty name. */
+    public ConversationCollection createCollection(String name) {
+        if (name == null || name.trim().length() == 0) {
+            throw new IllegalArgumentException("Collection name is required");
+        }
+        ConversationCollection collection = new ConversationCollection();
+        collection.setName(name.trim());
+        repository.saveCollection(collection);
+        return collection;
+    }
+
+    public boolean renameCollection(UUID id, String name) {
+        return repository.renameCollection(id, name);
+    }
+
+    /** Removes the grouping only; member conversations are untouched. */
+    public boolean deleteCollection(UUID id) {
+        return repository.deleteCollection(id);
+    }
+
+    public boolean addToCollection(UUID collectionId, UUID conversationId) {
+        return repository.addToCollection(collectionId, conversationId);
+    }
+
+    public boolean removeFromCollection(UUID collectionId, UUID conversationId) {
+        return repository.removeFromCollection(collectionId, conversationId);
+    }
+
+    public List<Conversation> collectionConversations(UUID collectionId, int limit,
+                                                      int offset) {
+        return repository.collectionConversations(collectionId, limit, offset);
+    }
+
+    public List<ConversationCollection> collectionsForConversation(UUID conversationId) {
+        return repository.collectionsForConversation(conversationId);
     }
 
     public void delete(UUID id) {

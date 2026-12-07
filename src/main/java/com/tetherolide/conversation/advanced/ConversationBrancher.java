@@ -71,8 +71,103 @@ public final class ConversationBrancher {
         }
     }
 
-    private int indexOf(List<Map<String, String>> messages, UUID messageId) {
-        for (int index = 0; index < messages.size(); index++) {
+    /**
+     * Branches the history before a user message, then appends the edited text.
+     *
+     * <p>The original conversation and its message are never mutated; the returned
+     * branch is a fresh conversation whose prefix matches the source up to the
+     * parent of the edited message.</p>
+     */
+    public UUID editMessage(UUID conversationId, UUID messageId, String newText) {
+        if (conversationId == null) {
+            throw new IllegalArgumentException("Conversation id is required");
+        }
+        if (messageId == null) {
+            throw new IllegalArgumentException("Message id is required");
+        }
+        if (newText == null || newText.trim().length() == 0) {
+            throw new IllegalArgumentException("Edited text is required");
+        }
+        Connection connection = null;
+        ConversationRepository.acquireWriterLock(this.database);
+        try {
+            connection = this.database.connection();
+            connection.setAutoCommit(false);
+            Map<String, String> source = ConversationRows.conversation(connection, conversationId);
+            if (source == null) {
+                throw new IllegalArgumentException("Conversation not found: " + conversationId);
+            }
+            List<Map<String, String>> messages = ConversationRows.messages(connection, conversationId);
+            int editIndex = this.indexOf(messages, messageId);
+            if (editIndex < 0) {
+                throw new IllegalArgumentException("Message is not in conversation: " + messageId);
+            }
+            if (!"user".equals(this.text(messages.get(editIndex).get("role")))) {
+                throw new IllegalArgumentException("Only user messages can be edited");
+            }
+            UUID branchId = Ids.newId();
+            String title = "Edit of " + this.text(source.get("title"));
+            this.insertConversation(connection, branchId, source, title, messageId);
+            UUID parentId = this.insertPrefix(connection, branchId, messages, editIndex - 1);
+            this.insertEditedMessage(connection, branchId, parentId, newText.trim());
+            connection.commit();
+            return branchId;
+        } catch (SQLException error) {
+            AdvancedJdbc.rollbackQuietly(connection);
+            throw new IllegalStateException("Could not edit conversation " + conversationId, error);
+        } catch (IOException error) {
+            AdvancedJdbc.rollbackQuietly(connection);
+            throw new IllegalStateException("Could not encode edit metadata", error);
+        } finally {
+            AdvancedJdbc.closeQuietly(connection);
+            ConversationRepository.releaseWriterLock(this.database);
+        }
+    }
+
+    private void insertEditedMessage(Connection connection, UUID branchId, UUID parentId,
+            String text) throws SQLException, IOException {
+        UUID messageId = Ids.newId();
+        long createdAt = System.currentTimeMillis();
+        LinkedHashMap<String, String> content = new LinkedHashMap<String, String>();
+        content.put("version", "1");
+        content.put("text", text);
+        PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                "INSERT INTO messages (id, conversation_id, sequence_no, parent_message_id, "
+                + "role, text, content_version, content_json, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        try {
+            statement.setBytes(1, AdvancedIds.toBytes(messageId));
+            statement.setBytes(2, AdvancedIds.toBytes(branchId));
+            statement.setLong(3, this.nextSequence(connection, branchId));
+            statement.setBytes(4, AdvancedIds.toBytes(parentId));
+            statement.setString(5, "user");
+            statement.setString(6, text);
+            statement.setInt(7, 1);
+            statement.setString(8, AdvancedJson.stringify(content));
+            statement.setLong(9, createdAt);
+            statement.executeUpdate();
+        } finally {
+            statement.close();
+        }
+        ConversationIndexer.index(connection, messageId, branchId, text, createdAt);
+    }
+
+    private long nextSequence(Connection connection, UUID conversationId) throws SQLException {
+        PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM messages WHERE conversation_id = ?");
+        try {
+            statement.setBytes(1, AdvancedIds.toBytes(conversationId));
+            ResultSet result = statement.executeQuery();
+            if (result.next()) {
+                return result.getLong(1);
+            }
+            return 1L;
+        } finally {
+            statement.close();
+        }
+    }
+
+    private int indexOf(List<Map<String, String>> messages, UUID messageId) {        for (int index = 0; index < messages.size(); index++) {
             String candidate = this.text(messages.get(index).get("id"));
             if (messageId.toString().equals(candidate)) {
                 return index;
@@ -106,12 +201,14 @@ public final class ConversationBrancher {
         }
     }
 
-    private void insertPrefix(Connection connection, UUID branchId,
+    private UUID insertPrefix(Connection connection, UUID branchId,
             List<Map<String, String>> messages, int endIndex) throws SQLException {
         HashMap<UUID, UUID> newIds = new HashMap<UUID, UUID>();
+        UUID lastMessageId = null;
         for (int index = 0; index <= endIndex; index++) {
             Map<String, String> fields = messages.get(index);
             UUID messageId = Ids.newId();
+            lastMessageId = messageId;
             UUID sourceId = Ids.parse(this.text(fields.get("id")));
             if (sourceId != null) {
                 newIds.put(sourceId, messageId);
@@ -145,6 +242,7 @@ public final class ConversationBrancher {
             this.copyParts(connection, sourceId, messageId);
             this.copyAttachments(connection, sourceId, messageId);
         }
+        return lastMessageId;
     }
 
     /** Copies typed parts so a branch keeps the full message shape, not only text. */

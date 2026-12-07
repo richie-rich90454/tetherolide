@@ -20,10 +20,14 @@ final class ConversationRows {
     static Map<String, String> conversation(Connection connection, UUID conversationId)
             throws SQLException {
         PreparedStatement statement = AdvancedJdbc.prepare(connection,
-                "SELECT mode, title, created_at, updated_at, pinned, archived, metadata_json "
+                "SELECT mode, title, created_at, updated_at, pinned, archived, metadata_json, "
+                + "(SELECT c.name FROM conversation_collections c "
+                + "JOIN conversation_collection_members m ON m.collection_id = c.id "
+                + "WHERE m.conversation_id = ? ORDER BY c.name LIMIT 1) AS collection_name "
                 + "FROM conversations WHERE id = ?");
         try {
             statement.setBytes(1, AdvancedIds.toBytes(conversationId));
+            statement.setBytes(2, AdvancedIds.toBytes(conversationId));
             ResultSet result = statement.executeQuery();
             if (!result.next()) {
                 return null;
@@ -37,6 +41,7 @@ final class ConversationRows {
             fields.put("pinned", Boolean.toString(result.getBoolean("pinned")));
             fields.put("archived", Boolean.toString(result.getBoolean("archived")));
             fields.put("metadataJson", text(result.getString("metadata_json")));
+            fields.put("collection", text(result.getString("collection_name")));
             return fields;
         } finally {
             statement.close();

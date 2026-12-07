@@ -98,6 +98,7 @@ public final class ConversationExporter {
                     this.insertConversation(connection, importedId, conversation, metadataJson);
                     this.insertMessages(connection, importedId, messages);
                 }
+                this.attachCollection(connection, importedId, conversation.get("collection"));
                 connection.commit();
                 return importedId;
             } catch (SQLException error) {
@@ -145,6 +146,7 @@ public final class ConversationExporter {
         generator.writeNumberField("updatedAt", this.parseLong(fields.get("updatedAt"), 0L));
         generator.writeBooleanField("pinned", this.parseBoolean(fields.get("pinned")));
         generator.writeBooleanField("archived", this.parseBoolean(fields.get("archived")));
+        generator.writeStringField("collection", this.text(fields.get("collection")));
         generator.writeStringField("metadataJson", this.text(fields.get("metadataJson")));
         generator.writeEndObject();
     }
@@ -354,6 +356,56 @@ public final class ConversationExporter {
             }
         } finally {
             exists.close();
+            link.close();
+        }
+    }
+
+    /** Recreates the exported collection by name, or links to an existing one. */
+    private void attachCollection(Connection connection, UUID conversationId, String name)
+            throws SQLException {
+        String collectionName = name == null ? "" : name.trim();
+        if (collectionName.length() == 0) {
+            return;
+        }
+        UUID collectionId = null;
+        PreparedStatement find = AdvancedJdbc.prepare(connection,
+                "SELECT id FROM conversation_collections WHERE name = ?");
+        try {
+            find.setString(1, collectionName);
+            ResultSet result = find.executeQuery();
+            if (result.next()) {
+                collectionId = AdvancedIds.fromBytes(result.getBytes(1));
+            }
+            result.close();
+        } finally {
+            find.close();
+        }
+        long now = System.currentTimeMillis();
+        if (collectionId == null) {
+            collectionId = Ids.newId();
+            PreparedStatement insert = AdvancedJdbc.prepare(connection,
+                    "INSERT INTO conversation_collections (id, name, metadata_json, created_at, "
+                    + "updated_at) VALUES (?, ?, '{}', ?, ?)");
+            try {
+                insert.setBytes(1, AdvancedIds.toBytes(collectionId));
+                insert.setString(2, collectionName);
+                insert.setLong(3, now);
+                insert.setLong(4, now);
+                insert.executeUpdate();
+            } finally {
+                insert.close();
+            }
+        }
+        PreparedStatement link = AdvancedJdbc.prepare(connection,
+                "MERGE INTO conversation_collection_members "
+                + "(collection_id, conversation_id, added_at) KEY(collection_id, conversation_id) "
+                + "VALUES (?, ?, ?)");
+        try {
+            link.setBytes(1, AdvancedIds.toBytes(collectionId));
+            link.setBytes(2, AdvancedIds.toBytes(conversationId));
+            link.setLong(3, now);
+            link.executeUpdate();
+        } finally {
             link.close();
         }
     }

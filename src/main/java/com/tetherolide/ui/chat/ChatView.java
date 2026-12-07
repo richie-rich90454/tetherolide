@@ -9,11 +9,14 @@ import com.tetherolide.context.IncrementalSummarizer;
 import com.tetherolide.context.RetrievedItem;
 import com.tetherolide.conversation.advanced.ConversationExporter;
 import com.tetherolide.conversation.advanced.ConversationFlags;
+import com.tetherolide.conversation.advanced.MessageParts;
 import com.tetherolide.conversation.ChatToolRunner;
 import com.tetherolide.conversation.ToolMessageContent;
 import com.tetherolide.domain.Attachment;
 import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
+import com.tetherolide.domain.ConversationCollection;
+import com.tetherolide.domain.MessagePart;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
@@ -53,8 +56,10 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -132,6 +137,14 @@ public class ChatView {
     private final ListView<String> conversationList = new ListView<String>(titles);
     private final TextField searchField = new TextField();
     private final ComboBox<String> conversationFilter = new ComboBox<String>();
+    private final ComboBox<String> collectionFilter = new ComboBox<String>();
+    private final Button loadMoreButton = new Button("Load more");
+    private final ArrayList<ConversationCollection> collectionList =
+        new ArrayList<ConversationCollection>();
+    private UUID activeCollectionId;
+    private boolean hasMoreConversations;
+    private boolean updatingCollections;
+    private int conversationRequestId;
     private final VBox messages = new VBox(18);
     private final ScrollPane messageScroll = new ScrollPane();
     private final TextArea composer = new TextArea();
@@ -150,6 +163,7 @@ public class ChatView {
     private final Label usageLabel = new Label("Tokens: 0");
     private final Label statusLine = Ui.status("");
     private final Button savePresetButton = new Button("Save preset");
+    private final Button deletePresetButton = new Button("Delete preset");
     private final Label streamingLabel = new Label("Thinking...");
     private final Button conversationsButton = new Button("Conversations");
     private final Button contextButton = new Button("Context");
@@ -160,12 +174,16 @@ public class ChatView {
     private final TextArea systemInstructionField = new TextArea();
     private final Label instructionStatus = Ui.status("");
     private final HashMap<String, Attachment> imageAttachments = new HashMap<String, Attachment>();
+    private final HashMap<UUID, Attachment> attachmentById = new HashMap<UUID, Attachment>();
     private final Button stopButton = new Button("Stop", AppIcons.create("stop"));
     private final Button sendButton = new Button("Send", AppIcons.create("send"));
     private final MenuButton moreButton = new MenuButton("More");
     private final MenuItem regenerateItem = new MenuItem("Regenerate last answer");
     private final MenuItem pinItem = new MenuItem("Pin / unpin conversation");
     private final MenuItem archiveItem = new MenuItem("Archive conversation");
+    private final MenuItem newCollectionItem = new MenuItem("New collection");
+    private final MenuItem moveToCollectionItem = new MenuItem("Move to collection");
+    private final MenuItem deleteCollectionItem = new MenuItem("Delete collection");
     private final MenuItem compareModelsItem = new MenuItem("Compare models");
     private final MenuItem exportItem = new MenuItem("Export conversation (JSON)");
     private final MenuItem importItem = new MenuItem("Import conversation (JSON)");
@@ -182,6 +200,7 @@ public class ChatView {
     private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
     private boolean streamFinalized = true;
     private boolean updatingPresets;
+    private String lastPresetName = "";
     private String activeUserPrompt = "";
     private volatile UUID activeUserId;
     private UUID lastUserId;
@@ -213,6 +232,13 @@ public class ChatView {
         conversationFilter.getStyleClass().add("combo-box");
         conversationFilter.getSelectionModel().selectedIndexProperty()
             .addListener(new ConversationFilterListener());
+        collectionFilter.getStyleClass().add("combo-box");
+        collectionFilter.getSelectionModel().selectedIndexProperty()
+            .addListener(new CollectionFilterListener());
+        loadMoreButton.getStyleClass().add("ghost-button");
+        loadMoreButton.setOnAction(new LoadMoreHandler());
+        loadMoreButton.setVisible(false);
+        loadMoreButton.setManaged(false);
         conversationList.getStyleClass().add("conversation-list");
         conversationList.setCellFactory(new ConversationCellFactory());
         conversationList.getSelectionModel().selectedIndexProperty()
@@ -251,12 +277,18 @@ public class ChatView {
         moreButton.getItems().add(regenerateItem);
         moreButton.getItems().add(pinItem);
         moreButton.getItems().add(archiveItem);
+        moreButton.getItems().add(newCollectionItem);
+        moreButton.getItems().add(moveToCollectionItem);
+        moreButton.getItems().add(deleteCollectionItem);
         moreButton.getItems().add(compareModelsItem);
         moreButton.getItems().add(exportItem);
         moreButton.getItems().add(importItem);
         regenerateItem.setOnAction(new RegenerateLastHandler());
         pinItem.setOnAction(new PinHandler());
         archiveItem.setOnAction(new ArchiveHandler());
+        newCollectionItem.setOnAction(new NewCollectionHandler());
+        moveToCollectionItem.setOnAction(new MoveToCollectionHandler());
+        deleteCollectionItem.setOnAction(new DeleteCollectionHandler());
         compareModelsItem.setOnAction(new CompareModelsHandler());
         exportItem.setOnAction(new ExportHandler());
         importItem.setOnAction(new ImportHandler());
@@ -294,6 +326,7 @@ public class ChatView {
         streamingLabel.setVisible(false);
         streamingLabel.setManaged(false);
         refreshMoreMenu();
+        reloadConversations(0, false);
         submitBackground(new InitialLoad());
     }
 
@@ -324,8 +357,10 @@ public class ChatView {
         box.getChildren().add(heading);
         box.getChildren().add(searchField);
         box.getChildren().add(conversationFilter);
+        box.getChildren().add(collectionFilter);
         box.getChildren().add(newChat);
         box.getChildren().add(conversationList);
+        box.getChildren().add(loadMoreButton);
         VBox.setVgrow(conversationList, Priority.ALWAYS);
         return box;
     }
@@ -368,7 +403,10 @@ public class ChatView {
         bar.getChildren().add(presetBox);
         savePresetButton.getStyleClass().add("ghost-button");
         savePresetButton.setOnAction(new SavePresetHandler());
+        deletePresetButton.getStyleClass().add("ghost-button");
+        deletePresetButton.setOnAction(new DeletePresetHandler());
         bar.getChildren().add(savePresetButton);
+        bar.getChildren().add(deletePresetButton);
         bar.getChildren().add(attach);
         bar.getChildren().add(Ui.spacer());
         bar.getChildren().add(streamingLabel);
@@ -450,9 +488,9 @@ public class ChatView {
 
     private void attachMessageActions(VBox card, String messageText,
                                       String previousUserText, UUID previousUserId,
-                                      boolean assistant) {
+                                      boolean assistant, UUID editMessageId, String editText) {
         MessageActions menu = new MessageActions(messageText, previousUserText,
-            previousUserId, assistant);
+            previousUserId, assistant, editMessageId, editText);
         card.setOnContextMenuRequested(new MessageMenuHandler(menu));
         card.setFocusTraversable(true);
         FocusSupport.track(card);
@@ -512,6 +550,10 @@ public class ChatView {
     }
 
     private void addUserCard(String text) {
+        addUserCard(text, null);
+    }
+
+    private void addUserCard(String text, ChatMessage message) {
         Label body = createMessageCard("You", stripAttachmentMarkers(text),
             "message-user", Pos.CENTER_RIGHT, 620);
         VBox card = (VBox) body.getParent();
@@ -523,8 +565,50 @@ public class ChatView {
             }
             card.getChildren().add(chips);
         }
-        attachMessageActions(card, text, null, null, false);
+        if (message != null) {
+            appendTypedPartPreviews(card, message);
+        }
+        UUID messageId = message == null ? null : message.getId();
+        attachMessageActions(card, text, null, null, false, messageId,
+            stripAttachmentMarkers(text));
         messageScroll.setVvalue(1.0);
+    }
+
+    /** Renders the non-text parts the chat view understands: images, code, documents. */
+    private void appendTypedPartPreviews(VBox card, ChatMessage message) {
+        List<MessagePart> parts = MessageParts.parseContentJson(message.getContentJson());
+        for (int index = 0; index < parts.size(); index++) {
+            MessagePart part = parts.get(index);
+            if (MessagePart.IMAGE.equals(part.getType())) {
+                card.getChildren().add(imagePartNode(part));
+            } else if (MessagePart.CODE.equals(part.getType())) {
+                String language = part.getLanguage().length() == 0 ? "" : part.getLanguage();
+                card.getChildren().add(renderMarkdown(
+                    "```" + language + "\n" + part.getText() + "\n```"));
+            } else if (MessagePart.DOCUMENT.equals(part.getType())
+                    || MessagePart.AUDIO.equals(part.getType())
+                    || MessagePart.VIDEO.equals(part.getType())) {
+                card.getChildren().add(Ui.chip(MessageParts.describe(part)));
+            }
+        }
+    }
+
+    private Node imagePartNode(MessagePart part) {
+        UUID id = null;
+        try {
+            id = UUID.fromString(part.getAttachmentId());
+        } catch (IllegalArgumentException error) {
+            id = null;
+        }
+        Attachment attachment = id == null ? null : attachmentById.get(id);
+        if (attachment != null) {
+            Button chip = new Button(MessageParts.describe(part));
+            chip.getStyleClass().add("chip");
+            chip.setOnAction(new InspectAttachmentHandler(attachment));
+            FocusSupport.install(chip, "Preview image " + attachment.getFileName());
+            return chip;
+        }
+        return Ui.chip(MessageParts.describe(part));
     }
 
     private Label addAssistantCard(String text) {
@@ -562,7 +646,7 @@ public class ChatView {
         if (index >= 0) {
             card.getChildren().set(index, renderMarkdown(text));
         }
-        attachMessageActions(card, text, previousUserText, previousUserId, true);
+        attachMessageActions(card, text, previousUserText, previousUserId, true, null, null);
     }
 
     private void renderFinalAnswer(String answer) {
@@ -575,7 +659,7 @@ public class ChatView {
                 // One replacement after the stream ends; tokens never rebuild the tree.
                 card.getChildren().set(index, renderMarkdown(text));
             }
-            attachMessageActions(card, text, activeUserPrompt, activeUserId, true);
+            attachMessageActions(card, text, activeUserPrompt, activeUserId, true, null, null);
         }
         activeCard = null;
         activeBubble = null;
@@ -738,6 +822,11 @@ public class ChatView {
         return loaded != null && loaded.size() >= PAGE_SIZE;
     }
 
+    /** A full page means another page may exist; an empty or short page ends paging. */
+    static boolean isFullPage(List<Conversation> page) {
+        return page != null && page.size() >= PAGE_SIZE;
+    }
+
     private void selectConversation(int index) {
         if (index < 0 || index >= conversationIds.size()) {
             return;
@@ -817,6 +906,8 @@ public class ChatView {
         regenerateItem.setDisable(busy || !canRegenerate);
         pinItem.setDisable(!hasConversation);
         archiveItem.setDisable(!hasConversation);
+        moveToCollectionItem.setDisable(!hasConversation || collectionList.size() == 0);
+        deleteCollectionItem.setDisable(activeCollectionId == null);
         exportItem.setDisable(!hasConversation);
     }
 
@@ -875,7 +966,29 @@ public class ChatView {
     private class ConversationFilterListener implements ChangeListener<Number> {
         public void changed(ObservableValue<? extends Number> source,
                             Number oldValue, Number newValue) {
-            applyFilter(searchField.getText());
+            reloadConversations(0, false);
+        }
+    }
+
+    private class CollectionFilterListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            if (updatingCollections || newValue == null) {
+                return;
+            }
+            int index = newValue.intValue();
+            if (index <= 0 || index > collectionList.size()) {
+                activeCollectionId = null;
+            } else {
+                activeCollectionId = collectionList.get(index - 1).getId();
+            }
+            reloadConversations(0, false);
+        }
+    }
+
+    private class LoadMoreHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            reloadConversations(cachedConversations.size(), true);
         }
     }
 
@@ -1420,8 +1533,9 @@ public class ChatView {
 
     private class InitialLoad implements Runnable {
         public void run() {
-            List<Conversation> conversations = state.getConversations().list(PAGE_SIZE, 0);
-            Platform.runLater(new PopulateConversations(conversations));
+            List<ConversationCollection> collections = state.getConversations()
+                .listCollections(200, 0);
+            Platform.runLater(new PopulateCollections(collections));
             List<ProviderAccount> accounts = state.getProviders().listAccounts();
             Platform.runLater(new PopulateAccounts(accounts));
             try {
@@ -1458,6 +1572,7 @@ public class ChatView {
 
         public void run() {
             imageAttachments.clear();
+            attachmentById.clear();
             if (this.attachments == null) {
                 return;
             }
@@ -1466,6 +1581,7 @@ public class ChatView {
                     break;
                 }
                 Attachment attachment = this.attachments.get(index);
+                attachmentById.put(attachment.getId(), attachment);
                 if (!isImageMediaType(attachment.getMediaType())) {
                     continue;
                 }
@@ -1508,7 +1624,21 @@ public class ChatView {
         public void run() {
             try {
                 List<PromptPreset> presets = state.getPromptPresets().load();
-                presets.add(preset);
+                int existing = -1;
+                for (int index = 0; index < presets.size(); index++) {
+                    if (presets.get(index).getName().equals(preset.getName())) {
+                        existing = index;
+                    }
+                }
+                if (existing >= 0) {
+                    // Upsert by name keeps one preset per name instead of growing duplicates.
+                    PromptPreset previous = presets.get(existing);
+                    preset.setId(previous.getId());
+                    preset.setCreatedAt(previous.getCreatedAt());
+                    presets.set(existing, preset);
+                } else {
+                    presets.add(preset);
+                }
                 state.getPromptPresets().save(presets);
                 Platform.runLater(new PopulatePresets(presets));
             } catch (Exception error) {
@@ -1520,14 +1650,121 @@ public class ChatView {
 
     private class PopulateConversations implements Runnable {
         private final List<Conversation> conversations;
+        private final boolean append;
+        private final int requestId;
 
-        PopulateConversations(List<Conversation> value) {
+        PopulateConversations(List<Conversation> value, boolean appendValue, int requestIdValue) {
             this.conversations = value;
+            this.append = appendValue;
+            this.requestId = requestIdValue;
         }
 
         public void run() {
-            cacheConversations(conversations);
+            if (this.requestId != conversationRequestId) {
+                return;
+            }
+            if (this.append) {
+                for (int index = 0; index < this.conversations.size(); index++) {
+                    Conversation conversation = this.conversations.get(index);
+                    if (conversationById.containsKey(conversation.getId())) {
+                        continue;
+                    }
+                    cachedConversations.add(conversation);
+                    conversationById.put(conversation.getId(), conversation);
+                    lowerTitles.add(normalizedTitle(conversation.getTitle()));
+                }
+            } else {
+                cacheConversations(this.conversations);
+            }
+            hasMoreConversations = isFullPage(this.conversations);
+            loadMoreButton.setVisible(hasMoreConversations);
+            loadMoreButton.setManaged(hasMoreConversations);
             applyFilter(searchField.getText());
+        }
+    }
+
+    /** Captures the current query, filter, and collection on the FX thread. */
+    private void reloadConversations(int offset, boolean append) {
+        String query = searchField.getText();
+        String filter = conversationFilter.getValue();
+        Boolean pinned = null;
+        Boolean archived = null;
+        if (FILTER_PINNED.equals(filter)) {
+            pinned = Boolean.TRUE;
+        } else if (FILTER_ARCHIVED.equals(filter)) {
+            archived = Boolean.TRUE;
+        }
+        int requestId = ++conversationRequestId;
+        submitBackground(new LoadConversations(offset, append, query, pinned, archived,
+            activeCollectionId, requestId));
+    }
+
+    private class LoadConversations implements Runnable {
+        private final int offset;
+        private final boolean append;
+        private final String query;
+        private final Boolean pinned;
+        private final Boolean archived;
+        private final UUID collectionId;
+        private final int requestId;
+
+        LoadConversations(int offsetValue, boolean appendValue, String queryValue,
+                          Boolean pinnedValue, Boolean archivedValue, UUID collectionIdValue,
+                          int requestIdValue) {
+            this.offset = offsetValue;
+            this.append = appendValue;
+            this.query = queryValue;
+            this.pinned = pinnedValue;
+            this.archived = archivedValue;
+            this.collectionId = collectionIdValue;
+            this.requestId = requestIdValue;
+        }
+
+        public void run() {
+            try {
+                List<Conversation> page;
+                if (this.collectionId != null) {
+                    page = state.getConversations().collectionConversations(
+                        this.collectionId, PAGE_SIZE, this.offset);
+                } else {
+                    page = state.getConversations().list(PAGE_SIZE, this.offset,
+                        this.query, this.pinned, this.archived);
+                }
+                Platform.runLater(new PopulateConversations(page, this.append, this.requestId));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load conversations: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class PopulateCollections implements Runnable {
+        private final List<ConversationCollection> collections;
+
+        PopulateCollections(List<ConversationCollection> value) {
+            this.collections = value;
+        }
+
+        public void run() {
+            updatingCollections = true;
+            UUID previous = activeCollectionId;
+            collectionList.clear();
+            collectionList.addAll(this.collections);
+            ObservableList<String> names = FXCollections.observableArrayList();
+            names.add("All collections");
+            int selected = 0;
+            for (int index = 0; index < collectionList.size(); index++) {
+                ConversationCollection collection = collectionList.get(index);
+                names.add(collection.getName());
+                if (collection.getId().equals(previous)) {
+                    selected = index + 1;
+                }
+            }
+            collectionFilter.setItems(names);
+            collectionFilter.getSelectionModel().select(selected);
+            activeCollectionId = selected == 0 ? null : collectionList.get(selected - 1).getId();
+            updatingCollections = false;
+            refreshMoreMenu();
         }
     }
 
@@ -1680,7 +1917,7 @@ public class ChatView {
                 }
             } else {
                 String text = message.getText();
-                addUserCard(text);
+                addUserCard(text, message);
                 previousUserText = stripAttachmentMarkers(text);
                 previousUserId = message.getId();
                 lastUserId = message.getId();
@@ -1828,7 +2065,9 @@ public class ChatView {
             return request;
         }
         try {
-            return ToolMessageContent.toRequestMessage(stored);
+            RequestMessage typed = ToolMessageContent.toRequestMessage(stored);
+            MessageParts.applyToRequest(typed, stored);
+            return typed;
         } catch (java.io.IOException error) {
             // Preserve the readable text if a future content version is not understood here.
         }
@@ -2336,7 +2575,7 @@ public class ChatView {
     private class SearchTextListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
-            applyFilter(newValue);
+            reloadConversations(0, false);
         }
     }
 
@@ -2439,8 +2678,51 @@ public class ChatView {
             }
             int index = newValue.intValue();
             if (index >= 0 && index < presetList.size()) {
+                lastPresetName = presetList.get(index).getName();
                 composer.setText(presetList.get(index).getPrompt());
                 composer.requestFocus();
+                // Clearing lets the same preset be chosen again and refill the composer.
+                presetBox.getSelectionModel().clearSelection();
+            }
+        }
+    }
+
+    private class DeletePresetHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            int index = presetBox.getSelectionModel().getSelectedIndex();
+            String name = lastPresetName;
+            if (index >= 0 && index < presetList.size()) {
+                name = presetList.get(index).getName();
+            }
+            if (name.length() == 0) {
+                addToolRow("Select a preset to delete.");
+                return;
+            }
+            submitBackground(new DeletePresetTask(name));
+        }
+    }
+
+    private class DeletePresetTask implements Runnable {
+        private final String name;
+
+        DeletePresetTask(String value) {
+            this.name = value;
+        }
+
+        public void run() {
+            try {
+                List<PromptPreset> presets = state.getPromptPresets().load();
+                ArrayList<PromptPreset> kept = new ArrayList<PromptPreset>();
+                for (int index = 0; index < presets.size(); index++) {
+                    if (!presets.get(index).getName().equals(this.name)) {
+                        kept.add(presets.get(index));
+                    }
+                }
+                state.getPromptPresets().save(kept);
+                Platform.runLater(new PopulatePresets(kept));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not delete preset: "
+                    + error.getMessage()));
             }
         }
     }
@@ -2496,7 +2778,7 @@ public class ChatView {
 
     private class MessageActions extends ContextMenu {
         MessageActions(String messageText, String previousUserText, UUID previousUserId,
-                       boolean assistant) {
+                       boolean assistant, UUID editMessageId, String editText) {
             MenuItem copy = new MenuItem("Copy");
             copy.setOnAction(new CopyMessageHandler(messageText));
             this.getItems().add(copy);
@@ -2504,6 +2786,10 @@ public class ChatView {
                 MenuItem regenerate = new MenuItem("Regenerate");
                 regenerate.setOnAction(new RegenerateHandler(previousUserText, previousUserId));
                 this.getItems().add(regenerate);
+            } else if (editMessageId != null) {
+                MenuItem edit = new MenuItem("Edit message");
+                edit.setOnAction(new EditMessageHandler(editMessageId, editText));
+                this.getItems().add(edit);
             }
             MenuItem pin = new MenuItem("Pin / unpin conversation");
             pin.setOnAction(new PinHandler());
@@ -2548,6 +2834,69 @@ public class ChatView {
         }
     }
 
+    private class EditMessageHandler implements EventHandler<ActionEvent> {
+        private final UUID messageId;
+        private final String text;
+
+        EditMessageHandler(UUID messageIdValue, String textValue) {
+            this.messageId = messageIdValue;
+            this.text = textValue == null ? "" : textValue;
+        }
+
+        public void handle(ActionEvent event) {
+            Conversation conversation = current;
+            if (conversation == null) {
+                addToolRow("Open the conversation before editing.");
+                return;
+            }
+            if (activeListener != null && !activeListener.isComplete()) {
+                Ui.setStatus(statusLine, "Stop the current response before editing.");
+                return;
+            }
+            TextInputDialog dialog = new TextInputDialog(this.text);
+            ThemeManager.install(dialog, state);
+            dialog.setTitle("Edit message");
+            dialog.setHeaderText("Editing creates a new branch; the original stays intact.");
+            String edited = dialog.showAndWait().orElse("").trim();
+            if (edited.length() == 0 || edited.equals(this.text)) {
+                return;
+            }
+            submitBackground(new EditMessageTask(conversation.getId(), this.messageId, edited,
+                selectedAccount(), selectedModelId()));
+        }
+    }
+
+    private class EditMessageTask implements Runnable {
+        private final UUID conversationId;
+        private final UUID messageId;
+        private final String text;
+        private final ProviderAccount account;
+        private final String modelId;
+
+        EditMessageTask(UUID conversationValue, UUID messageValue, String textValue,
+                        ProviderAccount accountValue, String modelValue) {
+            this.conversationId = conversationValue;
+            this.messageId = messageValue;
+            this.text = textValue;
+            this.account = accountValue;
+            this.modelId = modelValue;
+        }
+
+        public void run() {
+            try {
+                UUID branchId = state.getConversationBrancher()
+                    .editMessage(this.conversationId, this.messageId, this.text);
+                List<Conversation> conversations = state.getConversations()
+                    .list(PAGE_SIZE, 0, null, null, null);
+                Platform.runLater(new BranchSucceeded(branchId, conversations,
+                    this.text, this.account, this.modelId));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not edit message: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
     private class PinHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             Conversation conversation = current;
@@ -2558,7 +2907,6 @@ public class ChatView {
             boolean next = !conversation.isPinned();
             conversation.setPinned(next);
             submitBackground(new UpdateFlagTask(conversation.getId(), next, true));
-            applyFilter(searchField.getText());
             addToolRow(next ? "Conversation pinned." : "Conversation unpinned.");
         }
     }
@@ -2570,10 +2918,165 @@ public class ChatView {
                 addToolRow("No conversation to archive.");
                 return;
             }
-            conversation.setArchived(true);
-            submitBackground(new UpdateFlagTask(conversation.getId(), true, false));
-            applyFilter(searchField.getText());
-            addToolRow("Conversation archived.");
+            boolean next = !conversation.isArchived();
+            conversation.setArchived(next);
+            submitBackground(new UpdateFlagTask(conversation.getId(), next, false));
+            addToolRow(next ? "Conversation archived." : "Conversation unarchived.");
+        }
+    }
+
+    private class NewCollectionHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            TextInputDialog dialog = new TextInputDialog();
+            ThemeManager.install(dialog, state);
+            dialog.setTitle("New collection");
+            dialog.setHeaderText("Name this collection");
+            String name = dialog.showAndWait().orElse("").trim();
+            if (name.length() == 0) {
+                return;
+            }
+            submitBackground(new CreateCollectionTask(name));
+        }
+    }
+
+    private class CreateCollectionTask implements Runnable {
+        private final String name;
+
+        CreateCollectionTask(String value) {
+            this.name = value;
+        }
+
+        public void run() {
+            try {
+                state.getConversations().createCollection(this.name);
+                Platform.runLater(new AfterCollectionChange(false));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not create collection: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class MoveToCollectionHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Conversation conversation = current;
+            if (conversation == null) {
+                addToolRow("No conversation to move.");
+                return;
+            }
+            if (collectionList.size() == 0) {
+                addToolRow("Create a collection first.");
+                return;
+            }
+            ArrayList<String> names = new ArrayList<String>();
+            for (int index = 0; index < collectionList.size(); index++) {
+                names.add(collectionList.get(index).getName());
+            }
+            ChoiceDialog<String> dialog = new ChoiceDialog<String>(names.get(0), names);
+            ThemeManager.install(dialog, state);
+            dialog.setTitle("Move to collection");
+            dialog.setHeaderText("Move \"" + conversation.getTitle() + "\" into a collection");
+            String chosen = dialog.showAndWait().orElse("");
+            for (int index = 0; index < collectionList.size(); index++) {
+                ConversationCollection collection = collectionList.get(index);
+                if (collection.getName().equals(chosen)) {
+                    submitBackground(new AddToCollectionTask(collection.getId(),
+                        conversation.getId()));
+                    return;
+                }
+            }
+        }
+    }
+
+    private class AddToCollectionTask implements Runnable {
+        private final UUID collectionId;
+        private final UUID conversationId;
+
+        AddToCollectionTask(UUID collectionValue, UUID conversationValue) {
+            this.collectionId = collectionValue;
+            this.conversationId = conversationValue;
+        }
+
+        public void run() {
+            try {
+                state.getConversations().addToCollection(this.collectionId, this.conversationId);
+                Platform.runLater(new AfterCollectionChange(false));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not move conversation: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class DeleteCollectionHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            UUID id = activeCollectionId;
+            String name = "";
+            for (int index = 0; index < collectionList.size(); index++) {
+                if (collectionList.get(index).getId().equals(id)) {
+                    name = collectionList.get(index).getName();
+                }
+            }
+            if (id == null) {
+                addToolRow("Select a collection to delete.");
+                return;
+            }
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+            ThemeManager.install(confirm, state);
+            confirm.setTitle("Delete collection");
+            confirm.setHeaderText("Delete collection \"" + name + "\"?");
+            confirm.setContentText("Its conversations are kept.");
+            ButtonType answer = confirm.showAndWait().orElse(ButtonType.CANCEL);
+            if (answer == ButtonType.OK) {
+                submitBackground(new DeleteCollectionTask(id));
+            }
+        }
+    }
+
+    private class DeleteCollectionTask implements Runnable {
+        private final UUID id;
+
+        DeleteCollectionTask(UUID value) {
+            this.id = value;
+        }
+
+        public void run() {
+            try {
+                state.getConversations().deleteCollection(this.id);
+                Platform.runLater(new AfterCollectionChange(true));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not delete collection: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class AfterCollectionChange implements Runnable {
+        private final boolean resetFilter;
+
+        AfterCollectionChange(boolean resetFilterValue) {
+            this.resetFilter = resetFilterValue;
+        }
+
+        public void run() {
+            if (this.resetFilter) {
+                activeCollectionId = null;
+            }
+            submitBackground(new LoadCollectionsTask());
+            reloadConversations(0, false);
+        }
+    }
+
+    private class LoadCollectionsTask implements Runnable {
+        public void run() {
+            try {
+                List<ConversationCollection> collections = state.getConversations()
+                    .listCollections(200, 0);
+                Platform.runLater(new PopulateCollections(collections));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load collections: "
+                    + error.getMessage()));
+            }
         }
     }
 
@@ -2606,13 +3109,22 @@ public class ChatView {
                     flags.pin(conversationId);
                 } else if (pinned) {
                     flags.unpin(conversationId);
-                } else {
+                } else if (value) {
                     flags.archive(conversationId);
+                } else {
+                    flags.unarchive(conversationId);
                 }
+                Platform.runLater(new RefreshSidebar());
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not update conversation: "
                     + error.getMessage()));
             }
+        }
+    }
+
+    private class RefreshSidebar implements Runnable {
+        public void run() {
+            reloadConversations(0, false);
         }
     }
 
@@ -2699,17 +3211,47 @@ public class ChatView {
     }
 
     private class ConversationCell extends ListCell<String> {
+        private final Label titleLabel = new Label();
+        private final Label badge = new Label();
+        private final HBox row = new HBox(6, titleLabel, badge);
+
         ConversationCell() {
             getStyleClass().add("conversation-row");
+            this.row.setAlignment(Pos.CENTER_LEFT);
+            this.badge.getStyleClass().add("chip");
         }
 
         public void updateItem(String item, boolean empty) {
             super.updateItem(item, empty);
             if (empty || item == null) {
                 setText(null);
-            } else {
-                setText(item);
+                setGraphic(null);
+                return;
             }
+            this.titleLabel.setText(item);
+            Conversation conversation = conversationAt(getIndex());
+            String badgeText = "";
+            if (conversation != null) {
+                if (conversation.isPinned() && conversation.isArchived()) {
+                    badgeText = "pinned / archived";
+                } else if (conversation.isPinned()) {
+                    badgeText = "pinned";
+                } else if (conversation.isArchived()) {
+                    badgeText = "archived";
+                }
+            }
+            this.badge.setText(badgeText);
+            this.badge.setVisible(badgeText.length() > 0);
+            this.badge.setManaged(badgeText.length() > 0);
+            setText(null);
+            setGraphic(this.row);
         }
+    }
+
+    private Conversation conversationAt(int index) {
+        if (index < 0 || index >= conversationIds.size()) {
+            return null;
+        }
+        return conversationById.get(conversationIds.get(index));
     }
 }

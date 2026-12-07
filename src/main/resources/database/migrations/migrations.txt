@@ -6,3 +6,4 @@ V4__knowledge_library_state.sql
 V5__model_capability_knowledge.sql
 V6__model_metadata.sql
 V7__checkpoint_idempotency.sql
+V8__workspace_schema.sql
