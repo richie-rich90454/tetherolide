@@ -77,6 +77,7 @@ public final class ChatToolRunner {
             ToolEventSink history) {
         // why: the caller may reuse the request, so tool turns accumulate on a private copy
         InferenceRequest working = copy(request);
+        // why: forcing a JSON format can break native tool calling, so it stays caller-chosen.
         long deadline = System.nanoTime() + overallDeadlineNanos;
         int toolCallCount = 0;
         try {
@@ -218,7 +219,7 @@ public final class ChatToolRunner {
         }
     }
 
-    private InferenceRequest copy(InferenceRequest source) {
+    InferenceRequest copy(InferenceRequest source) {
         InferenceRequest target = new InferenceRequest();
         target.setAccount(source.getAccount());
         target.setModelId(source.getModelId());
@@ -229,6 +230,9 @@ public final class ChatToolRunner {
         target.setMaxTokens(source.getMaxTokens());
         target.setStreaming(source.isStreaming());
         target.setCachePrefix(source.isCachePrefix());
+        target.setResponseFormat(source.getResponseFormat());
+        target.setResponseSchemaId(source.getResponseSchemaId());
+        target.setResponseSchemaJson(source.getResponseSchemaJson());
         target.getMessages().addAll(source.getMessages());
         return target;
     }

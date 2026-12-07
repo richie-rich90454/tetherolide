@@ -141,6 +141,12 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
                 generator.writeFieldName("tools");
                 generator.writeRawValue(tools);
             }
+            if (request.hasResponseSchema()) {
+                generator.writeFieldName("format");
+                generator.writeRawValue(request.getResponseSchemaJson());
+            } else if (request.hasStructuredOutput()) {
+                generator.writeStringField("format", "json");
+            }
             generator.writeObjectFieldStart("options");
             generator.writeNumberField("temperature", request.getTemperature());
             if (request.getMaxTokens() > 0) {

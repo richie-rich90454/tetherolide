@@ -109,6 +109,12 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
             generator.writeNumberField("max_tokens", maxTokens);
             generator.writeNumberField("temperature", request.getTemperature());
             String system = request.getSystemInstruction();
+            String structuredInstruction = request.structuredInstruction();
+            if (structuredInstruction.length() > 0) {
+                // Anthropic has no native response_format: the JSON request is prompt-level.
+                system = system == null || system.length() == 0
+                        ? structuredInstruction : system + "\n\n" + structuredInstruction;
+            }
             if (system != null && system.length() > 0) {
                 if (request.isCachePrefix()) {
                     generator.writeArrayFieldStart("system");

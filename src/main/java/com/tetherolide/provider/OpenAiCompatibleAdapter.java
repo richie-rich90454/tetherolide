@@ -152,6 +152,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                 generator.writeFieldName("tools");
                 generator.writeRawValue(tools);
             }
+            writeResponseFormat(generator, request);
             generator.writeNumberField("temperature", request.getTemperature());
             if (request.getMaxTokens() > 0) {
                 generator.writeNumberField("max_tokens", request.getMaxTokens());
@@ -265,6 +266,26 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
         }
         return RequestMessage.skippedNote(part,
                 "openai-compatible has no " + kind + " content part");
+    }
+
+    private void writeResponseFormat(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        InferenceRequest.ResponseFormat format = request.getResponseFormat();
+        if (format == InferenceRequest.ResponseFormat.NONE) {
+            return;
+        }
+        generator.writeObjectFieldStart("response_format");
+        if (request.hasResponseSchema()) {
+            generator.writeStringField("type", "json_schema");
+            generator.writeObjectFieldStart("json_schema");
+            generator.writeStringField("name", request.responseSchemaName());
+            generator.writeFieldName("schema");
+            generator.writeRawValue(request.getResponseSchemaJson());
+            generator.writeEndObject();
+        } else {
+            generator.writeStringField("type", "json_object");
+        }
+        generator.writeEndObject();
     }
 
     private boolean cacheMarkerRequested(InferenceRequest request) {

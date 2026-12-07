@@ -110,6 +110,13 @@ public final class BedrockAdapter implements ProviderAdapter {
         try {
             generator.writeStartObject();
             String system = request.getSystemInstruction();
+            String structuredInstruction = request.structuredInstruction();
+            if (structuredInstruction.length() > 0) {
+                // Converse has no native response format; toolChoice would force a tool
+                // call rather than JSON text, so the request stays prompt-level.
+                system = system == null || system.length() == 0
+                        ? structuredInstruction : system + "\n\n" + structuredInstruction;
+            }
             if (system != null && system.length() > 0) {
                 generator.writeArrayFieldStart("system");
                 generator.writeStartObject();

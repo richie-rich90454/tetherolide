@@ -59,7 +59,8 @@ import java.util.function.Supplier;
  *
  * Placeholders: {@code ${model}} (JSON string), {@code ${messages}},
  * {@code ${system}} (JSON string), {@code ${tools}}, {@code ${temperature}},
- * {@code ${maxTokens}}, {@code ${stream}} and {@code ${media}} (an array of
+ * {@code ${maxTokens}}, {@code ${stream}}, {@code ${responseFormat}} and
+ * {@code ${media}} (an array of
  * bounded media descriptors with type, mediaType, name and base64 data or a
  * reference). Paths are dot-separated; a
  * numeric segment indexes an array. When {@code wsPath} is set, streaming uses
@@ -268,7 +269,40 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
         if ("stream".equals(name)) {
             return request.isStreaming() ? "true" : "false";
         }
+        if ("responseFormat".equals(name)) {
+            return responseFormatJson(request);
+        }
         throw new IOException("generic-http request template uses unsupported placeholder: " + name);
+    }
+
+    /**
+     * Declarative response-format value for the {@code ${responseFormat}}
+     * placeholder: {@code null} when nothing was requested, otherwise the
+     * OpenAI-shaped object the profile's template can place anywhere.
+     */
+    private String responseFormatJson(InferenceRequest request) throws IOException {
+        if (!request.hasStructuredOutput()) {
+            return "null";
+        }
+        StringWriter output = new StringWriter();
+        JsonGenerator generator = Json.factory().createGenerator(output);
+        try {
+            generator.writeStartObject();
+            if (request.hasResponseSchema()) {
+                generator.writeStringField("type", "json_schema");
+                generator.writeObjectFieldStart("json_schema");
+                generator.writeStringField("name", request.responseSchemaName());
+                generator.writeFieldName("schema");
+                generator.writeRawValue(request.getResponseSchemaJson());
+                generator.writeEndObject();
+            } else {
+                generator.writeStringField("type", "json_object");
+            }
+            generator.writeEndObject();
+        } finally {
+            generator.close();
+        }
+        return output.toString();
     }
 
     private String messagesJson(InferenceRequest request) throws IOException {

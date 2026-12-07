@@ -49,6 +49,7 @@ public class AgentExecutionTask implements Runnable {
     private static final int MAX_MESSAGES = 256;
     private static final int KEEP_RECENT_MESSAGES = 192;
     private static final int MAX_RESULT_LENGTH = 32768;
+    // Tool-call arguments are JSON, so tool-enabled turns ask for a JSON object.
     // One shared permit set bounds concurrent parent batches across every run.
     private static final Semaphore SUBAGENT_CAPACITY =
         new Semaphore(MAX_GLOBAL_SUBAGENT_BATCHES);
@@ -219,6 +220,7 @@ public class AgentExecutionTask implements Runnable {
             inference.setMaxTokens(budget.getMaxOutputTokens());
             inference.setStreaming(true);
             inference.setCachePrefix(true);
+            // why: forcing a JSON response format can break native tool calling; it stays opt-in.
             for (int index = 0; index < context.getMessages().size(); index++) {
                 String message = context.getMessages().get(index);
                 String role = "user";

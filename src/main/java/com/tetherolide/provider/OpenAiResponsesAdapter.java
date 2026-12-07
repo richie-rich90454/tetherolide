@@ -131,6 +131,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                     generator.writeRawValue(converted);
                 }
             }
+            writeTextFormat(generator, request);
             generator.writeNumberField("temperature", request.getTemperature());
             if (request.getMaxTokens() > 0) {
                 generator.writeNumberField("max_output_tokens", request.getMaxTokens());
@@ -143,6 +144,26 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
             generator.close();
         }
         return output.toString();
+    }
+
+    private void writeTextFormat(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        InferenceRequest.ResponseFormat format = request.getResponseFormat();
+        if (format == InferenceRequest.ResponseFormat.NONE) {
+            return;
+        }
+        generator.writeObjectFieldStart("text");
+        generator.writeObjectFieldStart("format");
+        if (request.hasResponseSchema()) {
+            generator.writeStringField("type", "json_schema");
+            generator.writeStringField("name", request.responseSchemaName());
+            generator.writeFieldName("schema");
+            generator.writeRawValue(request.getResponseSchemaJson());
+        } else {
+            generator.writeStringField("type", "json_object");
+        }
+        generator.writeEndObject();
+        generator.writeEndObject();
     }
 
     private void writeInputItem(JsonGenerator generator, RequestMessage message,

@@ -183,6 +183,16 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
             if (request.getMaxTokens() > 0) {
                 generator.writeNumberField("maxOutputTokens", request.getMaxTokens());
             }
+            if (request.hasStructuredOutput()) {
+                generator.writeStringField("responseMimeType", "application/json");
+                if (request.hasResponseSchema()) {
+                    String schema = geminiSchema(request.getResponseSchemaJson());
+                    if (schema.length() > 0) {
+                        generator.writeFieldName("responseSchema");
+                        generator.writeRawValue(schema);
+                    }
+                }
+            }
             generator.writeEndObject();
             generator.writeEndObject();
         } finally {
