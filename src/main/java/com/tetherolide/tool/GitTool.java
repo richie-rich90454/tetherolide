@@ -20,13 +20,15 @@ public final class GitTool extends ToolBase {
     }
 
     public String description() {
-        return "Run status, diff, log, branch, conflicts, add or commit in the workspace repository.";
+        return "Run status, diff, log, branch, conflicts, add, commit, branch-create, "
+                + "checkout, switch, show or blame in the workspace repository.";
     }
 
     public String inputSchemaJson() {
         return "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"},"
                 + "\"path\":{\"type\":\"string\"},\"paths\":{\"type\":\"string\"},"
-                + "\"message\":{\"type\":\"string\"},\"timeout\":{\"type\":\"string\"}},"
+                + "\"message\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},"
+                + "\"ref\":{\"type\":\"string\"},\"timeout\":{\"type\":\"string\"}},"
                 + "\"required\":[\"action\"]}";
     }
 
@@ -90,6 +92,45 @@ public final class GitTool extends ToolBase {
             argv.add("commit");
             argv.add("-m");
             argv.add(message);
+        } else if (action.equals("branch-create") || action.equals("branch_create")
+                || action.equals("create-branch")) {
+            String name = refArgument(arguments);
+            if (name == null) {
+                return badArguments("branch-create requires name");
+            }
+            if (!isSafeRef(name)) {
+                return ToolResult.failure("unsafe branch name");
+            }
+            argv.add("branch");
+            argv.add(name);
+        } else if (action.equals("checkout") || action.equals("switch")) {
+            String name = refArgument(arguments);
+            if (name == null) {
+                return badArguments(action + " requires name");
+            }
+            if (!isSafeRef(name)) {
+                return ToolResult.failure("unsafe branch name");
+            }
+            argv.add(action.equals("switch") ? "switch" : "checkout");
+            argv.add(name);
+        } else if (action.equals("show")) {
+            String ref = arguments.require("ref");
+            if (ref == null) {
+                ref = "HEAD";
+            }
+            if (!isSafeRef(ref)) {
+                return ToolResult.failure("unsafe revision");
+            }
+            argv.add("show");
+            argv.add("--no-color");
+            argv.add(ref);
+        } else if (action.equals("blame")) {
+            if (pathArgument == null) {
+                return badArguments("blame requires path");
+            }
+            argv.add("blame");
+            argv.add("--");
+            argv.add(pathArgument);
         } else {
             return badArguments("unsupported git action: " + action);
         }
@@ -219,6 +260,42 @@ public final class GitTool extends ToolBase {
             return null;
         }
         return relative(resolved);
+    }
+
+    private String refArgument(Arguments arguments) {
+        String name = arguments.require("name");
+        if (name == null) {
+            name = arguments.require("branch");
+        }
+        return name;
+    }
+
+    /**
+     * Rejects option-looking and structurally invalid ref names so a branch or
+     * revision argument can never turn into extra git options.
+     */
+    private boolean isSafeRef(String value) {
+        if (value.length() == 0 || value.length() > 255) {
+            return false;
+        }
+        if (value.charAt(0) == '-') {
+            return false;
+        }
+        if (value.indexOf("..") >= 0 || value.indexOf("@{") >= 0) {
+            return false;
+        }
+        if (value.endsWith(".") || value.endsWith("/") || value.endsWith(".lock")) {
+            return false;
+        }
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            if (current <= ' ' || current == '~' || current == '^' || current == ':'
+                    || current == '?' || current == '*' || current == '['
+                    || current == '\\' || current == 127) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<String> pathList(Arguments arguments, String pathArgument) {
