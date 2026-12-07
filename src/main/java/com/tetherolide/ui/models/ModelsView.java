@@ -58,6 +58,7 @@ public class ModelsView {
     private static final int FIRST = 0;
     private static final int SECOND = 1;
     private static final int OUTPUT_PREVIEW_CHARS = 2000;
+    private static final double COMPACT_WIDTH = 900;
 
     private final AppState state;
     private final TextField filter = new TextField();
@@ -101,6 +102,9 @@ public class ModelsView {
         new RefreshCatalogHandler());
     private final Button refreshHealthButton = Ui.button("Check health", "subtle-button",
         new RefreshHealthHandler());
+    private final ArrayList<StackRow> responsiveRows = new ArrayList<StackRow>();
+    private final ArrayList<StackRow> resultRows = new ArrayList<StackRow>();
+    private double currentWidth;
 
     public ModelsView(AppState stateValue) {
         this.state = stateValue;
@@ -115,6 +119,7 @@ public class ModelsView {
         filter.setPromptText("Filter model identifiers");
         filter.setAccessibleText("Filter the loaded model catalog by identifier");
         filter.textProperty().addListener(new FilterListener());
+        list.setAccessibleText("Model catalog");
         list.setCellFactory(new ModelCellFactory());
         list.getSelectionModel().selectedItemProperty().addListener(new DetailListener());
 
@@ -134,12 +139,15 @@ public class ModelsView {
 
         prompt.getStyleClass().add("text-area");
         prompt.setPromptText("Enter the prompt to send to both models");
+        prompt.setAccessibleText("Prompt to send to both models");
         prompt.setPrefRowCount(5);
         prompt.setWrapText(true);
         presetName.getStyleClass().add("text-field");
         presetName.setPromptText("Preset name");
+        presetName.setAccessibleText("Preset name");
         presetChoice.getStyleClass().add("combo-box");
         presetChoice.setPromptText("Saved presets");
+        presetChoice.setAccessibleText("Saved prompt presets");
         presetChoice.valueProperty().addListener(new PresetSelectedListener());
         status.getStyleClass().add("label-muted");
         status.setWrapText(true);
@@ -157,14 +165,16 @@ public class ModelsView {
         manualStatus.setWrapText(true);
 
         resultArea.getChildren().add(resultEmpty);
+        listArea.getChildren().setAll(Ui.muted("Loading model catalog..."));
+        setCatalogLoading(true);
         submit(new LoadCatalogTask());
         submit(new LoadPresetsTask());
     }
 
     public Parent root() {
-        HBox filterRow = new HBox(8, filter, refreshCatalogButton, refreshHealthButton);
+        StackRow filterRow = row(8, filter, refreshCatalogButton, refreshHealthButton);
         HBox.setHgrow(filter, Priority.ALWAYS);
-        VBox catalogContent = new VBox(10, filterRow, listArea);
+        VBox catalogContent = new VBox(10, filterRow.node(), listArea);
         VBox.setVgrow(listArea, Priority.ALWAYS);
         SectionCard catalog = new SectionCard("Discovered models",
             "Grouped by provider account; filter by identifier", catalogContent);
@@ -195,6 +205,8 @@ public class ModelsView {
         scroll.getStyleClass().add("page-scroll");
         scroll.setFitToWidth(true);
         scroll.setContent(page);
+        scroll.widthProperty().addListener(new WidthListener());
+        applyWidth(scroll.getWidth());
         return scroll;
     }
 
@@ -205,21 +217,22 @@ public class ModelsView {
             rightAccountChoice, fieldLabel("Second model", rightChoice), rightChoice);
         HBox.setHgrow(leftBox, Priority.ALWAYS);
         HBox.setHgrow(rightBox, Priority.ALWAYS);
-        HBox choices = new HBox(16, leftBox, rightBox);
+        StackRow choices = row(16, leftBox, rightBox);
 
         VBox promptBox = new VBox(4, fieldLabel("Prompt", prompt), prompt);
-        HBox presetRow = new HBox(8, presetChoice, presetName, savePresetButton);
-        VBox presetBox = new VBox(4, fieldLabel("Prompt presets", presetChoice), presetRow);
-        HBox actions = new HBox(8, compareButton,
+        StackRow presetRow = row(8, presetChoice, presetName, savePresetButton);
+        VBox presetBox = new VBox(4, fieldLabel("Prompt presets", presetChoice), presetRow.node());
+        StackRow actions = row(8, compareButton,
             Ui.button("Clear results", "ghost-button", new ClearResultsHandler()));
-        return new VBox(12, choices, promptBox, presetBox, actions, comparisonArea);
+        return new VBox(12, choices.node(), promptBox, presetBox, actions.node(), comparisonArea);
     }
 
     private VBox manualContent() {
-        HBox row = new HBox(8, manualAccountChoice, manualModelId, manualDisplayName, addManualButton);
+        StackRow manualRow = row(8, manualAccountChoice, manualModelId, manualDisplayName,
+            addManualButton);
         HBox.setHgrow(manualModelId, Priority.ALWAYS);
         HBox.setHgrow(manualDisplayName, Priority.ALWAYS);
-        return new VBox(8, row, manualStatus);
+        return new VBox(8, manualRow.node(), manualStatus);
     }
 
     /**
@@ -365,6 +378,37 @@ public class ModelsView {
         return label;
     }
 
+    /**
+     * True when the page is narrow enough that fixed rows must stack vertically.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static boolean stacked(double width) {
+        return width > 0 && width < COMPACT_WIDTH;
+    }
+
+    private StackRow row(double spacing, Node... children) {
+        StackRow created = new StackRow(spacing, children);
+        responsiveRows.add(created);
+        created.apply(currentWidth);
+        return created;
+    }
+
+    private void applyWidth(double width) {
+        currentWidth = width;
+        for (int index = 0; index < responsiveRows.size(); index++) {
+            responsiveRows.get(index).apply(width);
+        }
+        for (int index = 0; index < resultRows.size(); index++) {
+            resultRows.get(index).apply(width);
+        }
+    }
+
+    private void setCatalogLoading(boolean busy) {
+        compareButton.setDisable(busy);
+        addManualButton.setDisable(busy);
+        refreshHealthButton.setDisable(busy);
+    }
+
     private boolean matchesFilter(ModelDescriptor model) {
         return matchesFilter(filter.getText(), model.getId());
     }
@@ -452,6 +496,66 @@ public class ModelsView {
         return state.getProviders().lastHealth(accountId);
     }
 
+    private ProviderAccount accountFor(ModelDescriptor model) {
+        UUID accountId = accountId(model == null ? null : model.getAccountId());
+        if (accountId == null) {
+            return null;
+        }
+        for (int index = 0; index < accounts.size(); index++) {
+            if (accountId.equals(accounts.get(index).getId())) {
+                return accounts.get(index);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Honest one-line labels for the per-account runtime state. Empty state is
+     * reported as not recorded instead of being guessed.
+     * Package-private so they can be tested without starting JavaFX.
+     */
+    static String lastErrorLabel(ProviderAccount account) {
+        if (account == null || account.getLastErrorKind().length() == 0) {
+            return "none recorded";
+        }
+        return account.getLastErrorKind() + " at " + timeLabel(account.getLastErrorAt());
+    }
+
+    static String lastSuccessLabel(ProviderAccount account) {
+        if (account == null || account.getLastSuccessAt() <= 0L) {
+            return "not recorded";
+        }
+        return timeLabel(account.getLastSuccessAt());
+    }
+
+    static String quotaLabel(ProviderAccount account) {
+        if (account == null || account.getQuotaNote().length() == 0) {
+            return "no quota note";
+        }
+        return account.getQuotaNote();
+    }
+
+    static String authLabel(ProviderAccount account) {
+        if (account == null) {
+            return "no auth activity recorded";
+        }
+        if (account.getAuthErrorKind().length() > 0) {
+            return "error " + account.getAuthErrorKind() + " at "
+                + timeLabel(account.getAuthErrorAt());
+        }
+        if (account.getAuthRefreshAt() > 0L) {
+            return "refreshed at " + timeLabel(account.getAuthRefreshAt());
+        }
+        return "no auth activity recorded";
+    }
+
+    static String timeLabel(long epochMillis) {
+        if (epochMillis <= 0L) {
+            return "never";
+        }
+        return java.time.Instant.ofEpochMilli(epochMillis).toString();
+    }
+
     private static UUID accountId(String value) {
         if (value == null || value.length() == 0) {
             return null;
@@ -519,6 +623,11 @@ public class ModelsView {
         detailArea.getChildren().add(value("Pricing currency", text(model.getPricingCurrency())));
         detailArea.getChildren().add(value("Availability", text(model.getAvailabilityStatus())));
         detailArea.getChildren().add(value("Provider health", healthLabel(healthFor(model))));
+        ProviderAccount owner = accountFor(model);
+        detailArea.getChildren().add(value("Account last error", lastErrorLabel(owner)));
+        detailArea.getChildren().add(value("Account last success", lastSuccessLabel(owner)));
+        detailArea.getChildren().add(value("Account quota note", quotaLabel(owner)));
+        detailArea.getChildren().add(value("Account auth", authLabel(owner)));
         detailArea.getChildren().add(value("Capability summary",
             capabilitySummary(capabilities)));
         detailArea.getChildren().add(value("Streaming", reported(capabilities.isStreaming(),
@@ -648,6 +757,7 @@ public class ModelsView {
 
     private void showResult(ComparisonResult result) {
         resultArea.getChildren().clear();
+        resultRows.clear();
         resultArea.getChildren().add(sideCard("First", result.getFirst()));
         resultArea.getChildren().add(sideCard("Second", result.getSecond()));
     }
@@ -670,13 +780,15 @@ public class ModelsView {
         long promptTokens = usage == null ? 0L : usage.getPromptTokens();
         long completionTokens = usage == null ? 0L : usage.getCompletionTokens();
         long cachedTokens = usage == null ? 0L : usage.getCachedTokens();
-        HBox stats = new HBox(16,
+        StackRow stats = new StackRow(16,
             tile("Latency", Long.toString(side.getLatencyMillis()) + " ms"),
             tile("Prompt tokens", Long.toString(promptTokens)),
             tile("Completion tokens", Long.toString(completionTokens)),
             tile("Total tokens", Long.toString(usage == null ? 0L : usage.getTotalTokens())),
             tile("Cached tokens", Long.toString(cachedTokens)));
-        card.getChildren().add(stats);
+        stats.apply(currentWidth);
+        resultRows.add(stats);
+        card.getChildren().add(stats.node());
 
         String error = side.getError();
         if (error.length() > 0) {
@@ -1078,6 +1190,7 @@ public class ModelsView {
             modelsByAccount.clear();
             modelsByAccount.putAll(this.loadedModels);
             refresh();
+            setCatalogLoading(false);
         }
     }
 
@@ -1089,6 +1202,8 @@ public class ModelsView {
         }
 
         public void run() {
+            setCatalogLoading(false);
+            listArea.getChildren().setAll(Ui.muted("Could not load the model catalog."));
             Ui.setStatusError(status, "Could not load the model catalog: " + this.message);
         }
     }
@@ -1170,6 +1285,51 @@ public class ModelsView {
                 Ui.setStatusSuccess(status, "Saved preset: " + this.name);
             } else {
                 Ui.setStatusError(status, this.message);
+            }
+        }
+    }
+
+    private class WidthListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            applyWidth(newValue.doubleValue());
+        }
+    }
+
+    /** Swaps a horizontal row for a vertical stack below the compact threshold. */
+    private static final class StackRow {
+
+        private final HBox row;
+        private final VBox column = new VBox();
+        private final VBox host = new VBox();
+        private boolean narrow;
+
+        StackRow(double spacing, Node... children) {
+            this.row = new HBox(spacing, children);
+            this.column.setSpacing(spacing);
+            this.host.getChildren().add(this.row);
+        }
+
+        VBox node() {
+            return this.host;
+        }
+
+        void apply(double width) {
+            boolean stack = stacked(width);
+            if (stack == this.narrow) {
+                return;
+            }
+            this.narrow = stack;
+            if (stack) {
+                ArrayList<Node> items = new ArrayList<Node>(this.row.getChildren());
+                this.row.getChildren().clear();
+                this.column.getChildren().setAll(items);
+                this.host.getChildren().setAll(this.column);
+            } else {
+                ArrayList<Node> items = new ArrayList<Node>(this.column.getChildren());
+                this.column.getChildren().clear();
+                this.row.getChildren().setAll(items);
+                this.host.getChildren().setAll(this.row);
             }
         }
     }

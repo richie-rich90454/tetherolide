@@ -48,6 +48,8 @@ import java.util.concurrent.RejectedExecutionException;
 /** Status and controls for optional harnesses, MCP servers and plugins. */
 public final class IntegrationsView {
 
+    private static final double COMPACT_WIDTH = 900;
+
     private final AppState state;
     private final McpManager mcp;
     private final ObservableList<String> mcpNames = FXCollections.observableArrayList();
@@ -73,6 +75,10 @@ public final class IntegrationsView {
         new RefreshServersHandler());
     private final Button rescanButton = Ui.button("Rescan plugins", "subtle-button",
         new RescanHandler());
+    private StackRow toolsWorkspace;
+    private StackRow mcpActions;
+    private StackRow mcpDetails;
+    private boolean loadingFirst;
 
     public IntegrationsView(AppState stateValue) {
         this.state = stateValue;
@@ -82,6 +88,8 @@ public final class IntegrationsView {
         mcpList.getSelectionModel().selectedItemProperty().addListener(new McpSelectionHandler());
         status.getStyleClass().add("footer-hint");
         renderPlugins();
+        loadingFirst = true;
+        setBusy(true);
         submit(new LoadMcpTask());
     }
 
@@ -112,11 +120,10 @@ public final class IntegrationsView {
         servicesColumn.getChildren().add(new SectionCard("Plugins",
             "Review discovered plugin manifests and control eligible processes.", pluginControls));
 
-        HBox toolsWorkspace = new HBox(16, executionColumn, servicesColumn);
-        toolsWorkspace.getStyleClass().add("workspace-columns");
         HBox.setHgrow(executionColumn, Priority.ALWAYS);
         HBox.setHgrow(servicesColumn, Priority.ALWAYS);
-        inner.getChildren().add(toolsWorkspace);
+        toolsWorkspace = new StackRow(16, executionColumn, servicesColumn);
+        inner.getChildren().add(toolsWorkspace.node());
 
         VBox runColumn = new VBox(14);
         runColumn.getStyleClass().add("workspace-column");
@@ -133,6 +140,8 @@ public final class IntegrationsView {
         inner.getChildren().add(workspace);
 
         scroll.setContent(inner);
+        scroll.widthProperty().addListener(new WidthListener());
+        applyWidth(scroll.getWidth());
         return scroll;
     }
 
@@ -192,12 +201,13 @@ public final class IntegrationsView {
 
     private VBox mcpContent() {
         mcpList.setPlaceholder(new Label("No MCP servers configured."));
-        HBox actions = new HBox(8, addMcpButton, testMcpButton, removeMcpButton);
-        HBox details = new HBox(8, reconnectMcpButton, readResourceButton,
+        mcpActions = new StackRow(8, addMcpButton, testMcpButton, removeMcpButton);
+        mcpDetails = new StackRow(8, reconnectMcpButton, readResourceButton,
             runPromptButton, refreshServersButton);
-        mcpDetail.getChildren().add(Ui.muted(
-            "Select a server to see what its last handshake reported."));
-        return new VBox(8, mcpList, actions, details, mcpDetail);
+        mcpDetail.getChildren().setAll(Ui.muted(loadingFirst
+            ? "Loading MCP servers..."
+            : "Select a server to see what its last handshake reported."));
+        return new VBox(8, mcpList, mcpActions.node(), mcpDetails.node(), mcpDetail);
     }
 
     private void applyStatuses(List<McpServerStatus> statuses) {
@@ -721,6 +731,72 @@ public final class IntegrationsView {
         }
     }
 
+    /**
+     * True when the page is narrow enough that fixed rows must stack vertically.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static boolean stacked(double width) {
+        return width > 0 && width < COMPACT_WIDTH;
+    }
+
+    private void applyWidth(double width) {
+        if (toolsWorkspace != null) {
+            toolsWorkspace.apply(width);
+        }
+        if (mcpActions != null) {
+            mcpActions.apply(width);
+        }
+        if (mcpDetails != null) {
+            mcpDetails.apply(width);
+        }
+    }
+
+    private class WidthListener implements ChangeListener<Number> {
+
+        public void changed(ObservableValue<? extends Number> observable,
+                Number oldValue, Number newValue) {
+            applyWidth(newValue.doubleValue());
+        }
+    }
+
+    /** Swaps a horizontal row for a vertical stack below the compact threshold. */
+    private static final class StackRow {
+
+        private final HBox row;
+        private final VBox column = new VBox();
+        private final VBox host = new VBox();
+        private boolean narrow;
+
+        StackRow(double spacing, Node... children) {
+            this.row = new HBox(spacing, children);
+            this.column.setSpacing(spacing);
+            this.host.getChildren().add(this.row);
+        }
+
+        VBox node() {
+            return this.host;
+        }
+
+        void apply(double width) {
+            boolean stack = stacked(width);
+            if (stack == this.narrow) {
+                return;
+            }
+            this.narrow = stack;
+            if (stack) {
+                ArrayList<Node> items = new ArrayList<Node>(this.row.getChildren());
+                this.row.getChildren().clear();
+                this.column.getChildren().setAll(items);
+                this.host.getChildren().setAll(this.column);
+            } else {
+                ArrayList<Node> items = new ArrayList<Node>(this.column.getChildren());
+                this.column.getChildren().clear();
+                this.row.getChildren().setAll(items);
+                this.host.getChildren().setAll(this.row);
+            }
+        }
+    }
+
     private class McpSelectionHandler implements ChangeListener<String> {
 
         public void changed(ObservableValue<? extends String> observable,
@@ -994,12 +1070,16 @@ public final class IntegrationsView {
         }
 
         public void run() {
+            boolean first = loadingFirst;
+            loadingFirst = false;
             if (this.error != null) {
+                setBusy(false);
+                mcpDetail.getChildren().setAll(Ui.muted("Could not load MCP servers."));
                 Ui.setStatusError(status, "Could not load MCP servers: " + this.error);
                 return;
             }
             applyMcpConfigs(this.configs);
-            submit(new LoadStatusTask(false));
+            submit(new LoadStatusTask(first));
         }
     }
 

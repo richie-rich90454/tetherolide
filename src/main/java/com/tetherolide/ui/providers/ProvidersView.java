@@ -58,6 +58,8 @@ import java.util.concurrent.TimeUnit;
 /** Provider center: accounts, credentials by reference, and model discovery. */
 public class ProvidersView {
 
+    private static final double COMPACT_WIDTH = 900;
+
     private final AppState state;
     private final ObservableList<String> accountNames = FXCollections.observableArrayList();
     private final ListView<String> accountList = new ListView<String>(accountNames);
@@ -83,6 +85,7 @@ public class ProvidersView {
     private final EmptyState modelEmpty = new EmptyState("models", "No discovered models",
         "Select an account, then choose Discover models.");
     private final Label status = new Label("");
+    private final Label loading = new Label("Loading provider accounts...");
     private final Button addButton = Ui.button("Add account", "primary-button", new AddHandler());
     private final Button signInButton = Ui.button("Start sign-in", "subtle-button",
         new SignInHandler());
@@ -103,6 +106,8 @@ public class ProvidersView {
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
         new UiThreadFactory("providers"), new ThreadPoolExecutor.AbortPolicy());
     private boolean applyingSnapshot;
+    private boolean compactForm;
+    private StackRow accountsWorkspace;
 
     public ProvidersView(AppState stateValue) {
         this.state = stateValue;
@@ -135,6 +140,9 @@ public class ProvidersView {
         formHost.getChildren().setAll(form());
         status.getStyleClass().add("footer-hint");
         status.setWrapText(true);
+        loading.getStyleClass().add("footer-hint");
+        accountContent.getChildren().setAll(loading);
+        setDependentBusy(true);
         FocusSupport.install(addButton, "Add provider account");
         FocusSupport.install(signInButton, "Start provider sign-in");
         FocusSupport.install(discoverButton, "Discover models for the selected account");
@@ -184,14 +192,15 @@ public class ProvidersView {
             "Select an account to inspect its discovered models.", accountContent));
         inventoryColumn.getChildren().add(new SectionCard("Discovered models",
             "Models are loaded from the selected provider account.", modelContent));
-        HBox accountsWorkspace = new HBox(16, accountColumn, inventoryColumn);
-        accountsWorkspace.getStyleClass().add("workspace-columns");
         HBox.setHgrow(accountColumn, Priority.ALWAYS);
         HBox.setHgrow(inventoryColumn, Priority.ALWAYS);
-        inner.getChildren().add(accountsWorkspace);
+        accountsWorkspace = new StackRow(16, accountColumn, inventoryColumn);
+        inner.getChildren().add(accountsWorkspace.node());
         inner.getChildren().add(status);
 
         scroll.setContent(inner);
+        scroll.widthProperty().addListener(new WidthListener());
+        accountsWorkspace.apply(scroll.getWidth());
         return scroll;
     }
 
@@ -206,45 +215,36 @@ public class ProvidersView {
         form.getColumnConstraints().add(labels);
         form.getColumnConstraints().add(fields);
         int row = 0;
-        form.add(fieldLabel("Provider", providerBox), 0, row);
-        form.add(providerBox, 1, row);
-        row++;
-        form.add(fieldLabel("Display name", nameField), 0, row);
-        form.add(nameField, 1, row);
-        row++;
-        form.add(fieldLabel("Endpoint", endpointField), 0, row);
-        form.add(endpointField, 1, row);
-        row++;
-        form.add(fieldLabel("Authentication", authTypeBox), 0, row);
-        form.add(authTypeBox, 1, row);
-        row++;
+        row = addFormRow(form, "Provider", providerBox, row);
+        row = addFormRow(form, "Display name", nameField, row);
+        row = addFormRow(form, "Endpoint", endpointField, row);
+        row = addFormRow(form, "Authentication", authTypeBox, row);
         if (oauthSelected()) {
-            form.add(fieldLabel("Authorization URL", authorizeUrlField), 0, row);
-            form.add(authorizeUrlField, 1, row);
-            row++;
-            form.add(fieldLabel("Token URL", tokenUrlField), 0, row);
-            form.add(tokenUrlField, 1, row);
-            row++;
-            form.add(fieldLabel("Client ID", clientIdField), 0, row);
-            form.add(clientIdField, 1, row);
-            row++;
-            form.add(fieldLabel("Redirect URI", redirectUriField), 0, row);
-            form.add(redirectUriField, 1, row);
-            row++;
-            form.add(fieldLabel("Scopes", scopesField), 0, row);
-            form.add(scopesField, 1, row);
-            row++;
-            form.add(fieldLabel("Device URL (optional)", deviceUrlField), 0, row);
-            form.add(deviceUrlField, 1, row);
-            row++;
+            row = addFormRow(form, "Authorization URL", authorizeUrlField, row);
+            row = addFormRow(form, "Token URL", tokenUrlField, row);
+            row = addFormRow(form, "Client ID", clientIdField, row);
+            row = addFormRow(form, "Redirect URI", redirectUriField, row);
+            row = addFormRow(form, "Scopes", scopesField, row);
+            row = addFormRow(form, "Device URL (optional)", deviceUrlField, row);
         } else {
-            form.add(fieldLabel("API key", keyField), 0, row);
-            form.add(keyField, 1, row);
-            row++;
+            row = addFormRow(form, "API key", keyField, row);
         }
-        HBox actions = new HBox(8, addButton, signInButton, discoverButton, deleteButton);
-        form.add(actions, 1, row);
+        if (compactForm) {
+            form.add(new VBox(8, addButton, signInButton, discoverButton, deleteButton), 0, row);
+        } else {
+            form.add(new HBox(8, addButton, signInButton, discoverButton, deleteButton), 1, row);
+        }
         return form;
+    }
+
+    private int addFormRow(GridPane form, String text, Node control, int row) {
+        form.add(fieldLabel(text, control), 0, row);
+        if (compactForm) {
+            form.add(control, 0, row + 1);
+            return row + 2;
+        }
+        form.add(control, 1, row);
+        return row + 1;
     }
 
     private Label fieldLabel(String text, Node control) {
@@ -256,6 +256,20 @@ public class ProvidersView {
     private boolean oauthSelected() {
         String mode = authTypeBox.getSelectionModel().getSelectedItem();
         return mode != null && !"api-key".equals(mode);
+    }
+
+    /**
+     * True when the page is narrow enough that fixed rows must stack vertically.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static boolean stacked(double width) {
+        return width > 0 && width < COMPACT_WIDTH;
+    }
+
+    private void setDependentBusy(boolean busy) {
+        signInButton.setDisable(busy);
+        discoverButton.setDisable(busy);
+        deleteButton.setDisable(busy);
     }
 
     private void updateForm() {
@@ -321,6 +335,7 @@ public class ProvidersView {
         } else {
             applyModels(focus, snapshot.getModels());
         }
+        setDependentBusy(false);
     }
 
     private void applyModels(UUID accountId, ArrayList<ModelDescriptor> models) {
@@ -690,6 +705,8 @@ public class ProvidersView {
 
         public void run() {
             if (this.error != null) {
+                setDependentBusy(false);
+                accountContent.getChildren().setAll(accountEmpty);
                 Ui.setStatusError(status, "Could not refresh accounts: " + this.error);
                 return;
             }
@@ -1010,6 +1027,59 @@ public class ProvidersView {
             UUID id = selectedAccountId();
             if (id != null) {
                 submit(new LoadModelsTask(id));
+            }
+        }
+    }
+
+    private class WidthListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source, Number oldValue,
+                            Number newValue) {
+            double width = newValue.doubleValue();
+            boolean narrow = stacked(width);
+            if (narrow != compactForm) {
+                compactForm = narrow;
+                updateForm();
+            }
+            if (accountsWorkspace != null) {
+                accountsWorkspace.apply(width);
+            }
+        }
+    }
+
+    /** Swaps a horizontal row for a vertical stack below the compact threshold. */
+    private static final class StackRow {
+
+        private final HBox row;
+        private final VBox column = new VBox();
+        private final VBox host = new VBox();
+        private boolean narrow;
+
+        StackRow(double spacing, Node... children) {
+            this.row = new HBox(spacing, children);
+            this.column.setSpacing(spacing);
+            this.host.getChildren().add(this.row);
+        }
+
+        VBox node() {
+            return this.host;
+        }
+
+        void apply(double width) {
+            boolean stack = stacked(width);
+            if (stack == this.narrow) {
+                return;
+            }
+            this.narrow = stack;
+            if (stack) {
+                ArrayList<Node> items = new ArrayList<Node>(this.row.getChildren());
+                this.row.getChildren().clear();
+                this.column.getChildren().setAll(items);
+                this.host.getChildren().setAll(this.column);
+            } else {
+                ArrayList<Node> items = new ArrayList<Node>(this.column.getChildren());
+                this.column.getChildren().clear();
+                this.row.getChildren().setAll(items);
+                this.host.getChildren().setAll(this.row);
             }
         }
     }
