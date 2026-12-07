@@ -110,58 +110,8 @@ public class ContextBuilder {
         boolean envelope = request.isUntrustedEnvelope();
         ToolOutputCompactor activeCompactor = envelope
             ? new ToolOutputCompactor(this.adapter, true) : this.compactor;
-        ArrayList<String> untrustedWarnings = new ArrayList<String>();
-        int untrustedBlocks = 0;
-
-        ArrayList<String> fileSources = new ArrayList<String>();
-        Set<String> fileIdentities = new HashSet<String>();
-        int duplicateFiles = 0;
-        StringBuilder projectText = new StringBuilder();
-        String rawProject = request.getProjectContext();
-        if (rawProject.length() > 0) {
-            UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(rawProject),
-                "project-context");
-            if (envelope) {
-                projectText.append(new UntrustedContent(rawProject, "project-context").render());
-                untrustedBlocks++;
-            } else {
-                projectText.append(rawProject);
-            }
-        }
-        List<FileContext> projectFiles = request.getProjectFiles();
-        if (projectFiles != null && projectFiles.size() > 0) {
-            StringBuilder fromFiles = new StringBuilder();
-            for (int index = 0; index < projectFiles.size(); index++) {
-                FileContext file = projectFiles.get(index);
-                if (file == null) {
-                    continue;
-                }
-                if (!fileIdentities.add(file.identity())) {
-                    duplicateFiles++;
-                    continue;
-                }
-                fileSources.add(file.getPath());
-                if (fromFiles.length() > 0) {
-                    fromFiles.append('\n');
-                }
-                fromFiles.append(file.getPath()).append('\n');
-                String source = "file:" + file.getPath();
-                UntrustedContent.addWarnings(untrustedWarnings,
-                    heuristic.scan(file.getContent()), source);
-                if (envelope) {
-                    fromFiles.append(new UntrustedContent(file.getContent(), source).render());
-                    untrustedBlocks++;
-                } else {
-                    fromFiles.append(file.getContent());
-                }
-            }
-            if (fromFiles.length() > 0) {
-                if (projectText.length() > 0) {
-                    projectText.append('\n');
-                }
-                projectText.append(fromFiles);
-            }
-        }
+        ProjectAssembly project = assembleProject(request.getProjectContext(),
+            request.getProjectFiles(), envelope);
 
         int applicationBudget = maxContextTokens > 0
             ? maxContextTokens / APPLICATION_BUDGET_DIVISOR : 0;
@@ -176,7 +126,7 @@ public class ContextBuilder {
             request.getWorkspaceInstruction()));
         components.add(new ContextComponent(ContextComponent.TOOLS,
             request.getToolsJson()));
-        components.add(new ContextComponent(ContextComponent.PROJECT, projectText.toString()));
+        components.add(new ContextComponent(ContextComponent.PROJECT, project.text.toString()));
         StablePrefix prefix = new StablePrefix(components, adapter,
             applicationBudget, projectBudget);
         String prefixText = prefix.getText();
@@ -184,30 +134,141 @@ public class ContextBuilder {
         int prefixTokens = prefixCount.getCount() > Integer.MAX_VALUE
             ? Integer.MAX_VALUE : (int) prefixCount.getCount();
 
-        ContextBudgetPlan plan;
-        if (request.getProfile() == null) {
-            plan = ContextBudgetPlan.legacy(maxContextTokens, prefixTokens);
-        } else {
-            plan = ContextBudgetPlan.forProfile(maxContextTokens, prefixTokens,
-                request.getProfile(), request.getModel());
+        ContextBudgetPlan plan = budgetPlan(request, maxContextTokens, prefixTokens);
+
+        Assembler assembler = new Assembler(request, envelope, activeCompactor, plan,
+            prefixCount.getCount(), prefixCount.isExact(), project);
+
+        assembler.addSummary();
+
+        assembler.addRetrieved();
+
+        assembler.addHistory();
+        // A provider-reported total is authoritative even when it exceeds the budget.
+        long used = assembler.used;
+        boolean exact = assembler.exact;
+        if (request.getKnownPromptTokens() >= 0) {
+            used = request.getKnownPromptTokens();
+            exact = true;
         }
 
-        ArrayList<String> selected = new ArrayList<String>();
-        Set<String> seen = new HashSet<String>();
-        long used = prefixCount.getCount();
-        long retrievedUsed = 0L;
-        long historyUsed = 0L;
-        boolean exact = prefixCount.isExact();
-        int dropped = 0;
-        String includedSummary = "";
+        CachePlan cachePlan = planCache(prefix, prefixCount.getCount(), request.getModel());
+        this.lastCachePlan = cachePlan;
+        return new ContextSnapshot(prefixText, assembler.selected, prefixCount.getCount(), used,
+            assembler.dropped, exact, assembler.includedSummary, assembler.retrievedCount,
+            cachePlan, assembler.project.fileSources, assembler.project.duplicateFiles,
+            assembler.project.warnings, assembler.project.untrustedBlocks);
+    }
 
-        String summary = request.getSummary();
-        if (summary != null && summary.length() > 0) {
-            UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(summary), "summary");
+    private ProjectAssembly assembleProject(String rawProject, List<FileContext> projectFiles,
+            boolean envelope) {
+        ProjectAssembly project = new ProjectAssembly();
+        if (rawProject.length() > 0) {
+            UntrustedContent.addWarnings(project.warnings, heuristic.scan(rawProject),
+                "project-context");
+            if (envelope) {
+                project.text.append(new UntrustedContent(rawProject, "project-context").render());
+                project.untrustedBlocks++;
+            } else {
+                project.text.append(rawProject);
+            }
+        }
+        if (projectFiles == null || projectFiles.size() == 0) {
+            return project;
+        }
+        StringBuilder fromFiles = new StringBuilder();
+        for (int index = 0; index < projectFiles.size(); index++) {
+            FileContext file = projectFiles.get(index);
+            if (file == null) {
+                continue;
+            }
+            if (!project.fileIdentities.add(file.identity())) {
+                project.duplicateFiles++;
+                continue;
+            }
+            project.fileSources.add(file.getPath());
+            if (fromFiles.length() > 0) {
+                fromFiles.append('\n');
+            }
+            fromFiles.append(file.getPath()).append('\n');
+            String source = "file:" + file.getPath();
+            UntrustedContent.addWarnings(project.warnings,
+                heuristic.scan(file.getContent()), source);
+            if (envelope) {
+                fromFiles.append(new UntrustedContent(file.getContent(), source).render());
+                project.untrustedBlocks++;
+            } else {
+                fromFiles.append(file.getContent());
+            }
+        }
+        if (fromFiles.length() > 0) {
+            if (project.text.length() > 0) {
+                project.text.append('\n');
+            }
+            project.text.append(fromFiles);
+        }
+        return project;
+    }
+
+    private ContextBudgetPlan budgetPlan(ContextRequest request, int maxContextTokens,
+            int prefixTokens) {
+        if (request.getProfile() == null) {
+            return ContextBudgetPlan.legacy(maxContextTokens, prefixTokens);
+        }
+        return ContextBudgetPlan.forProfile(maxContextTokens, prefixTokens,
+            request.getProfile(), request.getModel());
+    }
+
+    private static final class ProjectAssembly {
+
+        final StringBuilder text = new StringBuilder();
+        final ArrayList<String> fileSources = new ArrayList<String>();
+        final Set<String> fileIdentities = new HashSet<String>();
+        final ArrayList<String> warnings = new ArrayList<String>();
+        int duplicateFiles;
+        int untrustedBlocks;
+    }
+
+    /** Mutable selection state shared by the summary, retrieved and history phases. */
+    private final class Assembler {
+
+        private final ContextRequest request;
+        private final boolean envelope;
+        private final ToolOutputCompactor activeCompactor;
+        private final ContextBudgetPlan plan;
+        private final ProjectAssembly project;
+        private final ArrayList<String> selected = new ArrayList<String>();
+        private final Set<String> seen = new HashSet<String>();
+        private long used;
+        private long retrievedUsed;
+        private long historyUsed;
+        private boolean exact;
+        private int dropped;
+        private int retrievedCount;
+        private String includedSummary = "";
+
+        Assembler(ContextRequest requestValue, boolean envelopeValue,
+                ToolOutputCompactor compactorValue, ContextBudgetPlan planValue,
+                long prefixTokens, boolean prefixExact, ProjectAssembly projectValue) {
+            this.request = requestValue;
+            this.envelope = envelopeValue;
+            this.activeCompactor = compactorValue;
+            this.plan = planValue;
+            this.project = projectValue;
+            this.used = prefixTokens;
+            this.exact = prefixExact;
+        }
+
+        void addSummary() {
+            String summary = request.getSummary();
+            if (summary == null || summary.length() == 0) {
+                return;
+            }
+            UntrustedContent.addWarnings(project.warnings, heuristic.scan(summary), "summary");
             String renderedSummary = summary;
             if (envelope) {
                 renderedSummary = new UntrustedContent(summary, "summary").render();
-                untrustedBlocks++;
+                project.untrustedBlocks++;
             }
             TokenCount count = adapter.count(renderedSummary);
             boolean fits = used + count.getCount() <= plan.getTotalBudget();
@@ -227,141 +288,146 @@ public class ContextBuilder {
             }
         }
 
-        int retrievedCount = 0;
-        List<RetrievedItem> retrieved = request.getRetrieved();
-        if (retrieved != null) {
+        void addRetrieved() {
+            List<RetrievedItem> retrieved = request.getRetrieved();
+            if (retrieved == null) {
+                return;
+            }
             for (int index = 0; index < retrieved.size(); index++) {
-                RetrievedItem item = retrieved.get(index);
-                if (item == null) {
-                    continue;
-                }
-                String original = item.getText();
-                if (original == null || original.length() == 0) {
-                    continue;
-                }
-                String role = item.getRole();
-                String signature = role + ":" + Integer.toString(original.hashCode());
-                String sourceId = item.getSourceId();
-                String identity = "";
-                if (sourceId.length() > 0) {
-                    identity = sourceId + "#" + Hashing.sha256Hex(original);
-                    if (fileIdentities.contains(identity)) {
-                        duplicateFiles++;
-                        dropped++;
-                        continue;
-                    }
-                }
-                if (seen.contains(signature)) {
-                    dropped++;
-                    continue;
-                }
-                String source = sourceId.length() > 0 ? "retrieved:" + sourceId
-                    : "retrieved:" + role;
-                UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(original), source);
-                String text;
-                if (isToolRole(role)) {
-                    text = activeCompactor.compact(original, plan.getToolOutputBudget());
-                    if (envelope) {
-                        untrustedBlocks++;
-                    }
-                } else if (envelope) {
-                    text = new UntrustedContent(original, source).render();
-                    untrustedBlocks++;
-                } else {
-                    text = original;
-                }
-                TokenCount count = adapter.count(text);
-                boolean fits = used + count.getCount() <= plan.getTotalBudget();
-                if (fits && plan.isSplit()) {
-                    fits = retrievedUsed + count.getCount() <= plan.getRetrievedBudget();
-                }
-                if (!fits) {
-                    dropped++;
-                    continue;
-                }
-                seen.add(signature);
-                if (identity.length() > 0) {
-                    fileIdentities.add(identity);
-                    fileSources.add(sourceId);
-                }
-                selected.add(role + ": " + text);
-                used += count.getCount();
-                retrievedUsed += count.getCount();
-                retrievedCount++;
-                if (!count.isExact()) {
-                    exact = false;
-                }
+                addRetrievedItem(retrieved.get(index));
             }
         }
 
-        ArrayList<String> historyPart = new ArrayList<String>();
-        List<ChatMessage> history = request.getHistory();
-        if (history != null) {
-            for (int index = history.size() - 1; index >= 0; index--) {
-                ChatMessage message = history.get(index);
-                if (message == null) {
-                    continue;
-                }
-                String original = message.getText();
-                if (original == null || original.length() == 0) {
-                    continue;
-                }
-                String role = message.getRole();
-                String signature = role + ":" + Integer.toString(original.hashCode());
-                if (seen.contains(signature)) {
+        private void addRetrievedItem(RetrievedItem item) {
+            if (item == null) {
+                return;
+            }
+            String original = item.getText();
+            if (original == null || original.length() == 0) {
+                return;
+            }
+            String role = item.getRole();
+            String signature = role + ":" + Integer.toString(original.hashCode());
+            String sourceId = item.getSourceId();
+            String identity = "";
+            if (sourceId.length() > 0) {
+                identity = sourceId + "#" + Hashing.sha256Hex(original);
+                if (project.fileIdentities.contains(identity)) {
+                    project.duplicateFiles++;
                     dropped++;
-                    continue;
-                }
-                boolean currentInput = index == history.size() - 1
-                    && "user".equalsIgnoreCase(role);
-                if (!currentInput) {
-                    UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(original),
-                        "history:" + role);
-                }
-                String text;
-                if (isToolRole(role)) {
-                    text = activeCompactor.compact(original, plan.getToolOutputBudget());
-                    if (envelope) {
-                        untrustedBlocks++;
-                    }
-                } else if (envelope && !currentInput) {
-                    text = new UntrustedContent(original, "history:" + role).render();
-                    untrustedBlocks++;
-                } else {
-                    text = original;
-                }
-                TokenCount count = adapter.count(text);
-                boolean fits = used + count.getCount() <= plan.getTotalBudget();
-                if (fits && plan.isSplit()) {
-                    fits = historyUsed + count.getCount() <= plan.getHistoryBudget();
-                }
-                if (!fits) {
-                    dropped++;
-                    continue;
-                }
-                seen.add(signature);
-                historyPart.add(role + ": " + text);
-                used += count.getCount();
-                historyUsed += count.getCount();
-                if (!count.isExact()) {
-                    exact = false;
+                    return;
                 }
             }
-        }
-        // The last history turn is the current input, so keep the window chronological.
-        Collections.reverse(historyPart);
-        selected.addAll(historyPart);
-        // A provider-reported total is authoritative even when it exceeds the budget.
-        if (request.getKnownPromptTokens() >= 0) {
-            used = request.getKnownPromptTokens();
-            exact = true;
+            if (seen.contains(signature)) {
+                dropped++;
+                return;
+            }
+            String source = sourceId.length() > 0 ? "retrieved:" + sourceId
+                : "retrieved:" + role;
+            UntrustedContent.addWarnings(project.warnings, heuristic.scan(original), source);
+            String text = retrievedText(role, original, source);
+            TokenCount count = adapter.count(text);
+            boolean fits = used + count.getCount() <= plan.getTotalBudget();
+            if (fits && plan.isSplit()) {
+                fits = retrievedUsed + count.getCount() <= plan.getRetrievedBudget();
+            }
+            if (!fits) {
+                dropped++;
+                return;
+            }
+            seen.add(signature);
+            if (identity.length() > 0) {
+                project.fileIdentities.add(identity);
+                project.fileSources.add(sourceId);
+            }
+            selected.add(role + ": " + text);
+            used += count.getCount();
+            retrievedUsed += count.getCount();
+            retrievedCount++;
+            if (!count.isExact()) {
+                exact = false;
+            }
         }
 
-        CachePlan cachePlan = planCache(prefix, prefixCount.getCount(), request.getModel());
-        this.lastCachePlan = cachePlan;
-        return new ContextSnapshot(prefixText, selected, prefixCount.getCount(), used, dropped,
-            exact, includedSummary, retrievedCount, cachePlan, fileSources, duplicateFiles,
-            untrustedWarnings, untrustedBlocks);
+        private String retrievedText(String role, String original, String source) {
+            if (isToolRole(role)) {
+                String text = activeCompactor.compact(original, plan.getToolOutputBudget());
+                if (envelope) {
+                    project.untrustedBlocks++;
+                }
+                return text;
+            }
+            if (envelope) {
+                project.untrustedBlocks++;
+                return new UntrustedContent(original, source).render();
+            }
+            return original;
+        }
+
+        void addHistory() {
+            ArrayList<String> historyPart = new ArrayList<String>();
+            List<ChatMessage> history = request.getHistory();
+            if (history != null) {
+                for (int index = history.size() - 1; index >= 0; index--) {
+                    addHistoryMessage(history, index, historyPart);
+                }
+            }
+            // The last history turn is the current input, so keep the window chronological.
+            Collections.reverse(historyPart);
+            selected.addAll(historyPart);
+        }
+
+        private void addHistoryMessage(List<ChatMessage> history, int index,
+                ArrayList<String> historyPart) {
+            ChatMessage message = history.get(index);
+            if (message == null) {
+                return;
+            }
+            String original = message.getText();
+            if (original == null || original.length() == 0) {
+                return;
+            }
+            String role = message.getRole();
+            String signature = role + ":" + Integer.toString(original.hashCode());
+            if (seen.contains(signature)) {
+                dropped++;
+                return;
+            }
+            boolean currentInput = index == history.size() - 1
+                && "user".equalsIgnoreCase(role);
+            if (!currentInput) {
+                UntrustedContent.addWarnings(project.warnings, heuristic.scan(original),
+                    "history:" + role);
+            }
+            String text;
+            if (isToolRole(role)) {
+                text = activeCompactor.compact(original, plan.getToolOutputBudget());
+                if (envelope) {
+                    project.untrustedBlocks++;
+                }
+            } else if (envelope && !currentInput) {
+                text = new UntrustedContent(original, "history:" + role).render();
+                project.untrustedBlocks++;
+            } else {
+                text = original;
+            }
+            TokenCount count = adapter.count(text);
+            boolean fits = used + count.getCount() <= plan.getTotalBudget();
+            if (fits && plan.isSplit()) {
+                fits = historyUsed + count.getCount() <= plan.getHistoryBudget();
+            }
+            if (!fits) {
+                dropped++;
+                return;
+            }
+            seen.add(signature);
+            historyPart.add(role + ": " + text);
+            used += count.getCount();
+            historyUsed += count.getCount();
+            if (!count.isExact()) {
+                exact = false;
+            }
+        }
     }
 
     private ContextRequest legacyRequest(String systemInstruction, String workspaceInstruction,

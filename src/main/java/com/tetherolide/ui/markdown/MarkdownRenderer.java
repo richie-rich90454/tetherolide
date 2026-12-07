@@ -502,61 +502,68 @@ public final class MarkdownRenderer {
             if (tokens.size() >= MAX_HIGHLIGHT_TOKENS - 1) {
                 break;
             }
-            char current = source.charAt(index);
-            if (supportsBlockComment(kind) && current == '/'
-                    && index + 1 < length && source.charAt(index + 1) == '*') {
-                flushPlain(tokens, plain);
-                int closing = source.indexOf("*/", index + 2);
-                int stop = closing < 0 ? length : closing + 2;
-                addToken(tokens, source.substring(index, stop), STYLE_COMMENT);
-                index = stop;
-                continue;
+            int next = highlightAt(tokens, plain, source, index, kind);
+            if (next == index) {
+                plain.append(source.charAt(index));
+                index++;
+            } else {
+                index = next;
             }
-            if (isLineComment(kind, source, index)) {
-                flushPlain(tokens, plain);
-                int newline = source.indexOf('\n', index);
-                int stop = newline < 0 ? length : newline;
-                addToken(tokens, source.substring(index, stop), STYLE_COMMENT);
-                index = stop;
-                continue;
-            }
-            if (isQuote(kind, current)) {
-                flushPlain(tokens, plain);
-                int stop = scanString(source, index, current);
-                addToken(tokens, source.substring(index, stop), STYLE_STRING);
-                index = stop;
-                continue;
-            }
-            if (Character.isDigit(current) && startsNumber(source, index)) {
-                flushPlain(tokens, plain);
-                int stop = scanNumber(source, index);
-                addToken(tokens, source.substring(index, stop), STYLE_NUMBER);
-                index = stop;
-                continue;
-            }
-            if (isWordStart(current)) {
-                int stop = index + 1;
-                while (stop < length && isWordPart(source.charAt(stop))) {
-                    stop++;
-                }
-                String word = source.substring(index, stop);
-                if (isKeyword(kind, word)) {
-                    flushPlain(tokens, plain);
-                    addToken(tokens, word, STYLE_KEYWORD);
-                } else {
-                    plain.append(word);
-                }
-                index = stop;
-                continue;
-            }
-            plain.append(current);
-            index++;
         }
         flushPlain(tokens, plain);
         if (index < length) {
             addToken(tokens, source.substring(index), null);
         }
         return tokens;
+    }
+
+    /** Highlights one token at {@code index}, returning the next index or the same one. */
+    private static int highlightAt(ArrayList<CodeToken> tokens, StringBuilder plain, String source,
+            int index, int kind) {
+        int length = source.length();
+        char current = source.charAt(index);
+        if (supportsBlockComment(kind) && current == '/'
+                && index + 1 < length && source.charAt(index + 1) == '*') {
+            flushPlain(tokens, plain);
+            int closing = source.indexOf("*/", index + 2);
+            int stop = closing < 0 ? length : closing + 2;
+            addToken(tokens, source.substring(index, stop), STYLE_COMMENT);
+            return stop;
+        }
+        if (isLineComment(kind, source, index)) {
+            flushPlain(tokens, plain);
+            int newline = source.indexOf('\n', index);
+            int stop = newline < 0 ? length : newline;
+            addToken(tokens, source.substring(index, stop), STYLE_COMMENT);
+            return stop;
+        }
+        if (isQuote(kind, current)) {
+            flushPlain(tokens, plain);
+            int stop = scanString(source, index, current);
+            addToken(tokens, source.substring(index, stop), STYLE_STRING);
+            return stop;
+        }
+        if (Character.isDigit(current) && startsNumber(source, index)) {
+            flushPlain(tokens, plain);
+            int stop = scanNumber(source, index);
+            addToken(tokens, source.substring(index, stop), STYLE_NUMBER);
+            return stop;
+        }
+        if (isWordStart(current)) {
+            int stop = index + 1;
+            while (stop < length && isWordPart(source.charAt(stop))) {
+                stop++;
+            }
+            String word = source.substring(index, stop);
+            if (isKeyword(kind, word)) {
+                flushPlain(tokens, plain);
+                addToken(tokens, word, STYLE_KEYWORD);
+            } else {
+                plain.append(word);
+            }
+            return stop;
+        }
+        return index;
     }
 
     private static void addToken(ArrayList<CodeToken> tokens, String text, String style) {

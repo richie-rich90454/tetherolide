@@ -162,99 +162,111 @@ public final class QueryPlanTest {
         try {
             UUID conversation = UUID.randomUUID();
             this.conversationId = bytes(conversation);
-
-            PreparedStatement conversations = this.connection.prepareStatement(
-                    "INSERT INTO conversations "
-                    + "(id, mode, title, created_at, updated_at, pinned, archived) "
-                    + "VALUES (?, 'chat', ?, ?, ?, ?, FALSE)");
-            try {
-                for (int index = 0; index < 500; index++) {
-                    conversations.setBytes(1, index == 0 ? this.conversationId
-                            : bytes(UUID.randomUUID()));
-                    conversations.setString(2, "title " + index);
-                    conversations.setLong(3, index);
-                    conversations.setLong(4, index);
-                    conversations.setBoolean(5, index % 7 == 0);
-                    conversations.executeUpdate();
-                }
-            } finally {
-                conversations.close();
-            }
-
-            PreparedStatement messages = this.connection.prepareStatement(
-                    "INSERT INTO messages "
-                    + "(id, conversation_id, sequence_no, role, content_version, content_json, created_at) "
-                    + "VALUES (?, ?, ?, 'user', 1, '{}', ?)");
-            try {
-                for (int index = 0; index < 2500; index++) {
-                    messages.setBytes(1, bytes(UUID.randomUUID()));
-                    messages.setBytes(2, this.conversationId);
-                    messages.setLong(3, index);
-                    messages.setLong(4, index);
-                    messages.executeUpdate();
-                }
-            } finally {
-                messages.close();
-            }
-
-            byte[][] termIds = new byte[100][];
-            PreparedStatement terms = this.connection.prepareStatement(
-                    "INSERT INTO search_terms (id, term) VALUES (?, ?)");
-            try {
-                for (int index = 0; index < termIds.length; index++) {
-                    termIds[index] = bytes(UUID.randomUUID());
-                    terms.setBytes(1, termIds[index]);
-                    terms.setString(2, "term" + index);
-                    terms.executeUpdate();
-                }
-            } finally {
-                terms.close();
-            }
-
-            PreparedStatement documents = this.connection.prepareStatement(
-                    "INSERT INTO search_documents "
-                    + "(id, document_type, conversation_id, message_id, created_at) "
-                    + "VALUES (?, 'message', ?, ?, ?)");
-            PreparedStatement postings = this.connection.prepareStatement(
-                    "INSERT INTO search_postings (term_id, document_id, position) VALUES (?, ?, ?)");
-            try {
-                for (int index = 0; index < 500; index++) {
-                    byte[] documentId = bytes(UUID.randomUUID());
-                    documents.setBytes(1, documentId);
-                    documents.setBytes(2, this.conversationId);
-                    documents.setBytes(3, documentId);
-                    documents.setLong(4, index);
-                    documents.executeUpdate();
-                    for (int position = 0; position < 5; position++) {
-                        postings.setBytes(1, termIds[(index + position) % termIds.length]);
-                        postings.setBytes(2, documentId);
-                        postings.setInt(3, position);
-                        postings.executeUpdate();
-                    }
-                }
-            } finally {
-                documents.close();
-                postings.close();
-            }
-
-            String[] states = {"RUNNING", "COMPLETED", "FAILED", "CREATED", "CANCELLED"};
-            PreparedStatement runs = this.connection.prepareStatement(
-                    "INSERT INTO agent_runs (id, harness_id, state, created_at, updated_at) "
-                    + "VALUES (?, 'harness', ?, ?, ?)");
-            try {
-                for (int index = 0; index < 500; index++) {
-                    runs.setBytes(1, bytes(UUID.randomUUID()));
-                    runs.setString(2, states[index % states.length]);
-                    runs.setLong(3, index);
-                    runs.setLong(4, index);
-                    runs.executeUpdate();
-                }
-            } finally {
-                runs.close();
-            }
+            seedConversations();
+            seedMessages();
+            seedSearch();
+            seedRuns();
             this.connection.commit();
         } finally {
             this.connection.setAutoCommit(true);
+        }
+    }
+
+    private void seedConversations() throws Exception {
+        PreparedStatement conversations = this.connection.prepareStatement(
+                "INSERT INTO conversations "
+                + "(id, mode, title, created_at, updated_at, pinned, archived) "
+                + "VALUES (?, 'chat', ?, ?, ?, ?, FALSE)");
+        try {
+            for (int index = 0; index < 500; index++) {
+                conversations.setBytes(1, index == 0 ? this.conversationId
+                        : bytes(UUID.randomUUID()));
+                conversations.setString(2, "title " + index);
+                conversations.setLong(3, index);
+                conversations.setLong(4, index);
+                conversations.setBoolean(5, index % 7 == 0);
+                conversations.executeUpdate();
+            }
+        } finally {
+            conversations.close();
+        }
+    }
+
+    private void seedMessages() throws Exception {
+        PreparedStatement messages = this.connection.prepareStatement(
+                "INSERT INTO messages "
+                + "(id, conversation_id, sequence_no, role, content_version, content_json, created_at) "
+                + "VALUES (?, ?, ?, 'user', 1, '{}', ?)");
+        try {
+            for (int index = 0; index < 2500; index++) {
+                messages.setBytes(1, bytes(UUID.randomUUID()));
+                messages.setBytes(2, this.conversationId);
+                messages.setLong(3, index);
+                messages.setLong(4, index);
+                messages.executeUpdate();
+            }
+        } finally {
+            messages.close();
+        }
+    }
+
+    private void seedSearch() throws Exception {
+        byte[][] termIds = new byte[100][];
+        PreparedStatement terms = this.connection.prepareStatement(
+                "INSERT INTO search_terms (id, term) VALUES (?, ?)");
+        try {
+            for (int index = 0; index < termIds.length; index++) {
+                termIds[index] = bytes(UUID.randomUUID());
+                terms.setBytes(1, termIds[index]);
+                terms.setString(2, "term" + index);
+                terms.executeUpdate();
+            }
+        } finally {
+            terms.close();
+        }
+
+        PreparedStatement documents = this.connection.prepareStatement(
+                "INSERT INTO search_documents "
+                + "(id, document_type, conversation_id, message_id, created_at) "
+                + "VALUES (?, 'message', ?, ?, ?)");
+        PreparedStatement postings = this.connection.prepareStatement(
+                "INSERT INTO search_postings (term_id, document_id, position) VALUES (?, ?, ?)");
+        try {
+            for (int index = 0; index < 500; index++) {
+                byte[] documentId = bytes(UUID.randomUUID());
+                documents.setBytes(1, documentId);
+                documents.setBytes(2, this.conversationId);
+                documents.setBytes(3, documentId);
+                documents.setLong(4, index);
+                documents.executeUpdate();
+                for (int position = 0; position < 5; position++) {
+                    postings.setBytes(1, termIds[(index + position) % termIds.length]);
+                    postings.setBytes(2, documentId);
+                    postings.setInt(3, position);
+                    postings.executeUpdate();
+                }
+            }
+        } finally {
+            documents.close();
+            postings.close();
+        }
+    }
+
+    private void seedRuns() throws Exception {
+        String[] states = {"RUNNING", "COMPLETED", "FAILED", "CREATED", "CANCELLED"};
+        PreparedStatement runs = this.connection.prepareStatement(
+                "INSERT INTO agent_runs (id, harness_id, state, created_at, updated_at) "
+                + "VALUES (?, 'harness', ?, ?, ?)");
+        try {
+            for (int index = 0; index < 500; index++) {
+                runs.setBytes(1, bytes(UUID.randomUUID()));
+                runs.setString(2, states[index % states.length]);
+                runs.setLong(3, index);
+                runs.setLong(4, index);
+                runs.executeUpdate();
+            }
+        } finally {
+            runs.close();
         }
     }
 

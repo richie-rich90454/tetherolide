@@ -16,6 +16,19 @@ public final class AppIcons {
     public static Node create(String name) {
         Group group = new Group();
         group.getStyleClass().add("icon");
+        boolean drawn = drawPrimary(group, name) || drawSecondary(group, name)
+            || drawTertiary(group, name);
+        if (!drawn) {
+            Group svg = com.tetherolide.ui.icons.SvgIconLoader.create(name);
+            if (svg != null) {
+                return svg;
+            }
+            group.getChildren().add(outline(4, 4, 12, 12));
+        }
+        return group;
+    }
+
+    private static boolean drawPrimary(Group group, String name) {
         if ("chat".equals(name)) {
             group.getChildren().add(outline(2, 3, 16, 12));
             group.getChildren().add(stroke(6, 15, 4, 18));
@@ -52,7 +65,14 @@ public final class AppIcons {
             group.getChildren().add(stroke(8, 11, 12, 11));
             group.getChildren().add(stroke(5, 14, 5, 17));
             group.getChildren().add(stroke(15, 14, 15, 17));
-        } else if ("usage".equals(name)) {
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean drawSecondary(Group group, String name) {
+        if ("usage".equals(name)) {
             group.getChildren().add(stroke(3, 17, 3, 10));
             group.getChildren().add(stroke(8, 17, 8, 5));
             group.getChildren().add(stroke(13, 17, 13, 12));
@@ -100,7 +120,14 @@ public final class AppIcons {
             group.getChildren().add(dot(4, 10));
             group.getChildren().add(dot(10, 10));
             group.getChildren().add(dot(16, 10));
-        } else if ("archive".equals(name)) {
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean drawTertiary(Group group, String name) {
+        if ("archive".equals(name)) {
             group.getChildren().add(outline(3, 5, 14, 12));
             group.getChildren().add(stroke(2, 3, 18, 3));
             group.getChildren().add(stroke(7, 9, 13, 9));
@@ -112,13 +139,9 @@ public final class AppIcons {
             group.getChildren().add(stroke(4, 17, 16, 17));
             group.getChildren().add(stroke(16, 17, 16, 12));
         } else {
-            Group svg = com.tetherolide.ui.icons.SvgIconLoader.create(name);
-            if (svg != null) {
-                return svg;
-            }
-            group.getChildren().add(outline(4, 4, 12, 12));
+            return false;
         }
-        return group;
+        return true;
     }
 
     private static Rectangle outline(double x, double y, double width, double height) {

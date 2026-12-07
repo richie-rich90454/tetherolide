@@ -112,6 +112,22 @@ public class ProvidersView {
 
     public ProvidersView(AppState stateValue) {
         this.state = stateValue;
+        configureFormFields();
+        configureLists();
+        ArrayList<String> ids = new ArrayList<String>();
+        List<ProviderDescriptor> profiles = state.getProviders().profiles();
+        for (int index = 0; index < profiles.size(); index++) {
+            ids.add(profiles.get(index).getId());
+        }
+        Collections.sort(ids);
+        providerBox.setItems(FXCollections.observableArrayList(ids));
+        if (ids.size() > 0) {
+            providerBox.getSelectionModel().select(0);
+        }
+        submit(new RefreshTask(null));
+    }
+
+    private void configureFormFields() {
         providerBox.getStyleClass().add("combo-box");
         authTypeBox.getStyleClass().add("combo-box");
         nameField.getStyleClass().add("text-field");
@@ -149,6 +165,9 @@ public class ProvidersView {
         scopesField.setAccessibleText("OAuth scopes");
         deviceUrlField.setPromptText("Device authorization URL, if documented");
         deviceUrlField.setAccessibleText("Device authorization URL");
+    }
+
+    private void configureLists() {
         formHost.getChildren().setAll(form());
         status.getStyleClass().add("footer-hint");
         status.setAccessibleRole(AccessibleRole.TEXT);
@@ -170,17 +189,6 @@ public class ProvidersView {
         modelList.setAccessibleText("Models discovered for the selected account");
         accountList.getSelectionModel().selectedIndexProperty().addListener(
             new AccountSelectionListener());
-        ArrayList<String> ids = new ArrayList<String>();
-        List<ProviderDescriptor> profiles = state.getProviders().profiles();
-        for (int index = 0; index < profiles.size(); index++) {
-            ids.add(profiles.get(index).getId());
-        }
-        Collections.sort(ids);
-        providerBox.setItems(FXCollections.observableArrayList(ids));
-        if (ids.size() > 0) {
-            providerBox.getSelectionModel().select(0);
-        }
-        submit(new RefreshTask(null));
     }
 
     public Parent root() {

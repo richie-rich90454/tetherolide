@@ -142,63 +142,78 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
         JsonGenerator generator = Json.factory().createGenerator(output);
         try {
             generator.writeStartObject();
-            String system = request.getSystemInstruction();
-            if (system != null && system.length() > 0) {
-                generator.writeObjectFieldStart("systemInstruction");
-                generator.writeArrayFieldStart("parts");
-                generator.writeStartObject();
-                generator.writeStringField("text", system);
-                generator.writeEndObject();
-                generator.writeEndArray();
-                generator.writeEndObject();
-            }
-            generator.writeArrayFieldStart("contents");
-            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
-            List<RequestMessage> messages = request.getMessages();
-            int index = 0;
-            while (index < messages.size()) {
-                String role = geminiRole(messages.get(index).getRole());
-                int end = index + 1;
-                while (end < messages.size()
-                        && geminiRole(messages.get(end).getRole()).equals(role)) {
-                    end++;
-                }
-                generator.writeStartObject();
-                generator.writeStringField("role", role);
-                generator.writeArrayFieldStart("parts");
-                for (int cursor = index; cursor < end; cursor++) {
-                    writeParts(generator, messages.get(cursor), mediaBudget, mediaNotes);
-                }
-                generator.writeEndArray();
-                generator.writeEndObject();
-                index = end;
-            }
-            generator.writeEndArray();
+            writeSystemInstruction(generator, request);
+            writeContents(generator, request, mediaNotes);
             String tools = request.getToolsJson();
             if (tools != null && tools.length() > 0) {
                 writeTools(generator, tools);
             }
-            generator.writeObjectFieldStart("generationConfig");
-            generator.writeNumberField("temperature", request.getTemperature());
-            if (request.getMaxTokens() > 0) {
-                generator.writeNumberField("maxOutputTokens", request.getMaxTokens());
-            }
-            if (request.hasStructuredOutput()) {
-                generator.writeStringField("responseMimeType", "application/json");
-                if (request.hasResponseSchema()) {
-                    String schema = geminiSchema(request.getResponseSchemaJson());
-                    if (schema.length() > 0) {
-                        generator.writeFieldName("responseSchema");
-                        generator.writeRawValue(schema);
-                    }
-                }
-            }
-            generator.writeEndObject();
+            writeGenerationConfig(generator, request);
             generator.writeEndObject();
         } finally {
             generator.close();
         }
         return output.toString();
+    }
+
+    private void writeSystemInstruction(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        String system = request.getSystemInstruction();
+        if (system != null && system.length() > 0) {
+            generator.writeObjectFieldStart("systemInstruction");
+            generator.writeArrayFieldStart("parts");
+            generator.writeStartObject();
+            generator.writeStringField("text", system);
+            generator.writeEndObject();
+            generator.writeEndArray();
+            generator.writeEndObject();
+        }
+    }
+
+    private void writeContents(JsonGenerator generator, InferenceRequest request,
+            List<String> mediaNotes) throws IOException {
+        generator.writeArrayFieldStart("contents");
+        RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
+        List<RequestMessage> messages = request.getMessages();
+        int index = 0;
+        while (index < messages.size()) {
+            String role = geminiRole(messages.get(index).getRole());
+            int end = index + 1;
+            while (end < messages.size()
+                    && geminiRole(messages.get(end).getRole()).equals(role)) {
+                end++;
+            }
+            generator.writeStartObject();
+            generator.writeStringField("role", role);
+            generator.writeArrayFieldStart("parts");
+            for (int cursor = index; cursor < end; cursor++) {
+                writeParts(generator, messages.get(cursor), mediaBudget, mediaNotes);
+            }
+            generator.writeEndArray();
+            generator.writeEndObject();
+            index = end;
+        }
+        generator.writeEndArray();
+    }
+
+    private void writeGenerationConfig(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        generator.writeObjectFieldStart("generationConfig");
+        generator.writeNumberField("temperature", request.getTemperature());
+        if (request.getMaxTokens() > 0) {
+            generator.writeNumberField("maxOutputTokens", request.getMaxTokens());
+        }
+        if (request.hasStructuredOutput()) {
+            generator.writeStringField("responseMimeType", "application/json");
+            if (request.hasResponseSchema()) {
+                String schema = geminiSchema(request.getResponseSchemaJson());
+                if (schema.length() > 0) {
+                    generator.writeFieldName("responseSchema");
+                    generator.writeRawValue(schema);
+                }
+            }
+        }
+        generator.writeEndObject();
     }
 
     private String geminiRole(String role) {
@@ -352,47 +367,59 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
         if (items != null && items.startsWith("{")) {
             first = appendChild(result, first, "items", geminiSchema(items));
         }
-        String properties = fields.get("properties");
-        if (properties != null && properties.startsWith("{")) {
-            Map<String, String> propertyFields = Json.object(properties);
-            first = startField(result, first, "properties");
-            result.append('{');
-            boolean firstProperty = true;
-            for (Map.Entry<String, String> entry : propertyFields.entrySet()) {
-                String child = geminiSchema(entry.getValue());
-                if (child.length() == 0) {
-                    continue;
-                }
-                if (!firstProperty) {
-                    result.append(',');
-                }
-                firstProperty = false;
-                result.append(Json.quote(entry.getKey()));
-                result.append(':');
-                result.append(child);
-            }
-            result.append('}');
-        }
-        String anyOf = fields.get("anyOf");
-        if (anyOf != null && anyOf.startsWith("[")) {
-            List<String> variants = Json.elements(anyOf);
-            StringBuilder children = new StringBuilder();
-            for (int index = 0; index < variants.size(); index++) {
-                String child = geminiSchema(variants.get(index));
-                if (child.length() == 0) {
-                    continue;
-                }
-                if (children.length() > 0) {
-                    children.append(',');
-                }
-                children.append(child);
-            }
-            if (children.length() > 0) {
-                first = appendChild(result, first, "anyOf", "[" + children + "]");
-            }
-        }
+        first = appendProperties(result, first, fields.get("properties"));
+        first = appendAnyOf(result, first, fields.get("anyOf"));
         result.append('}');
         return result.toString();
+    }
+
+    private static boolean appendProperties(StringBuilder target, boolean first, String properties)
+            throws IOException {
+        if (properties == null || !properties.startsWith("{")) {
+            return first;
+        }
+        Map<String, String> propertyFields = Json.object(properties);
+        first = startField(target, first, "properties");
+        target.append('{');
+        boolean firstProperty = true;
+        for (Map.Entry<String, String> entry : propertyFields.entrySet()) {
+            String child = geminiSchema(entry.getValue());
+            if (child.length() == 0) {
+                continue;
+            }
+            if (!firstProperty) {
+                target.append(',');
+            }
+            firstProperty = false;
+            target.append(Json.quote(entry.getKey()));
+            target.append(':');
+            target.append(child);
+        }
+        target.append('}');
+        return first;
+    }
+
+    private static boolean appendAnyOf(StringBuilder target, boolean first, String anyOf)
+            throws IOException {
+        if (anyOf == null || !anyOf.startsWith("[")) {
+            return first;
+        }
+        List<String> variants = Json.elements(anyOf);
+        StringBuilder children = new StringBuilder();
+        for (int index = 0; index < variants.size(); index++) {
+            String child = geminiSchema(variants.get(index));
+            if (child.length() == 0) {
+                continue;
+            }
+            if (children.length() > 0) {
+                children.append(',');
+            }
+            children.append(child);
+        }
+        if (children.length() > 0) {
+            return appendChild(target, first, "anyOf", "[" + children + "]");
+        }
+        return first;
     }
 
     private static boolean startField(StringBuilder target, boolean first, String name) {

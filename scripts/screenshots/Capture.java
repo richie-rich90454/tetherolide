@@ -137,90 +137,134 @@ public final class Capture {
 
         private void verifyTheme(String theme) {
             boolean light = "light".equals(theme);
-            VBox root = new VBox(10);
-            root.getStyleClass().addAll("root", "app-root");
-
-            Button selectedNav = new Button("Library", AppIcons.create("library"));
-            selectedNav.getStyleClass().addAll("nav-button", "nav-selected");
-            Button selectedLibrary = new Button("Library", AppIcons.create("library"));
-            selectedLibrary.getStyleClass().addAll("library-home", "active");
-            Button primary = new Button("Add", AppIcons.create("plus"));
-            primary.getStyleClass().add("primary-button");
-            Button hovered = new Button("Hover state");
-            hovered.getStyleClass().add("ghost-button");
-            hovered.pseudoClassStateChanged(PseudoClass.getPseudoClass("hover"), true);
-            Button disabled = new Button("Disabled action");
-            disabled.setDisable(true);
-
-            TextField focused = new TextField("Focused field");
-            focused.pseudoClassStateChanged(PseudoClass.getPseudoClass("focused"), true);
-            TextField disabledField = new TextField("Disabled field");
-            disabledField.setDisable(true);
-            CheckBox checked = new CheckBox("Selected option");
-            checked.setSelected(true);
-            ComboBox<String> source = new ComboBox<String>();
-            source.getItems().add("notes");
-            source.getSelectionModel().select(0);
-            DialogPane dialog = new DialogPane();
-            dialog.setHeaderText("Confirmation");
-            dialog.setContent(new Label("Dialog content remains readable."));
-
-            root.getChildren().addAll(selectedNav, selectedLibrary, primary, hovered,
-                disabled, focused, disabledField, checked, source, dialog);
-            Scene scene = new Scene(root, 900, 620);
+            ThemeSample sample = new ThemeSample();
+            Scene scene = new Scene(sample.root, 900, 620);
             ThemeManager.setTheme(scene, state, theme);
-            root.applyCss();
-            root.layout();
+            sample.root.applyCss();
+            sample.root.layout();
 
-            Color expectedSelected = Color.web(light ? "#1a1a1a" : "#c2a066");
-            Color expectedForeground = Color.web(light ? "#ffffff" : "#080808");
-            Color expectedLibrary = Color.web(light ? "#1a1a1a" : "#5c5c5c");
-            Color expectedLibraryForeground = Color.web(light ? "#ffffff" : "#f5f5f5");
-            Color expectedAction = Color.web(light ? "#1a1a1a" : "#c2a066");
-            Color expectedHover = Color.web(light ? "#ededed" : "#1c1c1c");
-            Color expectedFocus = Color.web(light ? "#8c6a32" : "#c2a066");
-            Color expectedPanel = Color.web(light ? "#ffffff" : "#000000");
+            ThemeColors colors = new ThemeColors(light);
+            assertCoreColors(sample, colors);
+            assertIconStrokes(theme, sample, colors);
+            System.out.println("THEME_STATES_VERIFIED " + theme
+                + " modules, Library, actions, hover, focus, disabled, checkbox, dropdown, dialog");
+        }
 
-            assertColor("root background", expectedPanel, background(root));
-            assertColor("selected module background", expectedSelected,
-                background(selectedNav));
-            assertColor("selected module text", expectedForeground,
-                (Color) selectedNav.getTextFill());
-            Shape moduleIconStroke = (Shape) ((Group) selectedNav.getGraphic())
+        private static void assertCoreColors(ThemeSample sample, ThemeColors colors) {
+            assertColor("root background", colors.panel, background(sample.root));
+            assertColor("selected module background", colors.selected,
+                background(sample.selectedNav));
+            assertColor("selected module text", colors.foreground,
+                (Color) sample.selectedNav.getTextFill());
+            assertColor("selected Library background", colors.library,
+                background(sample.selectedLibrary));
+            assertColor("selected Library text", colors.libraryForeground,
+                (Color) sample.selectedLibrary.getTextFill());
+            assertColor("primary action background", colors.action, background(sample.primary));
+            assertContrast("primary action label", (Color) sample.primary.getTextFill(),
+                colors.action);
+            assertColor("hover control background", colors.hover, background(sample.hovered));
+            assertColor("disabled control background", colors.disabled,
+                background(sample.disabled));
+            assertColor("focused field outline", colors.focus, borderColor(sample.focused));
+            assertColor("disabled field background", colors.disabled,
+                background(sample.disabledField));
+            assertColor("selected checkbox background", colors.action,
+                background((Region) sample.checked.lookup(".box")));
+            assertColor("source dropdown arrow", colors.arrow,
+                background((Region) sample.source.lookup(".arrow")));
+            assertColor("dialog background", colors.panel, background(sample.dialog));
+        }
+
+        private static void assertIconStrokes(String theme, ThemeSample sample,
+                ThemeColors colors) {
+            Shape moduleIconStroke = (Shape) ((Group) sample.selectedNav.getGraphic())
                 .lookup(".icon-stroke");
             if (moduleIconStroke == null) {
                 throw new IllegalStateException(theme + " selected module icon has no stroke");
             }
-            assertColor("selected module icon", expectedForeground,
+            assertColor("selected module icon", colors.foreground,
                 (Color) moduleIconStroke.getStroke());
-            assertColor("selected Library background", expectedLibrary,
-                background(selectedLibrary));
-            assertColor("selected Library text", expectedLibraryForeground,
-                (Color) selectedLibrary.getTextFill());
-            assertColor("primary action background", expectedAction, background(primary));
-            assertContrast("primary action label", (Color) primary.getTextFill(), expectedAction);
-            assertColor("hover control background", expectedHover, background(hovered));
-            assertColor("disabled control background", Color.web(light ? "#f5f5f5" : "#111111"),
-                background(disabled));
-            assertColor("focused field outline", expectedFocus, borderColor(focused));
-            assertColor("disabled field background", Color.web(light ? "#f5f5f5" : "#111111"),
-                background(disabledField));
-            assertColor("selected checkbox background", expectedAction,
-                background((Region) checked.lookup(".box")));
-            assertColor("source dropdown arrow", Color.web(light ? "#686868" : "#a3a3a3"),
-                background((Region) source.lookup(".arrow")));
-            assertColor("dialog background", expectedPanel, background(dialog));
 
-            Group libraryIcon = (Group) selectedLibrary.getGraphic();
+            Group libraryIcon = (Group) sample.selectedLibrary.getGraphic();
             Shape iconStroke = (Shape) libraryIcon.lookup(".icon-stroke");
             if (iconStroke == null) {
                 throw new IllegalStateException(theme + " selected Library icon has no stroke");
             }
-            assertColor("selected Library icon", expectedLibraryForeground,
+            assertColor("selected Library icon", colors.libraryForeground,
                 (Color) iconStroke.getStroke());
-            System.out.println("THEME_STATES_VERIFIED " + theme
-                + " modules, Library, actions, hover, focus, disabled, checkbox, dropdown, dialog");
         }
+
+    private static final class ThemeSample {
+
+        final VBox root = new VBox(10);
+        final Button selectedNav;
+        final Button selectedLibrary;
+        final Button primary;
+        final Button hovered;
+        final Button disabled;
+        final TextField focused;
+        final TextField disabledField;
+        final CheckBox checked;
+        final ComboBox<String> source;
+        final DialogPane dialog;
+
+        ThemeSample() {
+            root.getStyleClass().addAll("root", "app-root");
+            selectedNav = new Button("Library", AppIcons.create("library"));
+            selectedNav.getStyleClass().addAll("nav-button", "nav-selected");
+            selectedLibrary = new Button("Library", AppIcons.create("library"));
+            selectedLibrary.getStyleClass().addAll("library-home", "active");
+            primary = new Button("Add", AppIcons.create("plus"));
+            primary.getStyleClass().add("primary-button");
+            hovered = new Button("Hover state");
+            hovered.getStyleClass().add("ghost-button");
+            hovered.pseudoClassStateChanged(PseudoClass.getPseudoClass("hover"), true);
+            disabled = new Button("Disabled action");
+            disabled.setDisable(true);
+            focused = new TextField("Focused field");
+            focused.pseudoClassStateChanged(PseudoClass.getPseudoClass("focused"), true);
+            disabledField = new TextField("Disabled field");
+            disabledField.setDisable(true);
+            checked = new CheckBox("Selected option");
+            checked.setSelected(true);
+            source = new ComboBox<String>();
+            source.getItems().add("notes");
+            source.getSelectionModel().select(0);
+            dialog = new DialogPane();
+            dialog.setHeaderText("Confirmation");
+            dialog.setContent(new Label("Dialog content remains readable."));
+            root.getChildren().addAll(selectedNav, selectedLibrary, primary, hovered,
+                disabled, focused, disabledField, checked, source, dialog);
+        }
+    }
+
+    private static final class ThemeColors {
+
+        final Color selected;
+        final Color foreground;
+        final Color library;
+        final Color libraryForeground;
+        final Color action;
+        final Color hover;
+        final Color focus;
+        final Color panel;
+        final Color disabled;
+        final Color arrow;
+
+        ThemeColors(boolean light) {
+            selected = Color.web(light ? "#1a1a1a" : "#c2a066");
+            foreground = Color.web(light ? "#ffffff" : "#080808");
+            library = Color.web(light ? "#1a1a1a" : "#5c5c5c");
+            libraryForeground = Color.web(light ? "#ffffff" : "#f5f5f5");
+            action = Color.web(light ? "#1a1a1a" : "#c2a066");
+            hover = Color.web(light ? "#ededed" : "#1c1c1c");
+            focus = Color.web(light ? "#8c6a32" : "#c2a066");
+            panel = Color.web(light ? "#ffffff" : "#000000");
+            disabled = Color.web(light ? "#f5f5f5" : "#111111");
+            arrow = Color.web(light ? "#686868" : "#a3a3a3");
+        }
+    }
 
         private static Color background(Region region) {
             if (region == null) {

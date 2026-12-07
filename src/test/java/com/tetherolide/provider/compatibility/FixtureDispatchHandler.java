@@ -31,10 +31,7 @@ final class FixtureDispatchHandler implements HttpHandler {
             return;
         }
         if ("POST".equals(method) && path.indexOf("/converse") >= 0) {
-            if (consumeFailure()) {
-                FixtureResponses.drain(exchange);
-                FixtureResponses.send(exchange, 500, "{\"message\":\"fixture failure\"}");
-            } else {
+            if (!repliedFailure(exchange, "{\"message\":\"fixture failure\"}")) {
                 bedrock.handle(exchange);
             }
             return;
@@ -44,53 +41,48 @@ final class FixtureDispatchHandler implements HttpHandler {
             return;
         }
         if ("POST".equals(method) && path.endsWith("/chat/completions")) {
-            if (consumeFailure()) {
-                FixtureResponses.drain(exchange);
-                FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
-            } else {
+            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
                 chat.handle(exchange);
             }
             return;
         }
         if ("POST".equals(method) && path.endsWith("/v1/messages")) {
-            if (consumeFailure()) {
-                FixtureResponses.drain(exchange);
-                FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
-            } else {
+            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
                 messages.handle(exchange);
             }
             return;
         }
         if ("POST".equals(method) && path.endsWith("/responses")) {
-            if (consumeFailure()) {
-                FixtureResponses.drain(exchange);
-                FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
-            } else {
+            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
                 responses.handle(exchange);
             }
             return;
         }
         if ("POST".equals(method) && (path.indexOf(":streamGenerateContent") >= 0
                 || path.indexOf(":generateContent") >= 0)) {
-            if (consumeFailure()) {
-                FixtureResponses.drain(exchange);
-                FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
-            } else {
+            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
                 gemini.handle(exchange);
             }
             return;
         }
         if ("POST".equals(method) && path.endsWith("/api/chat")) {
-            if (consumeFailure()) {
-                FixtureResponses.drain(exchange);
-                FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
-            } else {
+            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
                 ollamaChat.handle(exchange);
             }
             return;
         }
         FixtureResponses.drain(exchange);
         FixtureResponses.send(exchange, 404, "{\"error\":\"unmapped fixture path\"}");
+    }
+
+    /** Sends the fixture's failure body when the next chat must fail; true when it did. */
+    private boolean repliedFailure(HttpExchange exchange, String body) throws IOException {
+        if (!consumeFailure()) {
+            return false;
+        }
+        FixtureResponses.drain(exchange);
+        FixtureResponses.send(exchange, 500, body);
+        return true;
     }
 
     void failNextChat() {

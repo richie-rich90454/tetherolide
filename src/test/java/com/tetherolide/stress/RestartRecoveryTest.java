@@ -27,58 +27,14 @@ public class RestartRecoveryTest {
         try {
             database.migrate();
             AgentRepository repository = new AgentRepository(database);
-            AgentRun run = new AgentRun();
-            run.setTask("recover after restart");
-            run.setWorkspace(directory.toString());
-            run.setState(AgentState.EXECUTING);
-            repository.saveRun(run);
-            UUID runId = run.getId();
-
-            for (int index = 0; index < EVENT_COUNT; index++) {
-                AgentEvent event = new AgentEvent();
-                event.setRunId(runId);
-                event.setEventType("step");
-                event.setPayloadJson("{\"step\":" + index + "}");
-                event.setCreatedAt(2000L + index);
-                repository.appendEvent(event);
-            }
-            String lastKey = "";
-            UUID lastCheckpointId = null;
-            for (int index = 0; index < CHECKPOINT_COUNT; index++) {
-                Checkpoint checkpoint = new Checkpoint();
-                checkpoint.setRunId(runId);
-                checkpoint.setStateJson("{\"step\":" + index + "}");
-                checkpoint.setIdempotencyKey("key-" + index);
-                repository.saveCheckpoint(checkpoint);
-                lastKey = checkpoint.getIdempotencyKey();
-                lastCheckpointId = checkpoint.getId();
-            }
+            Seed seed = seedRun(repository, directory);
 
             database.close();
             database = new Database(directory);
             database.migrate();
             repository = new AgentRepository(database);
 
-            AgentRun recovered = repository.loadRun(runId);
-            Assertions.assertNotNull(recovered);
-            Assertions.assertEquals("recover after restart", recovered.getTask());
-            Assertions.assertEquals(AgentState.EXECUTING, recovered.getState());
-            Assertions.assertEquals(lastCheckpointId, recovered.getCheckpointId());
-
-            Checkpoint checkpoint = repository.loadLatestCheckpoint(runId);
-            Assertions.assertNotNull(checkpoint);
-            Assertions.assertEquals(CHECKPOINT_COUNT, checkpoint.getSequence());
-            Assertions.assertEquals(lastKey, checkpoint.getIdempotencyKey());
-            Assertions.assertEquals("{\"step\":" + (CHECKPOINT_COUNT - 1) + "}", checkpoint.getStateJson());
-
-            List<AgentEvent> events = repository.loadEvents(runId);
-            Assertions.assertEquals(EVENT_COUNT, events.size());
-            for (int index = 0; index < events.size(); index++) {
-                Assertions.assertEquals(index + 1, events.get(index).getSequence());
-                Assertions.assertEquals("{\"step\":" + index + "}", events.get(index).getPayloadJson());
-            }
-            Assertions.assertEquals(1, repository.loadResumableRuns().size());
-
+            Checkpoint checkpoint = verifyRecovered(repository, seed);
             IdempotentRunner runner = new IdempotentRunner(checkpoint.getIdempotencyKey());
             Assertions.assertFalse(runner.execute(checkpoint.getIdempotencyKey()));
             Assertions.assertTrue(runner.execute("fresh-key"));
@@ -86,6 +42,64 @@ public class RestartRecoveryTest {
             database.close();
             StressFiles.delete(directory);
         }
+    }
+
+    private Seed seedRun(AgentRepository repository, Path directory) {
+        AgentRun run = new AgentRun();
+        run.setTask("recover after restart");
+        run.setWorkspace(directory.toString());
+        run.setState(AgentState.EXECUTING);
+        repository.saveRun(run);
+        Seed seed = new Seed();
+        seed.runId = run.getId();
+        for (int index = 0; index < EVENT_COUNT; index++) {
+            AgentEvent event = new AgentEvent();
+            event.setRunId(seed.runId);
+            event.setEventType("step");
+            event.setPayloadJson("{\"step\":" + index + "}");
+            event.setCreatedAt(2000L + index);
+            repository.appendEvent(event);
+        }
+        for (int index = 0; index < CHECKPOINT_COUNT; index++) {
+            Checkpoint checkpoint = new Checkpoint();
+            checkpoint.setRunId(seed.runId);
+            checkpoint.setStateJson("{\"step\":" + index + "}");
+            checkpoint.setIdempotencyKey("key-" + index);
+            repository.saveCheckpoint(checkpoint);
+            seed.lastKey = checkpoint.getIdempotencyKey();
+            seed.lastCheckpointId = checkpoint.getId();
+        }
+        return seed;
+    }
+
+    private Checkpoint verifyRecovered(AgentRepository repository, Seed seed) {
+        AgentRun recovered = repository.loadRun(seed.runId);
+        Assertions.assertNotNull(recovered);
+        Assertions.assertEquals("recover after restart", recovered.getTask());
+        Assertions.assertEquals(AgentState.EXECUTING, recovered.getState());
+        Assertions.assertEquals(seed.lastCheckpointId, recovered.getCheckpointId());
+
+        Checkpoint checkpoint = repository.loadLatestCheckpoint(seed.runId);
+        Assertions.assertNotNull(checkpoint);
+        Assertions.assertEquals(CHECKPOINT_COUNT, checkpoint.getSequence());
+        Assertions.assertEquals(seed.lastKey, checkpoint.getIdempotencyKey());
+        Assertions.assertEquals("{\"step\":" + (CHECKPOINT_COUNT - 1) + "}", checkpoint.getStateJson());
+
+        List<AgentEvent> events = repository.loadEvents(seed.runId);
+        Assertions.assertEquals(EVENT_COUNT, events.size());
+        for (int index = 0; index < events.size(); index++) {
+            Assertions.assertEquals(index + 1, events.get(index).getSequence());
+            Assertions.assertEquals("{\"step\":" + index + "}", events.get(index).getPayloadJson());
+        }
+        Assertions.assertEquals(1, repository.loadResumableRuns().size());
+        return checkpoint;
+    }
+
+    private static final class Seed {
+
+        UUID runId;
+        String lastKey = "";
+        UUID lastCheckpointId;
     }
 
     private static class IdempotentRunner {

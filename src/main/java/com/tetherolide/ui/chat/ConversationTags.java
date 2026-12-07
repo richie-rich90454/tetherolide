@@ -100,11 +100,7 @@ public final class ConversationTags {
                     String name = parser.currentName();
                     token = parser.nextToken();
                     if (FIELD.equals(name) && token == JsonToken.START_ARRAY) {
-                        JsonToken item = parser.nextToken();
-                        while (item == JsonToken.VALUE_STRING) {
-                            tags = addTag(tags, parser.getText());
-                            item = parser.nextToken();
-                        }
+                        tags = readTagArray(parser, tags);
                     } else {
                         parser.skipChildren();
                     }
@@ -115,6 +111,17 @@ public final class ConversationTags {
             }
         } catch (IOException error) {
             tags.clear();
+        }
+        return tags;
+    }
+
+    /** Consumes a JSON array of strings, adding each as a tag. */
+    private static ArrayList<String> readTagArray(JsonParser parser, ArrayList<String> tags)
+            throws IOException {
+        JsonToken item = parser.nextToken();
+        while (item == JsonToken.VALUE_STRING) {
+            tags = addTag(tags, parser.getText());
+            item = parser.nextToken();
         }
         return tags;
     }

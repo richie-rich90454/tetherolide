@@ -59,11 +59,7 @@ public class AttachmentProcessingBenchmarkTest {
             long dedupElapsed = System.nanoTime() - dedupStart;
 
             System.out.println("[attachment] bytes: " + FILE_BYTES);
-            System.out.println("[attachment] store: " + BenchmarkSupport.millis(storeElapsed)
-                + " ms, hash: " + BenchmarkSupport.millis(hashElapsed)
-                + " ms, open: " + BenchmarkSupport.millis(openElapsed)
-                + " ms, read: " + BenchmarkSupport.millis(readElapsed)
-                + " ms, dedup store: " + BenchmarkSupport.millis(dedupElapsed) + " ms");
+            printTimings(storeElapsed, hashElapsed, openElapsed, readElapsed, dedupElapsed);
             System.out.println("[attachment] heap delta after collection: "
                 + BenchmarkSupport.mib(heapAfter - heapBefore) + " MiB");
 
@@ -85,6 +81,15 @@ public class AttachmentProcessingBenchmarkTest {
             }
             StressFiles.delete(directory);
         }
+    }
+
+    private static void printTimings(long storeElapsed, long hashElapsed, long openElapsed,
+            long readElapsed, long dedupElapsed) {
+        System.out.println("[attachment] store: " + BenchmarkSupport.millis(storeElapsed)
+            + " ms, hash: " + BenchmarkSupport.millis(hashElapsed)
+            + " ms, open: " + BenchmarkSupport.millis(openElapsed)
+            + " ms, read: " + BenchmarkSupport.millis(readElapsed)
+            + " ms, dedup store: " + BenchmarkSupport.millis(dedupElapsed) + " ms");
     }
 
     private static void writePayload(Path target) throws Exception {

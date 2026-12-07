@@ -140,6 +140,20 @@ public class ModelsView {
         FocusSupport.install(compareButton, "Compare the selected models");
         FocusSupport.install(savePresetButton, "Save the current prompt as a preset");
         FocusSupport.install(addManualButton, "Add a manually entered model to the catalog");
+        configureCatalogControls();
+        configureComparisonChoices();
+        configurePromptControls();
+        configureManualControls();
+
+        resultArea.getChildren().add(resultEmpty);
+        listArea.getChildren().setAll(Ui.muted("Loading model catalog..."));
+        setCatalogLoading(true);
+        submit(new LoadCatalogTask());
+        submit(new LoadPresetsTask());
+        submit(new LoadComparisonsTask());
+    }
+
+    private void configureCatalogControls() {
         filter.getStyleClass().add("text-field");
         filter.setPromptText("Filter model identifiers");
         filter.setAccessibleText("Filter the loaded model catalog by identifier");
@@ -147,7 +161,9 @@ public class ModelsView {
         list.setAccessibleText("Model catalog");
         list.setCellFactory(new ModelCellFactory());
         list.getSelectionModel().selectedItemProperty().addListener(new DetailListener());
+    }
 
+    private void configureComparisonChoices() {
         leftAccountChoice.getStyleClass().add("combo-box");
         rightAccountChoice.getStyleClass().add("combo-box");
         leftAccountChoice.setPromptText("First account");
@@ -165,7 +181,9 @@ public class ModelsView {
         rightChoice.setAccessibleText("Second model");
         leftChoice.valueProperty().addListener(new ComparisonListener());
         rightChoice.valueProperty().addListener(new ComparisonListener());
+    }
 
+    private void configurePromptControls() {
         prompt.getStyleClass().add("text-area");
         prompt.setPromptText("Enter the prompt to send to both models");
         prompt.setAccessibleText("Prompt to send to both models");
@@ -181,7 +199,9 @@ public class ModelsView {
         status.getStyleClass().add("label-muted");
         status.setAccessibleRole(AccessibleRole.TEXT);
         status.setWrapText(true);
+    }
 
+    private void configureManualControls() {
         manualAccountChoice.getStyleClass().add("combo-box");
         manualAccountChoice.setPromptText("Provider account");
         manualAccountChoice.setAccessibleText("Provider account for the manual model");
@@ -194,13 +214,6 @@ public class ModelsView {
         manualStatus.getStyleClass().add("label-muted");
         manualStatus.setAccessibleRole(AccessibleRole.TEXT);
         manualStatus.setWrapText(true);
-
-        resultArea.getChildren().add(resultEmpty);
-        listArea.getChildren().setAll(Ui.muted("Loading model catalog..."));
-        setCatalogLoading(true);
-        submit(new LoadCatalogTask());
-        submit(new LoadPresetsTask());
-        submit(new LoadComparisonsTask());
     }
 
     public Parent root() {
@@ -686,27 +699,8 @@ public class ModelsView {
         detailArea.getChildren().add(metadata);
     }
 
-    private void updateComparison() {
-        comparisonArea.getChildren().clear();
-        String leftValue = leftChoice.getValue();
-        String rightValue = rightChoice.getValue();
-        if (leftValue == null || rightValue == null) {
-            comparisonArea.getChildren().add(Ui.muted("Select two models to compare."));
-            return;
-        }
-        ModelDescriptor left = byLabel.get(leftValue);
-        ModelDescriptor right = byLabel.get(rightValue);
-        if (left == null || right == null) {
-            comparisonArea.getChildren().add(Ui.muted(
-                "The selected models are no longer available in the catalog."));
-            return;
-        }
-        ArrayList<String> differences = new ArrayList<String>();
-        addDifference(differences, "Provider", left.getProviderId(), right.getProviderId());
-        addDifference(differences, "Context window",
-            Long.toString(left.getContextWindow()), Long.toString(right.getContextWindow()));
-        ModelCapabilities leftCaps = left.getCapabilities();
-        ModelCapabilities rightCaps = right.getCapabilities();
+    private void addCapabilityDifferences(ArrayList<String> differences,
+            ModelCapabilities leftCaps, ModelCapabilities rightCaps) {
         addDifference(differences, "Streaming",
             reported(leftCaps.isStreaming(), leftCaps.isStreamingKnown()),
             reported(rightCaps.isStreaming(), rightCaps.isStreamingKnown()));
@@ -730,6 +724,30 @@ public class ModelsView {
         addDifference(differences, "Document",
             reported(leftCaps.isDocument(), leftCaps.isDocumentKnown()),
             reported(rightCaps.isDocument(), rightCaps.isDocumentKnown()));
+    }
+
+    private void updateComparison() {
+        comparisonArea.getChildren().clear();
+        String leftValue = leftChoice.getValue();
+        String rightValue = rightChoice.getValue();
+        if (leftValue == null || rightValue == null) {
+            comparisonArea.getChildren().add(Ui.muted("Select two models to compare."));
+            return;
+        }
+        ModelDescriptor left = byLabel.get(leftValue);
+        ModelDescriptor right = byLabel.get(rightValue);
+        if (left == null || right == null) {
+            comparisonArea.getChildren().add(Ui.muted(
+                "The selected models are no longer available in the catalog."));
+            return;
+        }
+        ArrayList<String> differences = new ArrayList<String>();
+        addDifference(differences, "Provider", left.getProviderId(), right.getProviderId());
+        addDifference(differences, "Context window",
+            Long.toString(left.getContextWindow()), Long.toString(right.getContextWindow()));
+        ModelCapabilities leftCaps = left.getCapabilities();
+        ModelCapabilities rightCaps = right.getCapabilities();
+        addCapabilityDifferences(differences, leftCaps, rightCaps);
         addDifference(differences, "Input modalities", text(left.getInputModalities()),
             text(right.getInputModalities()));
         addDifference(differences, "Output modalities", text(left.getOutputModalities()),

@@ -45,16 +45,7 @@ public final class LongRunningSessionTest {
         SimpleToolRegistry tools = new SimpleToolRegistry();
         tools.register(tool);
 
-        ArrayList<String> script = new ArrayList<String>();
-        for (int index = 0; index < CANCEL_AFTER; index++) {
-            script.add("t" + index);
-        }
-        script.add("CANCEL");
-        script.add("t" + (CANCEL_AFTER - 1));
-        for (int index = CANCEL_AFTER; index < TOOL_CALLS; index++) {
-            script.add("t" + index);
-        }
-        script.add("ANSWER");
+        ArrayList<String> script = script();
 
         LongScriptAdapter adapter = new LongScriptAdapter(script);
         MemoryStore store = new MemoryStore();
@@ -124,6 +115,20 @@ public final class LongRunningSessionTest {
         Assertions.assertEquals(AgentState.FAILED, run.getState());
         Assertions.assertTrue(RunAccounting.errorMessage(run.getMetadataJson()).contains("boom"),
             "the failure was not persisted on the run");
+    }
+
+    private static ArrayList<String> script() {
+        ArrayList<String> script = new ArrayList<String>();
+        for (int index = 0; index < CANCEL_AFTER; index++) {
+            script.add("t" + index);
+        }
+        script.add("CANCEL");
+        script.add("t" + (CANCEL_AFTER - 1));
+        for (int index = CANCEL_AFTER; index < TOOL_CALLS; index++) {
+            script.add("t" + index);
+        }
+        script.add("ANSWER");
+        return script;
     }
 
     private static AgentRequest request(AgentRun run, LongScriptAdapter adapter,

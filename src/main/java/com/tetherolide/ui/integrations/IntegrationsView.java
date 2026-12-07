@@ -395,87 +395,90 @@ public final class IntegrationsView {
         dialog.setTitle("Add MCP server");
         dialog.setHeaderText("Configuration is not verification; use Test after saving.");
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        McpDialogFields fields = new McpDialogFields();
+        dialog.getDialogPane().setContent(mcpForm(fields));
+        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
+            ActionEvent.ACTION, new McpDialogOkHandler(fields.idField, fields.transportBox,
+                fields.commandField, fields.endpointField, fields.trustBox, fields.errorLabel));
+        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
+        if (result != ButtonType.OK) {
+            return null;
+        }
+        return fields.toConfig();
+    }
 
-        TextField idField = new TextField();
-        TextField nameField = new TextField();
-        ComboBox<String> transportBox = new ComboBox<String>(
-            FXCollections.observableArrayList("stdio", "http", "sse"));
-        TextField commandField = new TextField();
-        TextField argumentsField = new TextField();
-        TextField endpointField = new TextField();
-        TextField tokenField = new TextField();
-        CheckBox trustBox = new CheckBox("I trust this server and allow its tools to run");
-        Label errorLabel = Ui.status("");
-        errorLabel.getStyleClass().add("status-error");
-        idField.setPromptText("Unique id, e.g. local-tools");
-        nameField.setPromptText("Display name");
-        transportBox.getSelectionModel().select(0);
-        commandField.setPromptText("Command for stdio");
-        argumentsField.setPromptText("Arguments for stdio, separated by spaces");
-        endpointField.setPromptText("Endpoint for http or sse");
-        tokenField.setPromptText("Credential reference (optional, never a secret)");
-        idField.setAccessibleText("Server id");
-        nameField.setAccessibleText("Server display name");
-        transportBox.setAccessibleText("Server transport");
-        commandField.setAccessibleText("Command for stdio transport");
-        argumentsField.setAccessibleText("Arguments for stdio transport");
-        endpointField.setAccessibleText("Endpoint for http or sse transport");
-        tokenField.setAccessibleText("Credential reference");
-
+    private GridPane mcpForm(McpDialogFields fields) {
         GridPane form = new GridPane();
         form.setHgap(12);
         form.setVgap(8);
         ColumnConstraints labels = new ColumnConstraints();
         labels.setHgrow(Priority.NEVER);
-        ColumnConstraints fields = new ColumnConstraints();
-        fields.setHgrow(Priority.ALWAYS);
+        ColumnConstraints fieldsColumn = new ColumnConstraints();
+        fieldsColumn.setHgrow(Priority.ALWAYS);
         form.getColumnConstraints().add(labels);
-        form.getColumnConstraints().add(fields);
-        int row = 0;
-        form.add(fieldLabel("Id", idField), 0, row);
-        form.add(idField, 1, row);
+        form.getColumnConstraints().add(fieldsColumn);
+        int row = addFormRow(form, 0, "Id", fields.idField);
+        row = addFormRow(form, row, "Name", fields.nameField);
+        row = addFormRow(form, row, "Transport", fields.transportBox);
+        row = addFormRow(form, row, "Command", fields.commandField);
+        row = addFormRow(form, row, "Arguments", fields.argumentsField);
+        row = addFormRow(form, row, "Endpoint", fields.endpointField);
+        row = addFormRow(form, row, "Token reference", fields.tokenField);
+        form.add(fields.trustBox, 1, row);
         row++;
-        form.add(fieldLabel("Name", nameField), 0, row);
-        form.add(nameField, 1, row);
-        row++;
-        form.add(fieldLabel("Transport", transportBox), 0, row);
-        form.add(transportBox, 1, row);
-        row++;
-        form.add(fieldLabel("Command", commandField), 0, row);
-        form.add(commandField, 1, row);
-        row++;
-        form.add(fieldLabel("Arguments", argumentsField), 0, row);
-        form.add(argumentsField, 1, row);
-        row++;
-        form.add(fieldLabel("Endpoint", endpointField), 0, row);
-        form.add(endpointField, 1, row);
-        row++;
-        form.add(fieldLabel("Token reference", tokenField), 0, row);
-        form.add(tokenField, 1, row);
-        row++;
-        form.add(trustBox, 1, row);
-        row++;
-        form.add(errorLabel, 1, row);
-        dialog.getDialogPane().setContent(form);
+        form.add(fields.errorLabel, 1, row);
+        return form;
+    }
 
-        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
-            ActionEvent.ACTION, new McpDialogOkHandler(idField, transportBox, commandField,
-                endpointField, trustBox, errorLabel));
+    private int addFormRow(GridPane form, int row, String label, Node control) {
+        form.add(fieldLabel(label, control), 0, row);
+        form.add(control, 1, row);
+        return row + 1;
+    }
 
-        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
-        if (result != ButtonType.OK) {
-            return null;
+    private static final class McpDialogFields {
+
+        final TextField idField = new TextField();
+        final TextField nameField = new TextField();
+        final ComboBox<String> transportBox = new ComboBox<String>(
+            FXCollections.observableArrayList("stdio", "http", "sse"));
+        final TextField commandField = new TextField();
+        final TextField argumentsField = new TextField();
+        final TextField endpointField = new TextField();
+        final TextField tokenField = new TextField();
+        final CheckBox trustBox = new CheckBox("I trust this server and allow its tools to run");
+        final Label errorLabel = Ui.status("");
+
+        McpDialogFields() {
+            errorLabel.getStyleClass().add("status-error");
+            idField.setPromptText("Unique id, e.g. local-tools");
+            nameField.setPromptText("Display name");
+            transportBox.getSelectionModel().select(0);
+            commandField.setPromptText("Command for stdio");
+            argumentsField.setPromptText("Arguments for stdio, separated by spaces");
+            endpointField.setPromptText("Endpoint for http or sse");
+            tokenField.setPromptText("Credential reference (optional, never a secret)");
+            idField.setAccessibleText("Server id");
+            nameField.setAccessibleText("Server display name");
+            transportBox.setAccessibleText("Server transport");
+            commandField.setAccessibleText("Command for stdio transport");
+            argumentsField.setAccessibleText("Arguments for stdio transport");
+            endpointField.setAccessibleText("Endpoint for http or sse transport");
+            tokenField.setAccessibleText("Credential reference");
         }
-        McpServerConfig config = new McpServerConfig();
-        config.setId(idField.getText());
-        config.setName(nameField.getText());
-        config.setTransport(transportBox.getSelectionModel().getSelectedItem());
-        config.setCommand(commandField.getText());
-        config.setArguments(argumentsField.getText());
-        config.setEndpoint(endpointField.getText());
-        config.setTokenReference(tokenField.getText());
-        config.setTrusted(trustBox.isSelected());
-        return config;
+
+        McpServerConfig toConfig() {
+            McpServerConfig config = new McpServerConfig();
+            config.setId(idField.getText());
+            config.setName(nameField.getText());
+            config.setTransport(transportBox.getSelectionModel().getSelectedItem());
+            config.setCommand(commandField.getText());
+            config.setArguments(argumentsField.getText());
+            config.setEndpoint(endpointField.getText());
+            config.setTokenReference(tokenField.getText());
+            config.setTrusted(trustBox.isSelected());
+            return config;
+        }
     }
 
     private Label fieldLabel(String text, Node control) {

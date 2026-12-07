@@ -105,10 +105,7 @@ public class AppState {
         this.credentials = CredentialStoreFactory.create(
             dataDirectory.resolve("credentials"), settings);
         this.providers = new ProviderService(accountRepository, credentials);
-        this.permissions = new DefaultPermissionEngine(
-            new AuditLog(dataDirectory.resolve("audit")));
-        this.permissions.replaceUserRules(com.tetherolide.policy.UserRuleStore.decode(
-            settings.get(com.tetherolide.policy.UserRuleStore.SETTINGS_KEY, "")));
+        this.permissions = createPermissions(dataDirectory, settings);
         this.tools = buildTools(workspace);
         com.tetherolide.mcp.http.CredentialTokenSource tokenSource =
             new com.tetherolide.mcp.http.CredentialTokenSource(credentials);
@@ -144,6 +141,15 @@ public class AppState {
         diagnostics.setSources(new LocalDiagnosticsSources());
         this.theme = settings.get("theme", "dark");
         this.backupScheduler.start();
+    }
+
+    private static DefaultPermissionEngine createPermissions(Path dataDirectory,
+            SettingRepository settings) throws java.io.IOException {
+        DefaultPermissionEngine engine = new DefaultPermissionEngine(
+            new AuditLog(dataDirectory.resolve("audit")));
+        engine.replaceUserRules(com.tetherolide.policy.UserRuleStore.decode(
+            settings.get(com.tetherolide.policy.UserRuleStore.SETTINGS_KEY, "")));
+        return engine;
     }
 
     private void loadPlugins() {

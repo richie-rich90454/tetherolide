@@ -105,69 +105,90 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
             generator.writeStringField("model", request.getModelId());
             generator.writeArrayFieldStart("messages");
             RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
-            String system = request.getSystemInstruction();
-            if (system != null && system.length() > 0) {
-                generator.writeStartObject();
-                generator.writeStringField("role", "system");
-                generator.writeStringField("content", system);
-                if (cacheMarkerRequested(request)) {
-                    generator.writeObjectFieldStart("cache_control");
-                    generator.writeStringField("type", "ephemeral");
-                    generator.writeEndObject();
-                }
-                generator.writeEndObject();
-            }
-            List<RequestMessage> messages = request.getMessages();
-            for (int index = 0; index < messages.size(); index++) {
-                RequestMessage message = messages.get(index);
-                generator.writeStartObject();
-                generator.writeStringField("role", message.getRole());
-                writeContent(generator, message, mediaBudget, mediaNotes);
-                if ("tool".equals(message.getRole())) {
-                    generator.writeStringField("tool_call_id", message.getToolCallId());
-                    if (message.getToolName().length() > 0) {
-                        generator.writeStringField("name", message.getToolName());
-                    }
-                }
-                if (message.getToolCalls().size() > 0) {
-                    generator.writeArrayFieldStart("tool_calls");
-                    for (int callIndex = 0; callIndex < message.getToolCalls().size(); callIndex++) {
-                        ToolCall call = message.getToolCalls().get(callIndex);
-                        generator.writeStartObject();
-                        generator.writeStringField("id", call.getId());
-                        generator.writeStringField("type", "function");
-                        generator.writeObjectFieldStart("function");
-                        generator.writeStringField("name", call.getName());
-                        generator.writeStringField("arguments", call.getArguments());
-                        generator.writeEndObject();
-                        generator.writeEndObject();
-                    }
-                    generator.writeEndArray();
-                }
-                generator.writeEndObject();
-            }
+            writeSystemMessage(generator, request);
+            writeMessages(generator, request, mediaBudget, mediaNotes);
             generator.writeEndArray();
-            String tools = request.getToolsJson();
-            if (tools != null && tools.length() > 0) {
-                generator.writeFieldName("tools");
-                generator.writeRawValue(tools);
-            }
-            writeResponseFormat(generator, request);
-            generator.writeNumberField("temperature", request.getTemperature());
-            if (request.getMaxTokens() > 0) {
-                generator.writeNumberField("max_tokens", request.getMaxTokens());
-            }
-            if (request.isStreaming()) {
-                generator.writeBooleanField("stream", true);
-                generator.writeObjectFieldStart("stream_options");
-                generator.writeBooleanField("include_usage", true);
-                generator.writeEndObject();
-            }
+            writeTail(generator, request);
             generator.writeEndObject();
         } finally {
             generator.close();
         }
         return output.toString();
+    }
+
+    private void writeSystemMessage(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        String system = request.getSystemInstruction();
+        if (system == null || system.length() == 0) {
+            return;
+        }
+        generator.writeStartObject();
+        generator.writeStringField("role", "system");
+        generator.writeStringField("content", system);
+        if (cacheMarkerRequested(request)) {
+            generator.writeObjectFieldStart("cache_control");
+            generator.writeStringField("type", "ephemeral");
+            generator.writeEndObject();
+        }
+        generator.writeEndObject();
+    }
+
+    private void writeMessages(JsonGenerator generator, InferenceRequest request,
+            RequestMessage.MediaBudget mediaBudget, List<String> mediaNotes) throws IOException {
+        List<RequestMessage> messages = request.getMessages();
+        for (int index = 0; index < messages.size(); index++) {
+            RequestMessage message = messages.get(index);
+            generator.writeStartObject();
+            generator.writeStringField("role", message.getRole());
+            writeContent(generator, message, mediaBudget, mediaNotes);
+            writeToolFields(generator, message);
+            generator.writeEndObject();
+        }
+    }
+
+    private void writeToolFields(JsonGenerator generator, RequestMessage message)
+            throws IOException {
+        if ("tool".equals(message.getRole())) {
+            generator.writeStringField("tool_call_id", message.getToolCallId());
+            if (message.getToolName().length() > 0) {
+                generator.writeStringField("name", message.getToolName());
+            }
+        }
+        if (message.getToolCalls().size() == 0) {
+            return;
+        }
+        generator.writeArrayFieldStart("tool_calls");
+        for (int callIndex = 0; callIndex < message.getToolCalls().size(); callIndex++) {
+            ToolCall call = message.getToolCalls().get(callIndex);
+            generator.writeStartObject();
+            generator.writeStringField("id", call.getId());
+            generator.writeStringField("type", "function");
+            generator.writeObjectFieldStart("function");
+            generator.writeStringField("name", call.getName());
+            generator.writeStringField("arguments", call.getArguments());
+            generator.writeEndObject();
+            generator.writeEndObject();
+        }
+        generator.writeEndArray();
+    }
+
+    private void writeTail(JsonGenerator generator, InferenceRequest request) throws IOException {
+        String tools = request.getToolsJson();
+        if (tools != null && tools.length() > 0) {
+            generator.writeFieldName("tools");
+            generator.writeRawValue(tools);
+        }
+        writeResponseFormat(generator, request);
+        generator.writeNumberField("temperature", request.getTemperature());
+        if (request.getMaxTokens() > 0) {
+            generator.writeNumberField("max_tokens", request.getMaxTokens());
+        }
+        if (request.isStreaming()) {
+            generator.writeBooleanField("stream", true);
+            generator.writeObjectFieldStart("stream_options");
+            generator.writeBooleanField("include_usage", true);
+            generator.writeEndObject();
+        }
     }
 
     /**

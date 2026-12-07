@@ -318,16 +318,7 @@ public final class KnowledgeRepository {
             try {
                 ResultSet result = statement.executeQuery();
                 while (result.next()) {
-                    List<String> itemTags = this.tags(result.getString(1));
-                    for (int index = 0; index < itemTags.size(); index++) {
-                        String value = itemTags.get(index).trim();
-                        if (value.length() > 0) {
-                            String key = value.toLowerCase(Locale.ROOT);
-                            if (!unique.containsKey(key)) {
-                                unique.put(key, value);
-                            }
-                        }
-                    }
+                    this.collectTags(this.tags(result.getString(1)), unique);
                 }
             } finally {
                 statement.close();
@@ -340,6 +331,18 @@ public final class KnowledgeRepository {
         ArrayList<String> result = new ArrayList<String>(unique.values());
         java.util.Collections.sort(result, String.CASE_INSENSITIVE_ORDER);
         return result;
+    }
+
+    private void collectTags(List<String> itemTags, LinkedHashMap<String, String> unique) {
+        for (int index = 0; index < itemTags.size(); index++) {
+            String value = itemTags.get(index).trim();
+            if (value.length() > 0) {
+                String key = value.toLowerCase(Locale.ROOT);
+                if (!unique.containsKey(key)) {
+                    unique.put(key, value);
+                }
+            }
+        }
     }
 
     public boolean setFavorite(UUID id, boolean favorite) {

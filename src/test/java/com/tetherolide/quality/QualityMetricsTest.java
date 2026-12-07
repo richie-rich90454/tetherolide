@@ -55,39 +55,8 @@ public class QualityMetricsTest {
 
     // Methods recorded when the metric was introduced. Split them to remove an entry.
     private static final String[] METHOD_LENGTH_EXEMPTIONS = {
-        "src/main/java/com/tetherolide/agent/AgentExecutionTask.java#run",
-        "src/main/java/com/tetherolide/agent/AgentExecutionTask.java#loadResumeState",
-        "src/main/java/com/tetherolide/context/ContextBuilder.java#build",
-        "src/main/java/com/tetherolide/harness/ClaudeCodeHarnessAdapter.java#submit",
-        "src/main/java/com/tetherolide/provider/AnthropicAdapter.java#requestBody",
-        "src/main/java/com/tetherolide/provider/GeminiAdapter.java#geminiSchema",
-        "src/main/java/com/tetherolide/provider/OpenAiCompatibleAdapter.java#requestBody",
-        "src/main/java/com/tetherolide/ui/chat/ChatView.java#ChatView",
-        "src/main/java/com/tetherolide/ui/chat/ChatView.java#buildCenter",
-        "src/main/java/com/tetherolide/ui/chat/ChatView.java#run",
-        "src/main/java/com/tetherolide/ui/components/AppIcons.java#create",
-        "src/main/java/com/tetherolide/ui/integrations/IntegrationsView.java#showMcpDialog",
-        "src/main/java/com/tetherolide/ui/library/LibraryView.java#buildTables",
-        "src/main/java/com/tetherolide/ui/library/LibraryView.java#buildSidebar",
-        "src/main/java/com/tetherolide/ui/library/LibraryView.java#refresh",
-        "src/main/java/com/tetherolide/ui/markdown/MarkdownRenderer.java#highlight",
-        "src/main/java/com/tetherolide/ui/models/ModelsView.java#updateComparison",
-        "src/test/java/com/tetherolide/e2e/ApplicationEndToEndTest.java#assembledApplicationWorksEndToEndWithoutNetworkOrUi",
-        "src/test/java/com/tetherolide/performance/AttachmentProcessingBenchmarkTest.java#largeAttachmentStoresAndReadsWithinBounds",
-        "src/test/java/com/tetherolide/performance/DatabaseBenchmarkTest.java#indexedPaginationAndSearchReturnBoundedCorrectResults",
-        "src/test/java/com/tetherolide/performance/MemoryBenchmarkTest.java#contextAndMessageWorkloadStaysBounded",
-        "src/test/java/com/tetherolide/plugin/transports/WebSocketFixtureServer.java#handle",
-        "src/test/java/com/tetherolide/stress/RestartRecoveryTest.java#restartPreservesCheckpointAndEventsAndKeysBlockReplay",
-        "scripts/screenshots/Capture.java#verifyTheme"
     };
     private static final String[] NESTING_EXEMPTIONS = {
-        "src/main/java/com/tetherolide/agent/AgentExecutionTask.java#run",
-        "src/main/java/com/tetherolide/harness/ClaudeCodeHarnessAdapter.java#submit",
-        "src/main/java/com/tetherolide/harness/OpenCodeHarnessAdapter.java#collectParts",
-        "src/main/java/com/tetherolide/knowledge/KnowledgeRepository.java#readTags",
-        "src/main/java/com/tetherolide/ui/library/LibraryView.java#buildTables",
-        "src/main/java/com/tetherolide/ui/library/LibraryView.java#refresh",
-        "src/main/java/com/tetherolide/ui/library/LibraryView.java#submit"
     };
     // Classes allowed to write to standard output; none today.
     private static final String[] SYSTEM_STREAM_ALLOWED = {

@@ -53,49 +53,15 @@ public class ConcurrentSearchAndPersistenceTest {
 
             long heapBefore = settledHeap();
             CountDownLatch gate = new CountDownLatch(1);
-            ArrayList<Future<Integer>> futures = new ArrayList<Future<Integer>>();
-            for (int index = 0; index < WRITERS; index++) {
-                futures.add(workers.submit(new Writer(repository, conversationId, index, gate)));
-            }
-            for (int index = 0; index < SEARCHERS; index++) {
-                futures.add(workers.submit(new Searcher(search, index, gate)));
-            }
+            ArrayList<Future<Integer>> futures = startWorkers(workers, repository, search,
+                conversationId, gate);
             gate.countDown();
-
-            int appended = 0;
-            int searched = 0;
-            for (int index = 0; index < WRITERS; index++) {
-                appended += futures.get(index).get(240, TimeUnit.SECONDS).intValue();
-            }
-            for (int index = WRITERS; index < futures.size(); index++) {
-                searched += futures.get(index).get(240, TimeUnit.SECONDS).intValue();
-            }
+            int appended = total(futures, 0, WRITERS);
+            int searched = total(futures, WRITERS, futures.size());
             Assertions.assertEquals(TOTAL_MESSAGES, appended);
             Assertions.assertEquals(SEARCHERS * SEARCH_ROUNDS, searched);
 
-            SearchQuery all = new SearchQuery();
-            all.setText("concurrency");
-            all.setLimit(TOTAL_MESSAGES + 10);
-            List<SearchHit> hits = search.search(all);
-            Assertions.assertEquals(TOTAL_MESSAGES, hits.size());
-            for (int index = 0; index < hits.size(); index++) {
-                SearchHit hit = hits.get(index);
-                Assertions.assertEquals("user", hit.getRole());
-                Assertions.assertTrue(hit.getSnippet().length() <= 200);
-            }
-            for (int writer = 0; writer < WRITERS; writer++) {
-                int sample = MESSAGES_PER_WRITER / 2;
-                SearchQuery unique = new SearchQuery();
-                unique.setText("w" + writer + "m" + sample);
-                unique.setLimit(10);
-                Assertions.assertEquals(1, search.search(unique).size());
-            }
-            List<ChatMessage> page = repository.messages(conversationId, 10, 0);
-            Assertions.assertEquals(10, page.size());
-            Assertions.assertEquals(TOTAL_MESSAGES - page.size() + 1,
-                page.get(0).getSequence());
-            Assertions.assertEquals(TOTAL_MESSAGES,
-                page.get(page.size() - 1).getSequence());
+            assertIndexedResults(repository, search, conversationId);
 
             long heapDelta = settledHeap() - heapBefore;
             System.out.println("[stress] concurrent search heap delta: "
@@ -109,6 +75,54 @@ public class ConcurrentSearchAndPersistenceTest {
             }
             StressFiles.delete(directory);
         }
+    }
+
+    private ArrayList<Future<Integer>> startWorkers(ExecutorService workers,
+            ConversationRepository repository, SearchService search, UUID conversationId,
+            CountDownLatch gate) {
+        ArrayList<Future<Integer>> futures = new ArrayList<Future<Integer>>();
+        for (int index = 0; index < WRITERS; index++) {
+            futures.add(workers.submit(new Writer(repository, conversationId, index, gate)));
+        }
+        for (int index = 0; index < SEARCHERS; index++) {
+            futures.add(workers.submit(new Searcher(search, index, gate)));
+        }
+        return futures;
+    }
+
+    private int total(ArrayList<Future<Integer>> futures, int from, int to) throws Exception {
+        int sum = 0;
+        for (int index = from; index < to; index++) {
+            sum += futures.get(index).get(240, TimeUnit.SECONDS).intValue();
+        }
+        return sum;
+    }
+
+    private void assertIndexedResults(ConversationRepository repository, SearchService search,
+            UUID conversationId) {
+        SearchQuery all = new SearchQuery();
+        all.setText("concurrency");
+        all.setLimit(TOTAL_MESSAGES + 10);
+        List<SearchHit> hits = search.search(all);
+        Assertions.assertEquals(TOTAL_MESSAGES, hits.size());
+        for (int index = 0; index < hits.size(); index++) {
+            SearchHit hit = hits.get(index);
+            Assertions.assertEquals("user", hit.getRole());
+            Assertions.assertTrue(hit.getSnippet().length() <= 200);
+        }
+        for (int writer = 0; writer < WRITERS; writer++) {
+            int sample = MESSAGES_PER_WRITER / 2;
+            SearchQuery unique = new SearchQuery();
+            unique.setText("w" + writer + "m" + sample);
+            unique.setLimit(10);
+            Assertions.assertEquals(1, search.search(unique).size());
+        }
+        List<ChatMessage> page = repository.messages(conversationId, 10, 0);
+        Assertions.assertEquals(10, page.size());
+        Assertions.assertEquals(TOTAL_MESSAGES - page.size() + 1,
+            page.get(0).getSequence());
+        Assertions.assertEquals(TOTAL_MESSAGES,
+            page.get(page.size() - 1).getSequence());
     }
 
     private static long settledHeap() throws InterruptedException {

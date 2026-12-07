@@ -54,87 +54,114 @@ final class WebSocketFixtureServer {
         try {
             InputStream input = socket.getInputStream();
             OutputStream output = socket.getOutputStream();
-            String requestHeaders = readHeaders(input);
-            String key = header(requestHeaders, "sec-websocket-key");
-            authorization = header(requestHeaders, "authorization");
-            if (key.length() == 0) {
-                socket.close();
+            if (!handshake(socket, input, output)) {
                 return;
             }
-            String headers = "HTTP/1.1 101 Switching Protocols\r\n"
-                + "Upgrade: websocket\r\n"
-                + "Connection: Upgrade\r\n"
-                + "Sec-WebSocket-Accept: " + accept(key) + "\r\n\r\n";
-            output.write(headers.getBytes(StandardCharsets.US_ASCII));
-            output.flush();
             while (true) {
-                int first = input.read();
-                if (first < 0) {
+                Frame frame = readFrame(input);
+                if (frame == null) {
                     break;
                 }
-                int second = input.read();
-                if (second < 0) {
-                    break;
-                }
-                int opcode = first & 0x0f;
-                boolean masked = (second & 0x80) != 0;
-                long length = second & 0x7fL;
-                if (length == 126L) {
-                    length = readUnsignedShort(input);
-                } else if (length == 127L) {
-                    length = readLong(input);
-                }
-                if (length > MAX_FRAME_BYTES) {
-                    break;
-                }
-                byte[] mask = new byte[4];
-                if (masked) {
-                    readFully(input, mask, mask.length);
-                }
-                byte[] payload = new byte[(int) length];
-                readFully(input, payload, payload.length);
-                if (masked) {
-                    for (int index = 0; index < payload.length; index++) {
-                        payload[index] = (byte) (payload[index] ^ mask[index % 4]);
-                    }
-                }
-                if (opcode == 8) {
+                if (frame.opcode == 8) {
                     sendFrame(output, 8, new byte[0]);
                     break;
                 }
-                if (opcode == 9) {
-                    sendFrame(output, 10, payload);
+                if (frame.opcode == 9) {
+                    sendFrame(output, 10, frame.payload);
                     continue;
                 }
-                if (opcode != 1) {
+                if (frame.opcode != 1) {
                     continue;
                 }
-                String text = new String(payload, StandardCharsets.UTF_8);
-                lastRequest = text;
-                received.countDown();
-                if (oversized) {
-                    StringBuilder large = new StringBuilder();
-                    for (int index = 0; index < 300 * 1024; index++) {
-                        large.append('x');
-                    }
-                    sendFrame(output, 1, large.toString().getBytes(StandardCharsets.UTF_8));
-                    continue;
-                }
-                if (silent) {
-                    continue;
-                }
-                String id = PluginJson.field(text, "id");
-                String method = PluginJson.field(text, "method");
-                if (id.length() > 0) {
-                    String reply = "{\"jsonrpc\":\"2.0\",\"id\":" + id
-                        + ",\"result\":{\"method\":" + PluginJson.quote(method) + "}}";
-                    sendFrame(output, 1, reply.getBytes(StandardCharsets.UTF_8));
-                }
+                respond(output, new String(frame.payload, StandardCharsets.UTF_8));
             }
             socket.close();
         } catch (IOException error) {
             // why: the fixture ends quietly when the client disconnects first
         }
+    }
+
+    private boolean handshake(Socket socket, InputStream input, OutputStream output)
+            throws IOException {
+        String requestHeaders = readHeaders(input);
+        String key = header(requestHeaders, "sec-websocket-key");
+        authorization = header(requestHeaders, "authorization");
+        if (key.length() == 0) {
+            socket.close();
+            return false;
+        }
+        String headers = "HTTP/1.1 101 Switching Protocols\r\n"
+            + "Upgrade: websocket\r\n"
+            + "Connection: Upgrade\r\n"
+            + "Sec-WebSocket-Accept: " + accept(key) + "\r\n\r\n";
+        output.write(headers.getBytes(StandardCharsets.US_ASCII));
+        output.flush();
+        return true;
+    }
+
+    private Frame readFrame(InputStream input) throws IOException {
+        int first = input.read();
+        if (first < 0) {
+            return null;
+        }
+        int second = input.read();
+        if (second < 0) {
+            return null;
+        }
+        boolean masked = (second & 0x80) != 0;
+        long length = second & 0x7fL;
+        if (length == 126L) {
+            length = readUnsignedShort(input);
+        } else if (length == 127L) {
+            length = readLong(input);
+        }
+        if (length > MAX_FRAME_BYTES) {
+            return null;
+        }
+        byte[] mask = new byte[4];
+        if (masked) {
+            readFully(input, mask, mask.length);
+        }
+        byte[] payload = new byte[(int) length];
+        readFully(input, payload, payload.length);
+        if (masked) {
+            for (int index = 0; index < payload.length; index++) {
+                payload[index] = (byte) (payload[index] ^ mask[index % 4]);
+            }
+        }
+        Frame frame = new Frame();
+        frame.opcode = first & 0x0f;
+        frame.payload = payload;
+        return frame;
+    }
+
+    private void respond(OutputStream output, String text) throws IOException {
+        lastRequest = text;
+        received.countDown();
+        if (oversized) {
+            StringBuilder large = new StringBuilder();
+            for (int index = 0; index < 300 * 1024; index++) {
+                large.append('x');
+            }
+            sendFrame(output, 1, large.toString().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        if (silent) {
+            return;
+        }
+        String id = PluginJson.field(text, "id");
+        String method = PluginJson.field(text, "method");
+        if (id.length() > 0) {
+            String reply = "{\"jsonrpc\":\"2.0\",\"id\":" + id
+                + ",\"result\":{\"method\":" + PluginJson.quote(method) + "}}";
+            sendFrame(output, 1, reply.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static final class Frame {
+
+        int opcode;
+        byte[] payload;
     }
 
     private static String readHeaders(InputStream input) throws IOException {

@@ -35,13 +35,7 @@ public class MemoryBenchmarkTest {
             repository.save(conversation);
             UUID conversationId = conversation.getId();
 
-            ArrayList<ChatMessage> history = new ArrayList<ChatMessage>();
-            for (int index = 0; index < HISTORY_SIZE; index++) {
-                ChatMessage message = new ChatMessage();
-                message.setRole(index % 2 == 0 ? "user" : "assistant");
-                message.setText("repeatable context payload " + index + " alpha beta gamma");
-                history.add(message);
-            }
+            ArrayList<ChatMessage> history = buildHistory();
 
             ContextBuilder builder = new ContextBuilder();
             Runtime runtime = Runtime.getRuntime();
@@ -53,14 +47,7 @@ public class MemoryBenchmarkTest {
             for (int iteration = 0; iteration < SNAPSHOT_COUNT; iteration++) {
                 lastSnapshot = builder.build("system", "workspace", "[]", history, CONTEXT_TOKENS);
             }
-            for (int index = 0; index < MESSAGE_ROWS; index++) {
-                ChatMessage row = new ChatMessage();
-                row.setConversationId(conversationId);
-                row.setRole(index % 2 == 0 ? "user" : "assistant");
-                row.setText("append marker alpha" + index + " beta gamma");
-                row.setCreatedAt(1000L + index);
-                repository.appendMessage(row);
-            }
+            appendRows(repository, conversationId);
 
             long elapsed = System.nanoTime() - start;
             runtime.gc(); // Re-measure after collection so retained objects dominate.
@@ -74,21 +61,48 @@ public class MemoryBenchmarkTest {
             System.out.println("[benchmark] heap delta: " + mb(heapAfter - heapBefore) + " MiB");
             System.out.println("[benchmark] elapsed: " + (elapsed / 1000000.0) + " ms");
 
-            Assertions.assertNotNull(lastSnapshot);
-            Assertions.assertTrue(lastSnapshot.getTotalTokens() <= CONTEXT_TOKENS);
-            Assertions.assertTrue(lastSnapshot.getMessages().size() <= PAGE_SIZE);
-            Assertions.assertEquals(PAGE_SIZE, page.size());
-            Assertions.assertTrue(page.size() < MESSAGE_ROWS);
-            long expectedFirst = MESSAGE_ROWS - PAGE_SIZE + 1L;
-            Assertions.assertEquals(expectedFirst, page.get(0).getSequence());
-            long expectedLast = MESSAGE_ROWS;
-            Assertions.assertEquals(expectedLast, page.get(page.size() - 1).getSequence());
+            verifyResults(lastSnapshot, page);
         } finally {
             if (database != null) {
                 database.close();
             }
             StressFiles.delete(directory);
         }
+    }
+
+    private static ArrayList<ChatMessage> buildHistory() {
+        ArrayList<ChatMessage> history = new ArrayList<ChatMessage>();
+        for (int index = 0; index < HISTORY_SIZE; index++) {
+            ChatMessage message = new ChatMessage();
+            message.setRole(index % 2 == 0 ? "user" : "assistant");
+            message.setText("repeatable context payload " + index + " alpha beta gamma");
+            history.add(message);
+        }
+        return history;
+    }
+
+    private static void appendRows(ConversationRepository repository, UUID conversationId)
+            throws Exception {
+        for (int index = 0; index < MESSAGE_ROWS; index++) {
+            ChatMessage row = new ChatMessage();
+            row.setConversationId(conversationId);
+            row.setRole(index % 2 == 0 ? "user" : "assistant");
+            row.setText("append marker alpha" + index + " beta gamma");
+            row.setCreatedAt(1000L + index);
+            repository.appendMessage(row);
+        }
+    }
+
+    private static void verifyResults(ContextSnapshot lastSnapshot, List<ChatMessage> page) {
+        Assertions.assertNotNull(lastSnapshot);
+        Assertions.assertTrue(lastSnapshot.getTotalTokens() <= CONTEXT_TOKENS);
+        Assertions.assertTrue(lastSnapshot.getMessages().size() <= PAGE_SIZE);
+        Assertions.assertEquals(PAGE_SIZE, page.size());
+        Assertions.assertTrue(page.size() < MESSAGE_ROWS);
+        long expectedFirst = MESSAGE_ROWS - PAGE_SIZE + 1L;
+        Assertions.assertEquals(expectedFirst, page.get(0).getSequence());
+        long expectedLast = MESSAGE_ROWS;
+        Assertions.assertEquals(expectedLast, page.get(page.size() - 1).getSequence());
     }
 
     private static double mb(long byteCount) {

@@ -109,54 +109,9 @@ public final class BedrockAdapter implements ProviderAdapter {
         JsonGenerator generator = Json.factory().createGenerator(output);
         try {
             generator.writeStartObject();
-            String system = request.getSystemInstruction();
-            String structuredInstruction = request.structuredInstruction();
-            if (structuredInstruction.length() > 0) {
-                // Converse has no native response format; toolChoice would force a tool
-                // call rather than JSON text, so the request stays prompt-level.
-                system = system == null || system.length() == 0
-                        ? structuredInstruction : system + "\n\n" + structuredInstruction;
-            }
-            if (system != null && system.length() > 0) {
-                generator.writeArrayFieldStart("system");
-                generator.writeStartObject();
-                generator.writeStringField("text", system);
-                generator.writeEndObject();
-                generator.writeEndArray();
-            }
-            generator.writeArrayFieldStart("messages");
-            List<RequestMessage> messages = request.getMessages();
-            int index = 0;
-            while (index < messages.size()) {
-                String role = bedrockRole(messages.get(index).getRole());
-                int end = index + 1;
-                while (end < messages.size()
-                        && bedrockRole(messages.get(end).getRole()).equals(role)) {
-                    end++;
-                }
-                generator.writeStartObject();
-                generator.writeStringField("role", role);
-                generator.writeArrayFieldStart("content");
-                for (int cursor = index; cursor < end; cursor++) {
-                    writeContent(generator, messages.get(cursor));
-                }
-                generator.writeEndArray();
-                generator.writeEndObject();
-                index = end;
-            }
-            generator.writeEndArray();
-            generator.writeObjectFieldStart("inferenceConfig");
-            int maxTokens = request.getMaxTokens() > 0 ? request.getMaxTokens() : 1024;
-            generator.writeNumberField("maxTokens", maxTokens);
-            double temperature = request.getTemperature();
-            if (temperature < 0.0) {
-                temperature = 0.0;
-            }
-            if (temperature > 1.0) {
-                temperature = 1.0;
-            }
-            generator.writeNumberField("temperature", temperature);
-            generator.writeEndObject();
+            writeSystem(generator, request);
+            writeMessages(generator, request);
+            writeInferenceConfig(generator, request);
             String tools = request.getToolsJson();
             if (tools != null && tools.length() > 0) {
                 writeToolConfig(generator, tools);
@@ -166,6 +121,66 @@ public final class BedrockAdapter implements ProviderAdapter {
             generator.close();
         }
         return output.toString();
+    }
+
+    private void writeSystem(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        String system = request.getSystemInstruction();
+        String structuredInstruction = request.structuredInstruction();
+        if (structuredInstruction.length() > 0) {
+            // Converse has no native response format; toolChoice would force a tool
+            // call rather than JSON text, so the request stays prompt-level.
+            system = system == null || system.length() == 0
+                    ? structuredInstruction : system + "\n\n" + structuredInstruction;
+        }
+        if (system != null && system.length() > 0) {
+            generator.writeArrayFieldStart("system");
+            generator.writeStartObject();
+            generator.writeStringField("text", system);
+            generator.writeEndObject();
+            generator.writeEndArray();
+        }
+    }
+
+    private void writeMessages(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        generator.writeArrayFieldStart("messages");
+        List<RequestMessage> messages = request.getMessages();
+        int index = 0;
+        while (index < messages.size()) {
+            String role = bedrockRole(messages.get(index).getRole());
+            int end = index + 1;
+            while (end < messages.size()
+                    && bedrockRole(messages.get(end).getRole()).equals(role)) {
+                end++;
+            }
+            generator.writeStartObject();
+            generator.writeStringField("role", role);
+            generator.writeArrayFieldStart("content");
+            for (int cursor = index; cursor < end; cursor++) {
+                writeContent(generator, messages.get(cursor));
+            }
+            generator.writeEndArray();
+            generator.writeEndObject();
+            index = end;
+        }
+        generator.writeEndArray();
+    }
+
+    private void writeInferenceConfig(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        generator.writeObjectFieldStart("inferenceConfig");
+        int maxTokens = request.getMaxTokens() > 0 ? request.getMaxTokens() : 1024;
+        generator.writeNumberField("maxTokens", maxTokens);
+        double temperature = request.getTemperature();
+        if (temperature < 0.0) {
+            temperature = 0.0;
+        }
+        if (temperature > 1.0) {
+            temperature = 1.0;
+        }
+        generator.writeNumberField("temperature", temperature);
+        generator.writeEndObject();
     }
 
     private String bedrockRole(String role) {

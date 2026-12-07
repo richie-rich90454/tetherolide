@@ -182,15 +182,18 @@ public final class SvgIconLoader {
             return target;
         }
         if (node instanceof Path) {
-            Path source = (Path) node;
-            Path target = new Path();
-            for (int i = 0; i < source.getElements().size(); i++) {
-                target.getElements().add(copyElement(source.getElements().get(i)));
-            }
-            copyShape(source, target);
-            return target;
+            return copyPath((Path) node);
         }
         throw new IllegalArgumentException("Unsupported icon node: " + node.getClass().getName());
+    }
+
+    private static Path copyPath(Path source) {
+        Path target = new Path();
+        for (int i = 0; i < source.getElements().size(); i++) {
+            target.getElements().add(copyElement(source.getElements().get(i)));
+        }
+        copyShape(source, target);
+        return target;
     }
 
     private static PathElement copyElement(PathElement element) {

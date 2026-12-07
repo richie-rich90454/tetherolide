@@ -108,54 +108,8 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
             int maxTokens = request.getMaxTokens() > 0 ? request.getMaxTokens() : 1024;
             generator.writeNumberField("max_tokens", maxTokens);
             generator.writeNumberField("temperature", request.getTemperature());
-            String system = request.getSystemInstruction();
-            String structuredInstruction = request.structuredInstruction();
-            if (structuredInstruction.length() > 0) {
-                // Anthropic has no native response_format: the JSON request is prompt-level.
-                system = system == null || system.length() == 0
-                        ? structuredInstruction : system + "\n\n" + structuredInstruction;
-            }
-            if (system != null && system.length() > 0) {
-                if (request.isCachePrefix()) {
-                    generator.writeArrayFieldStart("system");
-                    generator.writeStartObject();
-                    generator.writeStringField("type", "text");
-                    generator.writeStringField("text", system);
-                    generator.writeObjectFieldStart("cache_control");
-                    generator.writeStringField("type", "ephemeral");
-                    generator.writeEndObject();
-                    generator.writeEndObject();
-                    generator.writeEndArray();
-                } else {
-                    generator.writeStringField("system", system);
-                }
-            }
-            generator.writeArrayFieldStart("messages");
-            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
-            List<RequestMessage> messages = request.getMessages();
-            // The Messages API requires alternating roles, so consecutive messages
-            // with the same role are merged into one turn.
-            int index = 0;
-            while (index < messages.size()) {
-                String role = anthropicRole(messages.get(index).getRole());
-                int end = index + 1;
-                while (end < messages.size()
-                        && anthropicRole(messages.get(end).getRole()).equals(role)) {
-                    end++;
-                }
-                if (hasBlocks(messages, index, end)) {
-                    generator.writeStartObject();
-                    generator.writeStringField("role", role);
-                    generator.writeArrayFieldStart("content");
-                    for (int cursor = index; cursor < end; cursor++) {
-                        writeBlocks(generator, messages.get(cursor), mediaBudget, mediaNotes);
-                    }
-                    generator.writeEndArray();
-                    generator.writeEndObject();
-                }
-                index = end;
-            }
-            generator.writeEndArray();
+            writeSystem(generator, request);
+            writeMessages(generator, request, mediaNotes);
             String tools = request.getToolsJson();
             if (tools != null && tools.length() > 0) {
                 generator.writeFieldName("tools");
@@ -169,6 +123,62 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
             generator.close();
         }
         return output.toString();
+    }
+
+    private void writeSystem(JsonGenerator generator, InferenceRequest request) throws IOException {
+        String system = request.getSystemInstruction();
+        String structuredInstruction = request.structuredInstruction();
+        if (structuredInstruction.length() > 0) {
+            // Anthropic has no native response_format: the JSON request is prompt-level.
+            system = system == null || system.length() == 0
+                    ? structuredInstruction : system + "\n\n" + structuredInstruction;
+        }
+        if (system == null || system.length() == 0) {
+            return;
+        }
+        if (request.isCachePrefix()) {
+            generator.writeArrayFieldStart("system");
+            generator.writeStartObject();
+            generator.writeStringField("type", "text");
+            generator.writeStringField("text", system);
+            generator.writeObjectFieldStart("cache_control");
+            generator.writeStringField("type", "ephemeral");
+            generator.writeEndObject();
+            generator.writeEndObject();
+            generator.writeEndArray();
+        } else {
+            generator.writeStringField("system", system);
+        }
+    }
+
+    private void writeMessages(JsonGenerator generator, InferenceRequest request,
+            List<String> mediaNotes) throws IOException {
+        generator.writeArrayFieldStart("messages");
+        RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
+        List<RequestMessage> messages = request.getMessages();
+        // The Messages API requires alternating roles, so consecutive messages
+        // with the same role are merged into one turn.
+        int index = 0;
+        while (index < messages.size()) {
+            String role = anthropicRole(messages.get(index).getRole());
+            int end = index + 1;
+            while (end < messages.size()
+                    && anthropicRole(messages.get(end).getRole()).equals(role)) {
+                end++;
+            }
+            if (hasBlocks(messages, index, end)) {
+                generator.writeStartObject();
+                generator.writeStringField("role", role);
+                generator.writeArrayFieldStart("content");
+                for (int cursor = index; cursor < end; cursor++) {
+                    writeBlocks(generator, messages.get(cursor), mediaBudget, mediaNotes);
+                }
+                generator.writeEndArray();
+                generator.writeEndObject();
+            }
+            index = end;
+        }
+        generator.writeEndArray();
     }
 
     private String anthropicRole(String role) {

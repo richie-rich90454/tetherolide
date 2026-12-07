@@ -62,25 +62,10 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter, HarnessPolicyAw
     }
 
     public void submit(String sessionId, String prompt, HarnessListener listener) throws Exception {
-        HarnessPermissionRequest request = new HarnessPermissionRequest();
-        request.setHarnessId("claude-code");
-        request.setSessionId(sessionId);
-        request.setWorkspace(sessionId);
-        request.setTool(executable);
-        request.setOperation("execute");
-        request.setCommand(gatedCommand(prompt));
-        HarnessPermissionDecision decision = guard.checkRequest(request);
-        if (!decision.isAllowed()) {
-            listener.onError("Harness permission refused: " + decision.getReason());
+        if (!permitted(sessionId, prompt, listener)) {
             return;
         }
-        ArrayList<String> command = new ArrayList<String>();
-        command.add(executable);
-        command.add("-p");
-        command.add(prompt);
-        command.add("--output-format");
-        command.add("json");
-        ProcessBuilder builder = new ProcessBuilder(command);
+        ProcessBuilder builder = new ProcessBuilder(command(prompt));
         builder.directory(new File(sessionId));
         builder.redirectErrorStream(true);
         copyAllowedEnvironment(builder.environment());
@@ -92,7 +77,54 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter, HarnessPolicyAw
         guard.start(sessionId, new HarnessBudgetControl(this, listener));
         final StringBuilder output = new StringBuilder();
         final AtomicReference<IOException> outputFailure = new AtomicReference<IOException>();
-        Thread outputReader = new Thread(new Runnable() {
+        Thread outputReader = outputReader(process, sessionId, output, outputFailure, listener);
+        outputReader.setDaemon(true);
+        try {
+            outputReader.start();
+            if (!awaitProcess(process, outputReader, sessionId, listener)) {
+                return;
+            }
+            reportOutcome(process, outputReader, output, outputFailure, sessionId, listener);
+        } finally {
+            guard.stop(sessionId);
+            active.remove(sessionId, process);
+            cancelled.remove(sessionId);
+            if (process.isAlive()) {
+                stopProcess(process);
+            }
+        }
+    }
+
+    private boolean permitted(String sessionId, String prompt, HarnessListener listener) {
+        HarnessPermissionRequest request = new HarnessPermissionRequest();
+        request.setHarnessId("claude-code");
+        request.setSessionId(sessionId);
+        request.setWorkspace(sessionId);
+        request.setTool(executable);
+        request.setOperation("execute");
+        request.setCommand(gatedCommand(prompt));
+        HarnessPermissionDecision decision = guard.checkRequest(request);
+        if (!decision.isAllowed()) {
+            listener.onError("Harness permission refused: " + decision.getReason());
+            return false;
+        }
+        return true;
+    }
+
+    private ArrayList<String> command(String prompt) {
+        ArrayList<String> command = new ArrayList<String>();
+        command.add(executable);
+        command.add("-p");
+        command.add(prompt);
+        command.add("--output-format");
+        command.add("json");
+        return command;
+    }
+
+    private Thread outputReader(final Process process, final String sessionId,
+            final StringBuilder output, final AtomicReference<IOException> outputFailure,
+            final HarnessListener listener) {
+        return new Thread(new Runnable() {
             public void run() {
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                         process.getInputStream(), StandardCharsets.UTF_8))) {
@@ -112,57 +144,57 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter, HarnessPolicyAw
                 }
             }
         }, "claude-code-output");
-        outputReader.setDaemon(true);
-        try {
-            outputReader.start();
-            boolean finished = false;
-            long deadline = System.currentTimeMillis() + TIMEOUT_SECONDS * 1000L;
-            while (!finished && System.currentTimeMillis() < deadline) {
-                finished = process.waitFor(POLL_MILLIS, TimeUnit.MILLISECONDS);
-                guard.recordCpu(sessionId, processCpuMillis(process));
-            }
-            if (!finished) {
-                stopProcess(process);
-                outputReader.join(1000L);
-                if (outputReader.isAlive()) {
-                    closeQuietly(process.getInputStream());
-                    outputReader.join(1000L);
-                }
-                listener.onError("Claude Code timed out");
-                return;
-            }
+    }
+
+    /** Waits for exit, draining the reader; returns false after reporting a timeout. */
+    private boolean awaitProcess(Process process, Thread outputReader, String sessionId,
+            HarnessListener listener) throws InterruptedException {
+        boolean finished = false;
+        long deadline = System.currentTimeMillis() + TIMEOUT_SECONDS * 1000L;
+        while (!finished && System.currentTimeMillis() < deadline) {
+            finished = process.waitFor(POLL_MILLIS, TimeUnit.MILLISECONDS);
+            guard.recordCpu(sessionId, processCpuMillis(process));
+        }
+        if (!finished) {
+            stopProcess(process);
+            drain(outputReader, process);
+            listener.onError("Claude Code timed out");
+            return false;
+        }
+        drain(outputReader, process);
+        return true;
+    }
+
+    private static void drain(Thread outputReader, Process process) throws InterruptedException {
+        outputReader.join(1000L);
+        if (outputReader.isAlive()) {
+            closeQuietly(process.getInputStream());
             outputReader.join(1000L);
-            if (outputReader.isAlive()) {
-                closeQuietly(process.getInputStream());
-                outputReader.join(1000L);
-            }
-            if (cancelled.remove(sessionId)) {
-                listener.onError("Claude Code cancelled");
-                return;
-            }
-            if (outputReader.isAlive()) {
-                listener.onError("Claude Code output did not close after process exit");
-                return;
-            }
-            IOException error = outputFailure.get();
-            if (error != null) {
-                listener.onError("Claude Code output failed: " + error.getMessage());
-                return;
-            }
-            if (process.exitValue() != 0) {
-                listener.onError("Claude Code exited with code " + process.exitValue());
-                return;
-            }
-            synchronized (output) {
-                listener.onComplete(output.toString());
-            }
-        } finally {
-            guard.stop(sessionId);
-            active.remove(sessionId, process);
-            cancelled.remove(sessionId);
-            if (process.isAlive()) {
-                stopProcess(process);
-            }
+        }
+    }
+
+    private void reportOutcome(Process process, Thread outputReader, StringBuilder output,
+            AtomicReference<IOException> outputFailure, String sessionId,
+            HarnessListener listener) {
+        if (cancelled.remove(sessionId)) {
+            listener.onError("Claude Code cancelled");
+            return;
+        }
+        if (outputReader.isAlive()) {
+            listener.onError("Claude Code output did not close after process exit");
+            return;
+        }
+        IOException error = outputFailure.get();
+        if (error != null) {
+            listener.onError("Claude Code output failed: " + error.getMessage());
+            return;
+        }
+        if (process.exitValue() != 0) {
+            listener.onError("Claude Code exited with code " + process.exitValue());
+            return;
+        }
+        synchronized (output) {
+            listener.onComplete(output.toString());
         }
     }
 

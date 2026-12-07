@@ -305,20 +305,7 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
                 ArrayList<Map<String, String>> stack = new ArrayList<Map<String, String>>();
                 String field = "";
                 while (parser.nextToken() != null) {
-                    JsonToken token = parser.currentToken();
-                    if (token == JsonToken.START_OBJECT) {
-                        stack.add(new HashMap<String, String>());
-                    } else if (token == JsonToken.FIELD_NAME) {
-                        field = parser.currentName();
-                    } else if (token == JsonToken.VALUE_STRING
-                            && stack.size() > 0) {
-                        stack.get(stack.size() - 1).put(field, parser.getText());
-                    } else if (token == JsonToken.END_OBJECT && stack.size() > 0) {
-                        Map<String, String> object = stack.remove(stack.size() - 1);
-                        if (type.equals(object.get("type"))) {
-                            result.add(object);
-                        }
-                    }
+                    field = collectToken(parser.currentToken(), field, parser, stack, type, result);
                 }
             } finally {
                 parser.close();
@@ -327,6 +314,25 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
             return result;
         }
         return result;
+    }
+
+    /** Folds one JSON token into the object stack, returning the current field name. */
+    private static String collectToken(JsonToken token, String field, JsonParser parser,
+            ArrayList<Map<String, String>> stack, String type,
+            ArrayList<Map<String, String>> result) throws IOException {
+        if (token == JsonToken.START_OBJECT) {
+            stack.add(new HashMap<String, String>());
+        } else if (token == JsonToken.FIELD_NAME) {
+            return parser.currentName();
+        } else if (token == JsonToken.VALUE_STRING && stack.size() > 0) {
+            stack.get(stack.size() - 1).put(field, parser.getText());
+        } else if (token == JsonToken.END_OBJECT && stack.size() > 0) {
+            Map<String, String> object = stack.remove(stack.size() - 1);
+            if (type.equals(object.get("type"))) {
+                result.add(object);
+            }
+        }
+        return field;
     }
 
     private String post(String path, String body) throws Exception {

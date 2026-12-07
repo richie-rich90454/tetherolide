@@ -257,6 +257,25 @@ public class ChatView {
         this.state = stateValue;
         this.exporter = state.getConversationExporter();
         this.flags = state.getConversationFlags();
+        configureSearchAndFilters();
+        configureComposer();
+        configureTagAndThreadSearch();
+        configureButtons();
+        configureMenuActions();
+        configureContextPanels();
+        FocusSupport.install(sendButton, "Send message");
+        FocusSupport.install(stopButton, "Stop response");
+        FocusSupport.install(moreButton, "More conversation actions");
+        FocusSupport.install(conversationsButton, "Toggle conversation list");
+        streamingLabel.getStyleClass().add("typing-dot");
+        streamingLabel.setVisible(false);
+        streamingLabel.setManaged(false);
+        refreshMoreMenu();
+        reloadConversations(0, false);
+        submitBackground(new InitialLoad());
+    }
+
+    private void configureSearchAndFilters() {
         chatTitle.getStyleClass().add("chat-title");
         usageLabel.getStyleClass().add("usage-label");
         statusLine.getStyleClass().add("composer-status");
@@ -286,6 +305,9 @@ public class ChatView {
         conversationList.setCellFactory(new ConversationCellFactory());
         conversationList.getSelectionModel().selectedIndexProperty()
             .addListener(new ConversationSelectionListener());
+    }
+
+    private void configureComposer() {
         composer.getStyleClass().add("composer-input");
         composer.setWrapText(true);
         composer.setPromptText("Message Tetherolide. Ctrl+Enter sends; Escape stops.");
@@ -311,6 +333,9 @@ public class ChatView {
         templateBox.setAccessibleText("Prompt template");
         templateBox.getSelectionModel().selectedIndexProperty()
             .addListener(new TemplateSelectionListener());
+    }
+
+    private void configureTagAndThreadSearch() {
         tagFilterField.getStyleClass().add("search-field");
         tagFilterField.setPromptText("Filter by tag");
         tagFilterField.setAccessibleText("Filter conversations by tag");
@@ -326,6 +351,9 @@ public class ChatView {
         nextMatchButton.setOnAction(new NextMatchHandler());
         FocusSupport.install(nextMatchButton, "Next search match");
         matchCountLabel.getStyleClass().add("label-muted");
+    }
+
+    private void configureButtons() {
         conversationsButton.getStyleClass().add("ghost-button");
         conversationsButton.setOnAction(new ToggleSidebarHandler());
         conversationsButton.setVisible(false);
@@ -341,6 +369,9 @@ public class ChatView {
         moreButton.getStyleClass().add("ghost-button");
         moreButton.setTooltip(new Tooltip("Conversation actions"));
         moreButton.setOnShowing(new MoreMenuOpening());
+    }
+
+    private void configureMenuActions() {
         moreButton.getItems().add(regenerateItem);
         moreButton.getItems().add(regenerateWithModelItem);
         moreButton.getItems().add(pinItem);
@@ -367,7 +398,9 @@ public class ChatView {
         exportMarkdownItem.setOnAction(new ExportMarkdownHandler());
         exportTextItem.setOnAction(new ExportTextHandler());
         importItem.setOnAction(new ImportHandler());
+    }
 
+    private void configureContextPanels() {
         contextButton.getStyleClass().add("ghost-button");
         contextButton.setOnAction(new ToggleContextHandler());
         FocusSupport.install(contextButton, "Show the last context snapshot");
@@ -393,16 +426,6 @@ public class ChatView {
         instructionPanel.getChildren().add(new Label("System instruction"));
         instructionPanel.getChildren().add(systemInstructionField);
         instructionPanel.getChildren().add(instructionActions);
-        FocusSupport.install(sendButton, "Send message");
-        FocusSupport.install(stopButton, "Stop response");
-        FocusSupport.install(moreButton, "More conversation actions");
-        FocusSupport.install(conversationsButton, "Toggle conversation list");
-        streamingLabel.getStyleClass().add("typing-dot");
-        streamingLabel.setVisible(false);
-        streamingLabel.setManaged(false);
-        refreshMoreMenu();
-        reloadConversations(0, false);
-        submitBackground(new InitialLoad());
     }
 
     public Parent root() {
@@ -442,6 +465,20 @@ public class ChatView {
     }
 
     private Parent buildCenter() {
+        configureThreadScroll();
+        HBox threadSearchBar = buildThreadSearchBar();
+        HBox header = buildHeader();
+        HBox bar = buildComposerBar();
+        HBox composerWrapper = buildComposerWrapper(bar);
+
+        VBox center = new VBox(header, threadSearchBar, contextPanel, instructionPanel,
+            messageScroll, composerWrapper);
+        VBox.setVgrow(messageScroll, Priority.ALWAYS);
+        showEmptyState();
+        return center;
+    }
+
+    private void configureThreadScroll() {
         messageScroll.getStyleClass().add("thread-scroll");
         messageScroll.setMinWidth(0);
         messageScroll.setFitToWidth(true);
@@ -453,7 +490,9 @@ public class ChatView {
         StackPane centeredThread = new StackPane(messages);
         centeredThread.setAlignment(Pos.TOP_CENTER);
         messageScroll.setContent(centeredThread);
+    }
 
+    private HBox buildThreadSearchBar() {
         HBox threadSearchBar = new HBox(6);
         threadSearchBar.setAlignment(Pos.CENTER_LEFT);
         threadSearchBar.setPadding(new Insets(0, 14, 0, 14));
@@ -464,7 +503,10 @@ public class ChatView {
         threadSearchBar.getChildren().add(nextMatchButton);
         threadSearchBar.getChildren().add(matchCountLabel);
         messages.setOnKeyPressed(new ThreadNavigationHandler());
+        return threadSearchBar;
+    }
 
+    private HBox buildHeader() {
         HBox header = new HBox(10);
         header.getStyleClass().add("chat-header");
         header.setAlignment(Pos.CENTER_LEFT);
@@ -476,7 +518,10 @@ public class ChatView {
         header.getChildren().add(contextButton);
         header.getChildren().add(instructionButton);
         header.getChildren().add(moreButton);
+        return header;
+    }
 
+    private HBox buildComposerBar() {
         Button attach = new Button("", AppIcons.create("attach"));
         attach.getStyleClass().add("ghost-button");
         attach.setOnAction(new AttachHandler());
@@ -511,7 +556,10 @@ public class ChatView {
         bar.getChildren().add(usageLabel);
         bar.getChildren().add(stopButton);
         bar.getChildren().add(sendButton);
+        return bar;
+    }
 
+    private HBox buildComposerWrapper(HBox bar) {
         VBox composerBox = new VBox(4, composer, statusLine, bar);
         composerBox.getStyleClass().add("composer");
         composerBox.setMaxWidth(COMPOSER_WIDTH);
@@ -522,12 +570,7 @@ public class ChatView {
         composerBox.setOnDragDropped(new ComposerDropHandler());
         HBox composerWrapper = new HBox(composerBox);
         composerWrapper.setAlignment(Pos.CENTER);
-
-        VBox center = new VBox(header, threadSearchBar, contextPanel, instructionPanel,
-            messageScroll, composerWrapper);
-        VBox.setVgrow(messageScroll, Priority.ALWAYS);
-        showEmptyState();
-        return center;
+        return composerWrapper;
     }
 
     private void showEmptyState() {
@@ -2611,24 +2654,7 @@ public class ChatView {
         public void run() {
             try {
                 String resolvedModel = state.getProviders().resolveModel(account, modelId);
-                Conversation conversation = current;
-                if (isNew || conversation == null) {
-                    String title = text.length() > 56 ? text.substring(0, 56) : text;
-                    conversation = state.getConversations().create(title, "chat");
-                    current = conversation;
-                    Platform.runLater(new ConversationCreated(conversation));
-                }
-                activeAnswerConversationId = conversation.getId();
-                if (appendUser) {
-                    // Persist the prompt before inference so a restart keeps it.
-                    ChatMessage userMessage = state.getConversations()
-                        .append(conversation.getId(), "user", text);
-                    activeUserId = userMessage.getId();
-                    Platform.runLater(new TrackLastUser(userMessage.getId()));
-                    Platform.runLater(new AppendThreadMessage(userMessage, conversation.getId()));
-                    linkPendingAttachments(userMessage, text);
-                }
-
+                Conversation conversation = prepareConversation();
                 InferenceRequest request = new InferenceRequest();
                 request.setAccount(account);
                 request.setModelId(resolvedModel);
@@ -2645,48 +2671,13 @@ public class ChatView {
                 List<ChatMessage> history = state.getConversations()
                     .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
                 ContextBuilder builder = new ContextBuilder(state.getTokenizers(), modelId);
-                String summary = "";
-                if (history.size() > 12) {
-                    IncrementalSummarizer summarizer =
-                        new IncrementalSummarizer(builder.adapter(), 256);
-                    summary = summarizer.summaryFor(history, 256);
-                }
-                ContextRetriever retriever = new ContextRetriever(
-                    new ContextRetriever.SearchServiceSource(state.getSearch()));
-                List<RetrievedItem> retrieved = retriever.retrieve(text, history);
-                String toolsJson = "";
-                ProviderAdapter adapter = state.getProviders().adapter(account);
-                ToolRegistry tools = null;
-                String workspace = state.getWorkspace().toRealPath().toString();
-                if (toolsSupported) {
-                    tools = state.toolsFor(workspace);
-                    toolsJson = ChatToolRunner.toolSchemas(tools, adapter);
-                }
-                ContextRequest contextRequest = new ContextRequest();
-                contextRequest.setSystemInstruction(systemInstruction);
-                contextRequest.setWorkspaceInstruction("");
-                contextRequest.setToolsJson(toolsJson);
-                contextRequest.setSummary(summary);
-                contextRequest.setRetrieved(retrieved);
-                contextRequest.setHistory(history);
-                contextRequest.setMaxContextTokens(32000);
-                ContextSnapshot context = builder.build(contextRequest);
-                CacheKeyPlan keyPlan = CacheKeyPlan.derive(previousCacheKeyPlan,
-                    account.getProviderId(), resolvedModel, systemInstruction, toolsJson,
-                    workspace);
-                previousCacheKeyPlan = keyPlan;
-                state.getCacheMetrics().recordKeyPlan(keyPlan);
-                request.setSystemInstruction(context.getPrefix());
-                if (toolsJson.length() > 0) {
-                    request.setToolsJson(toolsJson);
-                }
-                for (int index = 0; index < context.getMessages().size(); index++) {
-                    request.getMessages().add(requestMessage(context.getMessages().get(index), history));
-                }
-                ContextReport report = contextReport(context, builder.adapter(),
-                    systemInstruction, "", toolsJson, summary, retrieved, history, text);
-                lastContextReport = report;
-                Platform.runLater(new UpdateContextReport(report));
+                String summary = summarize(builder, history);
+                List<RetrievedItem> retrieved = retrieveContext(text, history);
+                ToolSetup toolSetup = toolSetup();
+                ContextSnapshot context = applyContext(request, builder, history,
+                    systemInstruction, summary, retrieved, toolSetup, resolvedModel);
+                publishContextReport(context, builder, systemInstruction, summary, retrieved,
+                    history, toolSetup.toolsJson, text);
                 ChatToolRunner runner = new ChatToolRunner();
                 ApprovalHandler approvals = new ChatApprovalHandler(state, cancelRequested);
                 final UUID conversationId = conversation.getId();
@@ -2703,13 +2694,108 @@ public class ChatView {
                             .appendToolResult(conversationId, call, content, error);
                     }
                 };
-                runner.run(request, adapter, tools, state.getPermissions(), approvals,
-                    workspace, listener, new ActiveHandleListener(), cancelRequested, historySink);
+                runner.run(request, toolSetup.adapter, toolSetup.tools, state.getPermissions(),
+                    approvals, toolSetup.workspace, listener, new ActiveHandleListener(),
+                    cancelRequested, historySink);
             } catch (Exception error) {
                 listener.onError(error);
                 listener.onComplete();
             }
         }
+
+        private Conversation prepareConversation() {
+            Conversation conversation = current;
+            if (isNew || conversation == null) {
+                String title = text.length() > 56 ? text.substring(0, 56) : text;
+                conversation = state.getConversations().create(title, "chat");
+                current = conversation;
+                Platform.runLater(new ConversationCreated(conversation));
+            }
+            activeAnswerConversationId = conversation.getId();
+            if (appendUser) {
+                // Persist the prompt before inference so a restart keeps it.
+                ChatMessage userMessage = state.getConversations()
+                    .append(conversation.getId(), "user", text);
+                activeUserId = userMessage.getId();
+                Platform.runLater(new TrackLastUser(userMessage.getId()));
+                Platform.runLater(new AppendThreadMessage(userMessage, conversation.getId()));
+                linkPendingAttachments(userMessage, text);
+            }
+            return conversation;
+        }
+
+        private String summarize(ContextBuilder builder, List<ChatMessage> history) {
+            if (history.size() <= 12) {
+                return "";
+            }
+            IncrementalSummarizer summarizer =
+                new IncrementalSummarizer(builder.adapter(), 256);
+            return summarizer.summaryFor(history, 256);
+        }
+
+        private List<RetrievedItem> retrieveContext(String query, List<ChatMessage> history) {
+            ContextRetriever retriever = new ContextRetriever(
+                new ContextRetriever.SearchServiceSource(state.getSearch()));
+            return retriever.retrieve(query, history);
+        }
+
+        private ToolSetup toolSetup() throws java.io.IOException {
+            ToolSetup setup = new ToolSetup();
+            setup.toolsJson = "";
+            setup.adapter = state.getProviders().adapter(account);
+            setup.tools = null;
+            setup.workspace = state.getWorkspace().toRealPath().toString();
+            if (toolsSupported) {
+                setup.tools = state.toolsFor(setup.workspace);
+                setup.toolsJson = ChatToolRunner.toolSchemas(setup.tools, setup.adapter);
+            }
+            return setup;
+        }
+
+        private ContextSnapshot applyContext(InferenceRequest request, ContextBuilder builder,
+                List<ChatMessage> history, String systemInstruction, String summary,
+                List<RetrievedItem> retrieved, ToolSetup toolSetup, String resolvedModel) {
+            ContextRequest contextRequest = new ContextRequest();
+            contextRequest.setSystemInstruction(systemInstruction);
+            contextRequest.setWorkspaceInstruction("");
+            contextRequest.setToolsJson(toolSetup.toolsJson);
+            contextRequest.setSummary(summary);
+            contextRequest.setRetrieved(retrieved);
+            contextRequest.setHistory(history);
+            contextRequest.setMaxContextTokens(32000);
+            ContextSnapshot context = builder.build(contextRequest);
+            CacheKeyPlan keyPlan = CacheKeyPlan.derive(previousCacheKeyPlan,
+                account.getProviderId(), resolvedModel, systemInstruction,
+                toolSetup.toolsJson, toolSetup.workspace);
+            previousCacheKeyPlan = keyPlan;
+            state.getCacheMetrics().recordKeyPlan(keyPlan);
+            request.setSystemInstruction(context.getPrefix());
+            if (toolSetup.toolsJson.length() > 0) {
+                request.setToolsJson(toolSetup.toolsJson);
+            }
+            for (int index = 0; index < context.getMessages().size(); index++) {
+                request.getMessages().add(
+                    requestMessage(context.getMessages().get(index), history));
+            }
+            return context;
+        }
+
+        private void publishContextReport(ContextSnapshot context, ContextBuilder builder,
+                String systemInstruction, String summary, List<RetrievedItem> retrieved,
+                List<ChatMessage> history, String toolsJson, String text) {
+            ContextReport report = contextReport(context, builder.adapter(),
+                systemInstruction, "", toolsJson, summary, retrieved, history, text);
+            lastContextReport = report;
+            Platform.runLater(new UpdateContextReport(report));
+        }
+    }
+
+    private static final class ToolSetup {
+
+        ProviderAdapter adapter;
+        ToolRegistry tools;
+        String toolsJson;
+        String workspace;
     }
 
     private class ActiveHandleListener implements ChatToolRunner.HandleListener {

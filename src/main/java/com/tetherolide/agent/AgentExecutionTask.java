@@ -114,9 +114,60 @@ public class AgentExecutionTask implements Runnable {
     }
 
     public void run() {
+        if (!prepareRun()) {
+            return;
+        }
+
+        plan = AgentPlan.loadFromMetadata(run.getMetadataJson());
+        // One event-log pass rebuilds both the executed tool keys and completed plan steps.
+        Set<String> executedKeys = loadResumeState();
+        if (plan == null && request.getResumeRun() != null) {
+            // A resume cannot ask the model to restate a plan that may already exist.
+            ensurePlan("");
+        }
+
+        ArrayList<ChatMessage> messages = initialMessages();
+
+        int iteration = 0;
+        int executedIterations = 0;
+        int toolCalls = 0;
+        long deadline = System.currentTimeMillis() + (long) budget.getTimeoutSeconds() * 1000L;
+        int startIteration = resumeIteration();
+        if (!moveTo(AgentState.CREATED, AgentState.QUEUED)) {
+            return;
+        }
+        if (!moveTo(AgentState.QUEUED, AgentState.PLANNING)) {
+            return;
+        }
+        emitEvent("plan", "{\"iteration\":" + startIteration + "}");
+
+        while (executedIterations < budget.getMaxIterations()) {
+            if (stopRequested(deadline, iteration)) {
+                return;
+            }
+            iteration++;
+            if (iteration <= startIteration && executedKeys.size() > 0) {
+                continue;
+            }
+            executedIterations++;
+            // A denied call leaves the run in WAITING_FOR_MODEL; the next turn is still valid.
+            if (!ensureWaiting()) {
+                return;
+            }
+            int nextToolCalls = runTurn(messages, executedKeys, iteration,
+                executedIterations, toolCalls, deadline);
+            if (nextToolCalls < 0) {
+                return;
+            }
+            toolCalls = nextToolCalls;
+        }
+        fail("Iteration budget exhausted");
+    }
+
+    private boolean prepareRun() {
         if (request.getAdapter() == null || request.getAccount() == null) {
             fail("An adapter and an account are required");
-            return;
+            return false;
         }
         AgentBudget budget = request.getBudget();
         if (budget == null) {
@@ -136,15 +187,10 @@ public class AgentExecutionTask implements Runnable {
         run.setUpdatedAt(System.currentTimeMillis());
         store.saveRun(run);
         listener.onState(run);
+        return true;
+    }
 
-        plan = AgentPlan.loadFromMetadata(run.getMetadataJson());
-        // One event-log pass rebuilds both the executed tool keys and completed plan steps.
-        Set<String> executedKeys = loadResumeState();
-        if (plan == null && request.getResumeRun() != null) {
-            // A resume cannot ask the model to restate a plan that may already exist.
-            ensurePlan("");
-        }
-
+    private ArrayList<ChatMessage> initialMessages() {
         ArrayList<ChatMessage> messages = new ArrayList<ChatMessage>();
         ChatMessage first = new ChatMessage();
         first.setRole("user");
@@ -152,219 +198,258 @@ public class AgentExecutionTask implements Runnable {
         messages.add(first);
         // Replay the persisted conversation so a resumed model keeps its working context.
         messages.addAll(resumedHistory);
+        return messages;
+    }
 
-        int iteration = 0;
-        int executedIterations = 0;
-        int toolCalls = 0;
-        long deadline = System.currentTimeMillis() + (long) budget.getTimeoutSeconds() * 1000L;
-        int startIteration = resumeIteration();
-        if (!moveTo(AgentState.CREATED, AgentState.QUEUED)) {
-            return;
+    private boolean stopRequested(long deadline, int iteration) {
+        if (!cancelled.get() && System.currentTimeMillis() <= deadline) {
+            return false;
         }
-        if (!moveTo(AgentState.QUEUED, AgentState.PLANNING)) {
-            return;
-        }
-        emitEvent("plan", "{\"iteration\":" + startIteration + "}");
+        moveTo(AgentState.CANCELLED);
+        emitEvent("cancelled", "{\"iteration\":" + iteration + "}");
+        listener.onComplete(run);
+        return true;
+    }
 
-        while (executedIterations < budget.getMaxIterations()) {
-            if (cancelled.get() || System.currentTimeMillis() > deadline) {
-                moveTo(AgentState.CANCELLED);
-                emitEvent("cancelled", "{\"iteration\":" + iteration + "}");
-                listener.onComplete(run);
-                return;
+    private boolean ensureWaiting() {
+        return run.getState() == AgentState.WAITING_FOR_MODEL
+            || moveTo(AgentState.WAITING_FOR_MODEL);
+    }
+
+    private InferenceRequest buildInference(ArrayList<ChatMessage> messages) {
+        String toolsJson = toolSchemas();
+        ContextBuilder builder = request.getTokenizers() == null
+            ? new ContextBuilder()
+            : new ContextBuilder(request.getTokenizers(), request.getModelId());
+        String workspaceInstruction = "Workspace: " + safe(request.getWorkspace());
+        if (plan != null) {
+            // The plan skeleton is stable for the run; live status stays in messages.
+            workspaceInstruction += "\nPLAN\n" + plan.summary();
+        }
+        String summary = "";
+        if (messages.size() > 12) {
+            IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
+            summary = summarizer.summaryFor(messages, 256);
+        }
+        String systemInstruction = agentInstructions();
+        ContextRequest contextRequest = new ContextRequest();
+        contextRequest.setSystemInstruction(systemInstruction);
+        contextRequest.setWorkspaceInstruction(workspaceInstruction);
+        contextRequest.setToolsJson(toolsJson);
+        contextRequest.setSummary(summary);
+        contextRequest.setHistory(messages);
+        contextRequest.setMaxContextTokens(budget.getMaxOutputTokens() * 4);
+        ContextSnapshot context = builder.build(contextRequest);
+        CacheKeyPlan keyPlan = CacheKeyPlan.derive(previousCacheKeyPlan,
+            request.getAccount().getProviderId(), request.getModelId(),
+            systemInstruction, toolsJson, safe(request.getWorkspace()));
+        previousCacheKeyPlan = keyPlan;
+        metrics.recordKeyPlan(keyPlan);
+        InferenceRequest inference = new InferenceRequest();
+        inference.setAccount(request.getAccount());
+        inference.setModelId(request.getModelId());
+        inference.setBaseUrl(request.getAccount().getEndpoint());
+        inference.setSystemInstruction(context.getPrefix());
+        inference.setToolsJson(toolsJson);
+        inference.setMaxTokens(budget.getMaxOutputTokens());
+        inference.setStreaming(true);
+        inference.setCachePrefix(true);
+        // why: forcing a JSON response format can break native tool calling; it stays opt-in.
+        for (int index = 0; index < context.getMessages().size(); index++) {
+            String message = context.getMessages().get(index);
+            String role = "user";
+            if (message.startsWith("assistant: ")) {
+                role = "assistant";
             }
-            iteration++;
-            if (iteration <= startIteration && executedKeys.size() > 0) {
+            inference.getMessages().add(new RequestMessage(role,
+                message.substring(Math.min(message.indexOf(':') + 2, message.length()))));
+        }
+        return inference;
+    }
+
+    private InferenceCollector awaitModel(InferenceRequest inference) {
+        InferenceCollector collector = new InferenceCollector();
+        handle = request.getAdapter().execute(inference, collector);
+        boolean finished = false;
+        try {
+            finished = collector.await(budget.getTimeoutSeconds());
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            fail("Interrupted while waiting for the model");
+            return null;
+        }
+        if (cancelled.get()) {
+            moveTo(AgentState.CANCELLED);
+            listener.onComplete(run);
+            return null;
+        }
+        if (!finished || collector.getErrorMessage() != null) {
+            fail(collector.getErrorMessage() == null ? "Model request timed out"
+                : collector.getErrorMessage());
+            return null;
+        }
+        TokenUsage usage = collector.getUsage();
+        if (usage != null) {
+            metrics.record(usage);
+            // Kept on the run so cost is queryable without scanning events.
+            RunAccounting.addUsage(run, usage);
+        }
+        return collector;
+    }
+
+    private void recordAnswer(String answer, ArrayList<ChatMessage> messages) {
+        if (answer.length() > 0) {
+            ChatMessage assistant = new ChatMessage();
+            assistant.setRole("assistant");
+            assistant.setText(answer);
+            messages.add(assistant);
+            emitEvent("assistant", "{\"text\":" + quote(answer) + "}");
+            listener.onOutput(answer);
+        }
+        if (plan == null) {
+            ensurePlan(answer);
+        }
+        beginNextStep();
+    }
+
+    private void finishRun(int iteration, String answer) {
+        // No tool call means the model is done; close the active step first.
+        if (activeStepId != null) {
+            completeActiveStep(true);
+        }
+        if (!moveTo(AgentState.COMPLETED)) {
+            return;
+        }
+        saveCheckpoint(iteration, "", lastDelegationSummary);
+        emitEvent("completed", "{\"answer\":" + quote(answer) + "}");
+        listener.onComplete(run);
+    }
+
+    /** Runs one model turn; returns -1 to stop, otherwise the updated tool-call count. */
+    private int runTurn(ArrayList<ChatMessage> messages, Set<String> executedKeys,
+            int iteration, int executedIterations, int toolCalls, long deadline) {
+        InferenceRequest inference = buildInference(messages);
+        InferenceCollector collector = awaitModel(inference);
+        if (collector == null) {
+            return -1;
+        }
+        String answer = collector.getText();
+        recordAnswer(answer, messages);
+        List<ToolInvocation> calls = AgentJson.extractCalls(collector.getToolText());
+        if (calls.isEmpty()) {
+            finishRun(iteration, answer);
+            return -1;
+        }
+        ToolBatch batch = runToolCalls(calls, messages, executedKeys, toolCalls);
+        if (batch == null) {
+            return -1;
+        }
+        if (!handleDelegations(batch.delegations, batch.delegationKeys, messages,
+                executedIterations, batch.calls, deadline, iteration)) {
+            return -1;
+        }
+        saveCheckpoint(iteration, "tool", lastDelegationSummary);
+        emitEvent("checkpoint", "{\"iteration\":" + iteration + "}");
+        completeActiveStep(batch.succeeded);
+        trimMessages(messages);
+        return batch.calls;
+    }
+
+    /** Runs every call; returns null when the tool-call budget is exhausted. */
+    private ToolBatch runToolCalls(List<ToolInvocation> calls, ArrayList<ChatMessage> messages,
+            Set<String> executedKeys, int toolCalls) {
+        ToolBatch batch = new ToolBatch();
+        batch.calls = toolCalls;
+        for (int index = 0; index < calls.size(); index++) {
+            ToolInvocation call = calls.get(index);
+            batch.calls++;
+            if (batch.calls > budget.getMaxToolCalls()) {
+                fail("Tool-call budget exhausted");
+                return null;
+            }
+            // The key excludes iteration so a resumed run cannot repeat the same call.
+            String key = key(run.getId().toString() + ":" + call.getName() + ":"
+                + call.getArguments());
+            if (executedKeys.contains(key)) {
+                replayStored(messages, key, call);
                 continue;
             }
-            executedIterations++;
-            // A denied call leaves the run in WAITING_FOR_MODEL; the next turn is still valid.
-            if (run.getState() != AgentState.WAITING_FOR_MODEL
-                    && !moveTo(AgentState.WAITING_FOR_MODEL)) {
-                return;
+            executedKeys.add(key);
+            if (DELEGATE_TOOL.equals(call.getName())) {
+                batch.delegations.add(call);
+                batch.delegationKeys.add(key);
+                continue;
             }
-            String toolsJson = toolSchemas();
-            ContextBuilder builder = request.getTokenizers() == null
-                ? new ContextBuilder()
-                : new ContextBuilder(request.getTokenizers(), request.getModelId());
-            String workspaceInstruction = "Workspace: " + safe(request.getWorkspace());
-            if (plan != null) {
-                // The plan skeleton is stable for the run; live status stays in messages.
-                workspaceInstruction += "\nPLAN\n" + plan.summary();
+            ToolOutcome outcome = authorizeAndExecute(call, request.getWorkspace());
+            addToolMessage(messages, call.getName(), outcome.text, key);
+            if (!outcome.ok) {
+                batch.succeeded = false;
             }
-            String summary = "";
-            if (messages.size() > 12) {
-                IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
-                summary = summarizer.summaryFor(messages, 256);
-            }
-            String systemInstruction = agentInstructions();
-            ContextRequest contextRequest = new ContextRequest();
-            contextRequest.setSystemInstruction(systemInstruction);
-            contextRequest.setWorkspaceInstruction(workspaceInstruction);
-            contextRequest.setToolsJson(toolsJson);
-            contextRequest.setSummary(summary);
-            contextRequest.setHistory(messages);
-            contextRequest.setMaxContextTokens(budget.getMaxOutputTokens() * 4);
-            ContextSnapshot context = builder.build(contextRequest);
-            CacheKeyPlan keyPlan = CacheKeyPlan.derive(previousCacheKeyPlan,
-                request.getAccount().getProviderId(), request.getModelId(),
-                systemInstruction, toolsJson, safe(request.getWorkspace()));
-            previousCacheKeyPlan = keyPlan;
-            metrics.recordKeyPlan(keyPlan);
-            InferenceRequest inference = new InferenceRequest();
-            inference.setAccount(request.getAccount());
-            inference.setModelId(request.getModelId());
-            inference.setBaseUrl(request.getAccount().getEndpoint());
-            inference.setSystemInstruction(context.getPrefix());
-            inference.setToolsJson(toolsJson);
-            inference.setMaxTokens(budget.getMaxOutputTokens());
-            inference.setStreaming(true);
-            inference.setCachePrefix(true);
-            // why: forcing a JSON response format can break native tool calling; it stays opt-in.
-            for (int index = 0; index < context.getMessages().size(); index++) {
-                String message = context.getMessages().get(index);
-                String role = "user";
-                if (message.startsWith("assistant: ")) {
-                    role = "assistant";
-                }
-                inference.getMessages().add(new RequestMessage(role,
-                    message.substring(Math.min(message.indexOf(':') + 2, message.length()))));
-            }
-
-            InferenceCollector collector = new InferenceCollector();
-            handle = request.getAdapter().execute(inference, collector);
-            boolean finished = false;
-            try {
-                finished = collector.await(budget.getTimeoutSeconds());
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                fail("Interrupted while waiting for the model");
-                return;
-            }
-            if (cancelled.get()) {
-                moveTo(AgentState.CANCELLED);
-                listener.onComplete(run);
-                return;
-            }
-            if (!finished || collector.getErrorMessage() != null) {
-                fail(collector.getErrorMessage() == null ? "Model request timed out"
-                    : collector.getErrorMessage());
-                return;
-            }
-            TokenUsage usage = collector.getUsage();
-            if (usage != null) {
-                metrics.record(usage);
-                // Kept on the run so cost is queryable without scanning events.
-                RunAccounting.addUsage(run, usage);
-            }
-            String answer = collector.getText();
-            if (answer.length() > 0) {
-                ChatMessage assistant = new ChatMessage();
-                assistant.setRole("assistant");
-                assistant.setText(answer);
-                messages.add(assistant);
-                emitEvent("assistant", "{\"text\":" + quote(answer) + "}");
-                listener.onOutput(answer);
-            }
-
-            if (plan == null) {
-                ensurePlan(answer);
-            }
-            beginNextStep();
-
-            List<ToolInvocation> calls = AgentJson.extractCalls(collector.getToolText());
-            if (calls.isEmpty()) {
-                // No tool call means the model is done; close the active step first.
-                if (activeStepId != null) {
-                    completeActiveStep(true);
-                }
-                if (!moveTo(AgentState.COMPLETED)) {
-                    return;
-                }
-                saveCheckpoint(iteration, "", lastDelegationSummary);
-                emitEvent("completed", "{\"answer\":" + quote(answer) + "}");
-                listener.onComplete(run);
-                return;
-            }
-            ArrayList<ToolInvocation> delegations = new ArrayList<ToolInvocation>();
-            ArrayList<String> delegationKeys = new ArrayList<String>();
-            boolean toolsSucceeded = true;
-            for (int index = 0; index < calls.size(); index++) {
-                ToolInvocation call = calls.get(index);
-                toolCalls++;
-                if (toolCalls > budget.getMaxToolCalls()) {
-                    fail("Tool-call budget exhausted");
-                    return;
-                }
-                // The key excludes iteration so a resumed run cannot repeat the same call.
-                String key = key(run.getId().toString() + ":" + call.getName() + ":"
-                    + call.getArguments());
-                if (executedKeys.contains(key)) {
-                    emitEvent("skipped_duplicate", "{\"key\":\"" + key + "\"}");
-                    // Give the model the stored result so it does not retry the same call.
-                    if (!rebuiltKeys.contains(key)) {
-                        String stored = executedResults.get(key);
-                        if (stored == null && DELEGATE_TOOL.equals(call.getName())) {
-                            if (recoveredDelegation != null) {
-                                // No child is replayed; the checkpoint summary answers the call.
-                                stored = DELEGATE_TOOL + ": " + recoveredText();
-                            } else {
-                                // why: the child may have run before a crash; never repeat it.
-                                stored = DELEGATE_TOOL + ": prior delegated work was "
-                                    + "interrupted; its result is unknown and was not repeated";
-                            }
-                        }
-                        if (stored != null) {
-                            ChatMessage replay = new ChatMessage();
-                            replay.setRole("tool");
-                            replay.setText(stored);
-                            messages.add(replay);
-                        }
-                    }
-                    continue;
-                }
-                executedKeys.add(key);
-                if (DELEGATE_TOOL.equals(call.getName())) {
-                    delegations.add(call);
-                    delegationKeys.add(key);
-                    continue;
-                }
-                ToolOutcome outcome = authorizeAndExecute(call, request.getWorkspace());
-                addToolMessage(messages, call.getName(), outcome.text, key);
-                if (!outcome.ok) {
-                    toolsSucceeded = false;
-                }
-            }
-            if (delegations.size() > 0) {
-                // Children may only spend what this run still has left.
-                AgentBudget remaining = remainingBudget(budget, executedIterations, toolCalls,
-                    deadline);
-                SubagentResult aggregate = delegateBatch(delegations, remaining);
-                String result = formatAggregate(aggregate);
-                for (int index = 0; index < delegationKeys.size(); index++) {
-                    addToolMessage(messages, DELEGATE_TOOL, result, delegationKeys.get(index));
-                }
-                if (aggregate.getState() == AgentState.FAILED) {
-                    saveCheckpoint(iteration, "delegated", lastDelegationSummary);
-                    fail("Delegation failed: " + safe(aggregate.getError()));
-                    return;
-                }
-                if (aggregate.getState() == AgentState.CANCELLED) {
-                    // The batch may have run; its keys and summary are persisted first so a
-                    // resume never repeats delegated work.
-                    saveCheckpoint(iteration, "delegated", lastDelegationSummary);
-                    if (moveTo(AgentState.CANCELLED)) {
-                        listener.onComplete(run);
-                    }
-                    return;
-                }
-            }
-            saveCheckpoint(iteration, "tool", lastDelegationSummary);
-            emitEvent("checkpoint", "{\"iteration\":" + iteration + "}");
-            completeActiveStep(toolsSucceeded);
-            trimMessages(messages);
         }
-        fail("Iteration budget exhausted");
+        return batch;
+    }
+
+    private void replayStored(ArrayList<ChatMessage> messages, String key, ToolInvocation call) {
+        emitEvent("skipped_duplicate", "{\"key\":\"" + key + "\"}");
+        // Give the model the stored result so it does not retry the same call.
+        if (rebuiltKeys.contains(key)) {
+            return;
+        }
+        String stored = executedResults.get(key);
+        if (stored == null && DELEGATE_TOOL.equals(call.getName())) {
+            if (recoveredDelegation != null) {
+                // No child is replayed; the checkpoint summary answers the call.
+                stored = DELEGATE_TOOL + ": " + recoveredText();
+            } else {
+                // why: the child may have run before a crash; never repeat it.
+                stored = DELEGATE_TOOL + ": prior delegated work was "
+                    + "interrupted; its result is unknown and was not repeated";
+            }
+        }
+        if (stored != null) {
+            ChatMessage replay = new ChatMessage();
+            replay.setRole("tool");
+            replay.setText(stored);
+            messages.add(replay);
+        }
+    }
+
+    private boolean handleDelegations(ArrayList<ToolInvocation> delegations,
+            ArrayList<String> delegationKeys, ArrayList<ChatMessage> messages,
+            int executedIterations, int toolCalls, long deadline, int iteration) {
+        if (delegations.size() == 0) {
+            return true;
+        }
+        // Children may only spend what this run still has left.
+        AgentBudget remaining = remainingBudget(budget, executedIterations, toolCalls, deadline);
+        SubagentResult aggregate = delegateBatch(delegations, remaining);
+        String result = formatAggregate(aggregate);
+        for (int index = 0; index < delegationKeys.size(); index++) {
+            addToolMessage(messages, DELEGATE_TOOL, result, delegationKeys.get(index));
+        }
+        if (aggregate.getState() == AgentState.FAILED) {
+            saveCheckpoint(iteration, "delegated", lastDelegationSummary);
+            fail("Delegation failed: " + safe(aggregate.getError()));
+            return false;
+        }
+        if (aggregate.getState() == AgentState.CANCELLED) {
+            // The batch may have run; its keys and summary are persisted first so a
+            // resume never repeats delegated work.
+            saveCheckpoint(iteration, "delegated", lastDelegationSummary);
+            if (moveTo(AgentState.CANCELLED)) {
+                listener.onComplete(run);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static final class ToolBatch {
+
+        final ArrayList<ToolInvocation> delegations = new ArrayList<ToolInvocation>();
+        final ArrayList<String> delegationKeys = new ArrayList<String>();
+        boolean succeeded = true;
+        int calls;
     }
 
     private ToolOutcome authorizeAndExecute(ToolInvocation call, String workspace) {
@@ -791,51 +876,59 @@ public class AgentExecutionTask implements Runnable {
         HashSet<String> keys = new HashSet<String>();
         List<AgentEvent> events = store.loadEvents(run.getId());
         for (int index = 0; index < events.size(); index++) {
-            AgentEvent event = events.get(index);
-            String payload = event.getPayloadJson();
-            String type = event.getEventType();
-            // Rebuild the model's working context from the persisted event log.
-            if ("assistant".equals(type)) {
-                String text = AgentJson.field(payload, "text");
-                if (text.length() > 0) {
-                    ChatMessage assistant = new ChatMessage();
-                    assistant.setRole("assistant");
-                    assistant.setText(text);
-                    resumedHistory.add(assistant);
-                }
-            } else if ("tool_result".equals(type)) {
-                String storedKey = AgentJson.field(payload, "key");
-                if (storedKey.length() > 0) {
-                    String stored = AgentJson.field(payload, "tool") + ": "
-                        + AgentJson.field(payload, "result");
-                    executedResults.put(storedKey, stored);
-                    rebuiltKeys.add(storedKey);
-                    ChatMessage toolMessage = new ChatMessage();
-                    toolMessage.setRole("tool");
-                    toolMessage.setText(stored);
-                    resumedHistory.add(toolMessage);
-                }
-            }
-            int position = payload.indexOf("\"key\":\"");
-            if (position >= 0) {
-                int start = position + 7;
-                int end = payload.indexOf('"', start);
-                if (end > start) {
-                    keys.add(payload.substring(start, end));
-                }
-            }
-            if ("plan_step_completed".equals(type)) {
-                String id = AgentJson.field(payload, "id");
-                if (id.length() > 0) {
-                    completedStepIds.add(id);
-                }
-            }
+            applyResumeEvent(events.get(index), keys);
         }
         trimResumedHistory();
         recoverDelegation();
         if (plan == null) {
             return keys;
         }
+        reconcilePlan();
+        return keys;
+    }
+
+    private void applyResumeEvent(AgentEvent event, HashSet<String> keys) {
+        String payload = event.getPayloadJson();
+        String type = event.getEventType();
+        // Rebuild the model's working context from the persisted event log.
+        if ("assistant".equals(type)) {
+            String text = AgentJson.field(payload, "text");
+            if (text.length() > 0) {
+                ChatMessage assistant = new ChatMessage();
+                assistant.setRole("assistant");
+                assistant.setText(text);
+                resumedHistory.add(assistant);
+            }
+        } else if ("tool_result".equals(type)) {
+            String storedKey = AgentJson.field(payload, "key");
+            if (storedKey.length() > 0) {
+                String stored = AgentJson.field(payload, "tool") + ": "
+                    + AgentJson.field(payload, "result");
+                executedResults.put(storedKey, stored);
+                rebuiltKeys.add(storedKey);
+                ChatMessage toolMessage = new ChatMessage();
+                toolMessage.setRole("tool");
+                toolMessage.setText(stored);
+                resumedHistory.add(toolMessage);
+            }
+        }
+        int position = payload.indexOf("\"key\":\"");
+        if (position >= 0) {
+            int start = position + 7;
+            int end = payload.indexOf('"', start);
+            if (end > start) {
+                keys.add(payload.substring(start, end));
+            }
+        }
+        if ("plan_step_completed".equals(type)) {
+            String id = AgentJson.field(payload, "id");
+            if (id.length() > 0) {
+                completedStepIds.add(id);
+            }
+        }
+    }
+
+    private void reconcilePlan() {
         boolean changed = false;
         List<PlanStep> steps = plan.getSteps();
         for (int index = 0; index < steps.size(); index++) {
@@ -855,7 +948,6 @@ public class AgentExecutionTask implements Runnable {
         if (changed) {
             persistPlan();
         }
-        return keys;
     }
 
     /** Reads the last checkpoint's delegation summary so a restart skips the children. */

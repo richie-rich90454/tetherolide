@@ -100,38 +100,7 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
         try {
             generator.writeStartObject();
             generator.writeStringField("model", request.getModelId());
-            generator.writeArrayFieldStart("messages");
-            RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
-            List<RequestMessage> messages = request.getMessages();
-            for (int index = 0; index < messages.size(); index++) {
-                RequestMessage message = messages.get(index);
-                generator.writeStartObject();
-                generator.writeStringField("role", message.getRole());
-                generator.writeStringField("content", message.getContent());
-                writeImages(generator, message, mediaBudget, mediaNotes);
-                if (message.getToolCalls().size() > 0) {
-                    generator.writeArrayFieldStart("tool_calls");
-                    for (int callIndex = 0; callIndex < message.getToolCalls().size(); callIndex++) {
-                        ToolCall call = message.getToolCalls().get(callIndex);
-                        generator.writeStartObject();
-                        generator.writeStringField("id", call.getId());
-                        generator.writeObjectFieldStart("function");
-                        generator.writeStringField("name", call.getName());
-                        generator.writeFieldName("arguments");
-                        generator.writeRawValue(call.getArguments());
-                        generator.writeEndObject();
-                        generator.writeEndObject();
-                    }
-                    generator.writeEndArray();
-                }
-                if ("tool".equals(message.getRole())) {
-                    if (message.getToolName().length() > 0) {
-                        generator.writeStringField("name", message.getToolName());
-                    }
-                }
-                generator.writeEndObject();
-            }
-            generator.writeEndArray();
+            writeMessages(generator, request, mediaNotes);
             String system = request.getSystemInstruction();
             if (system != null && system.length() > 0) {
                 generator.writeStringField("system", system);
@@ -141,24 +110,75 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
                 generator.writeFieldName("tools");
                 generator.writeRawValue(tools);
             }
-            if (request.hasResponseSchema()) {
-                generator.writeFieldName("format");
-                generator.writeRawValue(request.getResponseSchemaJson());
-            } else if (request.hasStructuredOutput()) {
-                generator.writeStringField("format", "json");
-            }
-            generator.writeObjectFieldStart("options");
-            generator.writeNumberField("temperature", request.getTemperature());
-            if (request.getMaxTokens() > 0) {
-                generator.writeNumberField("num_predict", request.getMaxTokens());
-            }
-            generator.writeEndObject();
+            writeFormat(generator, request);
+            writeOptions(generator, request);
             generator.writeBooleanField("stream", request.isStreaming());
             generator.writeEndObject();
         } finally {
             generator.close();
         }
         return output.toString();
+    }
+
+    private void writeMessages(JsonGenerator generator, InferenceRequest request,
+            List<String> mediaNotes) throws IOException {
+        generator.writeArrayFieldStart("messages");
+        RequestMessage.MediaBudget mediaBudget = new RequestMessage.MediaBudget();
+        List<RequestMessage> messages = request.getMessages();
+        for (int index = 0; index < messages.size(); index++) {
+            RequestMessage message = messages.get(index);
+            generator.writeStartObject();
+            generator.writeStringField("role", message.getRole());
+            generator.writeStringField("content", message.getContent());
+            writeImages(generator, message, mediaBudget, mediaNotes);
+            writeToolCalls(generator, message);
+            if ("tool".equals(message.getRole())) {
+                if (message.getToolName().length() > 0) {
+                    generator.writeStringField("name", message.getToolName());
+                }
+            }
+            generator.writeEndObject();
+        }
+        generator.writeEndArray();
+    }
+
+    private void writeToolCalls(JsonGenerator generator, RequestMessage message)
+            throws IOException {
+        if (message.getToolCalls().size() == 0) {
+            return;
+        }
+        generator.writeArrayFieldStart("tool_calls");
+        for (int callIndex = 0; callIndex < message.getToolCalls().size(); callIndex++) {
+            ToolCall call = message.getToolCalls().get(callIndex);
+            generator.writeStartObject();
+            generator.writeStringField("id", call.getId());
+            generator.writeObjectFieldStart("function");
+            generator.writeStringField("name", call.getName());
+            generator.writeFieldName("arguments");
+            generator.writeRawValue(call.getArguments());
+            generator.writeEndObject();
+            generator.writeEndObject();
+        }
+        generator.writeEndArray();
+    }
+
+    private void writeFormat(JsonGenerator generator, InferenceRequest request) throws IOException {
+        if (request.hasResponseSchema()) {
+            generator.writeFieldName("format");
+            generator.writeRawValue(request.getResponseSchemaJson());
+        } else if (request.hasStructuredOutput()) {
+            generator.writeStringField("format", "json");
+        }
+    }
+
+    private void writeOptions(JsonGenerator generator, InferenceRequest request)
+            throws IOException {
+        generator.writeObjectFieldStart("options");
+        generator.writeNumberField("temperature", request.getTemperature());
+        if (request.getMaxTokens() > 0) {
+            generator.writeNumberField("num_predict", request.getMaxTokens());
+        }
+        generator.writeEndObject();
     }
 
     /** Ollama carries images only, as base64 strings next to the text content. */
