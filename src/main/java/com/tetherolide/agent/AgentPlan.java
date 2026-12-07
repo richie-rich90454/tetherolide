@@ -130,12 +130,20 @@ public class AgentPlan {
 
     /** Writes a plan under a versioned metadata key without dropping sibling fields. */
     public static String storeInMetadata(String metadataJson, AgentPlan plan) {
+        return withField(metadataJson, METADATA_KEY, AgentJson.quote(plan.toJson()));
+    }
+
+    /**
+     * Replaces one flat metadata field with an already encoded JSON value.
+     * Sibling fields are preserved, so independent writers can share metadata.
+     */
+    public static String withField(String metadataJson, String key, String rawValue) {
         String base = metadataJson == null ? "" : metadataJson.trim();
         if (base.length() < 2 || base.charAt(0) != '{' || base.charAt(base.length() - 1) != '}') {
             base = "{}";
         }
-        base = removeObjectField(base, METADATA_KEY);
-        String addition = AgentJson.quote(METADATA_KEY) + ":" + AgentJson.quote(plan.toJson());
+        base = removeObjectField(base, key);
+        String addition = AgentJson.quote(key) + ":" + rawValue;
         int close = base.lastIndexOf('}');
         if (close <= 0) {
             return "{" + addition + "}";

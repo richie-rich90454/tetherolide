@@ -16,6 +16,9 @@ import java.util.UUID;
 /** JDBC implementation of the agent persistence contract. */
 public final class AgentRepository implements AgentStore {
 
+    /** Hard cap per run so artifact storage stays bounded. */
+    public static final int MAX_ARTIFACTS_PER_RUN = 128;
+
     private final Database database;
 
     public AgentRepository(Database database) {
@@ -212,6 +215,106 @@ public final class AgentRepository implements AgentStore {
             this.closeQuietly(connection);
         }
         return events;
+    }
+
+    @Override
+    public boolean saveArtifact(Artifact artifact) {
+        if (artifact == null || artifact.getRunId() == null) {
+            return false;
+        }
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(this.database);
+            Connection connection = transaction.connection();
+            PreparedStatement count = JdbcSupport.prepare(connection,
+                    "SELECT COUNT(*) FROM agent_artifacts WHERE run_id = ?");
+            long existing = 0;
+            try {
+                count.setBytes(1, StorageIds.toBytes(artifact.getRunId()));
+                ResultSet result = count.executeQuery();
+                if (result.next()) {
+                    existing = result.getLong(1);
+                }
+            } finally {
+                count.close();
+            }
+            if (existing >= MAX_ARTIFACTS_PER_RUN) {
+                transaction.rollback();
+                return false;
+            }
+            PreparedStatement insert = JdbcSupport.prepare(connection,
+                    "INSERT INTO agent_artifacts (id, run_id, artifact_type, name, storage_key, "
+                    + "media_type, size_bytes, sha256, metadata_json, created_at) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            try {
+                insert.setBytes(1, StorageIds.toBytes(artifact.getId()));
+                insert.setBytes(2, StorageIds.toBytes(artifact.getRunId()));
+                insert.setString(3, artifact.getArtifactType());
+                insert.setString(4, artifact.getName());
+                insert.setString(5, artifact.getStorageKey());
+                insert.setString(6, artifact.getMediaType());
+                insert.setLong(7, artifact.getSizeBytes());
+                insert.setBytes(8, artifact.getSha256());
+                insert.setString(9, artifact.getMetadataJson());
+                insert.setLong(10, artifact.getCreatedAt());
+                insert.executeUpdate();
+            } finally {
+                insert.close();
+            }
+            transaction.commit();
+            return true;
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException("Could not save artifact " + artifact.getId(), error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    @Override
+    public List<Artifact> loadArtifacts(UUID runId, int limit) {
+        ArrayList<Artifact> artifacts = new ArrayList<Artifact>();
+        if (runId == null || limit <= 0) {
+            return artifacts;
+        }
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT id, run_id, artifact_type, name, storage_key, media_type, "
+                    + "size_bytes, sha256, metadata_json, created_at FROM agent_artifacts "
+                    + "WHERE run_id = ? ORDER BY created_at, id LIMIT ?");
+            try {
+                statement.setBytes(1, StorageIds.toBytes(runId));
+                statement.setInt(2, limit);
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    Artifact artifact = new Artifact();
+                    artifact.setId(StorageIds.fromBytes(result.getBytes("id")));
+                    artifact.setRunId(StorageIds.fromBytes(result.getBytes("run_id")));
+                    artifact.setArtifactType(result.getString("artifact_type"));
+                    artifact.setName(result.getString("name"));
+                    artifact.setStorageKey(result.getString("storage_key"));
+                    artifact.setMediaType(result.getString("media_type"));
+                    artifact.setSizeBytes(result.getLong("size_bytes"));
+                    artifact.setSha256(result.getBytes("sha256"));
+                    artifact.setMetadataJson(result.getString("metadata_json"));
+                    artifact.setCreatedAt(result.getLong("created_at"));
+                    artifacts.add(artifact);
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not read artifacts for " + runId, error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return artifacts;
     }
 
     @Override

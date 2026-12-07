@@ -17,6 +17,10 @@ public class SubagentResult {
         this.childRunId = value;
     }
 
+    public UUID getChildRunId() {
+        return childRunId;
+    }
+
     public String getTask() {
         return task;
     }

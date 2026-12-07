@@ -65,6 +65,23 @@ public final class AgentJson {
         }
     }
 
+    /** Reads an unquoted boolean field; false when absent or malformed. */
+    public static boolean flag(String text, String key) {
+        int position = findField(text, key, 0);
+        if (position < 0) {
+            return false;
+        }
+        int colon = text.indexOf(':', position + key.length() + 2);
+        if (colon < 0) {
+            return false;
+        }
+        int index = colon + 1;
+        while (index < text.length() && Character.isWhitespace(text.charAt(index))) {
+            index++;
+        }
+        return text.startsWith("true", index);
+    }
+
     public static String field(String text, String key) {
         int position = findField(text, key, 0);
         if (position < 0) {
