@@ -1,6 +1,10 @@
 package com.tetherolide.ui.markdown;
 
+import javafx.event.EventHandler;
+import javafx.scene.Cursor;
 import javafx.scene.Parent;
+import javafx.scene.control.TextArea;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Text;
@@ -15,6 +19,8 @@ public final class MarkdownRenderer {
     public static final String TRUNCATION_MARKER = "[Truncated]";
 
     private static final String FENCE = "```";
+    private static final int EXPANDED_ROWS = 14;
+    private static final double EXPANDED_HEIGHT = 320;
 
     private MarkdownRenderer() {
     }
@@ -35,14 +41,26 @@ public final class MarkdownRenderer {
         appendInto(container, markdown);
     }
 
+    /** True when the source exceeds the character budget and needs expansion. */
+    public static boolean isTruncated(String markdown) {
+        return normalize(markdown).length() > MAX_CHARACTERS;
+    }
+
+    /** The portion hidden behind the character budget; empty when nothing is hidden. */
+    public static String remainder(String markdown) {
+        String full = normalize(markdown);
+        if (full.length() <= MAX_CHARACTERS) {
+            return "";
+        }
+        return full.substring(MAX_CHARACTERS);
+    }
+
     private static void appendInto(VBox root, String markdown) {
         NodeBudget budget = new NodeBudget(MAX_NODES);
         budget.take();
-        String source = normalize(markdown);
-        boolean truncated = source.length() > MAX_CHARACTERS;
-        if (truncated) {
-            source = source.substring(0, MAX_CHARACTERS);
-        }
+        String full = normalize(markdown);
+        boolean truncated = full.length() > MAX_CHARACTERS;
+        String source = truncated ? full.substring(0, MAX_CHARACTERS) : full;
         String[] lines = splitLines(source);
         int index = 0;
         while (index < lines.length) {
@@ -65,8 +83,59 @@ public final class MarkdownRenderer {
                 index = appendParagraph(root, budget, lines, index);
             }
         }
-        if (truncated || budget.isExhausted()) {
-            appendMarker(root, budget);
+        if (truncated) {
+            appendExpansion(root, full);
+        } else if (budget.isExhausted()) {
+            appendMarker(root, budget, full);
+        }
+    }
+
+    // The toggle is plain Text so rendering never constructs a JavaFX control; the
+    // read-only area is created only when the reader asks for it.
+    private static void appendExpansion(VBox root, String full) {
+        TextFlow row = new TextFlow();
+        row.getStyleClass().add("md-expand-row");
+        Text marker = new Text(TRUNCATION_MARKER);
+        marker.getStyleClass().add("md-text");
+        Text toggle = new Text(" Show full answer");
+        toggle.getStyleClass().add("md-text");
+        toggle.getStyleClass().add("md-expand");
+        toggle.setCursor(Cursor.HAND);
+        toggle.setOnMouseClicked(new ExpansionHandler(root, toggle,
+            full.substring(MAX_CHARACTERS)));
+        row.getChildren().add(marker);
+        row.getChildren().add(toggle);
+        root.getChildren().add(row);
+    }
+
+    private static final class ExpansionHandler implements EventHandler<MouseEvent> {
+        private final VBox root;
+        private final Text toggle;
+        private final String hidden;
+        private TextArea area;
+
+        ExpansionHandler(VBox rootValue, Text toggleValue, String hiddenValue) {
+            this.root = rootValue;
+            this.toggle = toggleValue;
+            this.hidden = hiddenValue;
+        }
+
+        public void handle(MouseEvent event) {
+            if (this.area == null) {
+                TextArea expanded = new TextArea(this.hidden);
+                expanded.setEditable(false);
+                expanded.setWrapText(true);
+                expanded.setPrefRowCount(EXPANDED_ROWS);
+                expanded.setMaxHeight(EXPANDED_HEIGHT);
+                expanded.getStyleClass().add("md-expanded");
+                this.root.getChildren().add(expanded);
+                this.area = expanded;
+                this.toggle.setText(" Hide full answer");
+            } else {
+                this.root.getChildren().remove(this.area);
+                this.area = null;
+                this.toggle.setText(" Show full answer");
+            }
         }
     }
 
@@ -242,13 +311,44 @@ public final class MarkdownRenderer {
         flow.getChildren().add(text);
     }
 
-    private static void appendMarker(VBox root, NodeBudget budget) {
+    private static void appendMarker(VBox root, NodeBudget budget, String full) {
         if (!budget.takeMarker()) {
             return;
         }
         Text marker = new Text(TRUNCATION_MARKER);
         marker.getStyleClass().add("md-text");
+        marker.getStyleClass().add("md-expand");
+        marker.setCursor(Cursor.HAND);
+        marker.setAccessibleText("Show full answer");
+        marker.setOnMouseClicked(new MarkerExpansionHandler(root, full));
         root.getChildren().add(marker);
+    }
+
+    private static final class MarkerExpansionHandler implements EventHandler<MouseEvent> {
+        private final VBox root;
+        private final String source;
+        private TextArea area;
+
+        MarkerExpansionHandler(VBox rootValue, String sourceValue) {
+            this.root = rootValue;
+            this.source = sourceValue;
+        }
+
+        public void handle(MouseEvent event) {
+            if (this.area == null) {
+                TextArea expanded = new TextArea(this.source);
+                expanded.setEditable(false);
+                expanded.setWrapText(true);
+                expanded.setPrefRowCount(EXPANDED_ROWS);
+                expanded.setMaxHeight(EXPANDED_HEIGHT);
+                expanded.getStyleClass().add("md-expanded");
+                this.root.getChildren().add(expanded);
+                this.area = expanded;
+            } else {
+                this.root.getChildren().remove(this.area);
+                this.area = null;
+            }
+        }
     }
 
     private static String join(ArrayList<String> lines) {

@@ -29,7 +29,9 @@ import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -74,6 +76,7 @@ public class EditView {
     private final ObservableList<TimelineRow> eventItems = FXCollections.observableArrayList();
     private final ListView<TimelineRow> timeline = new ListView<TimelineRow>(eventItems);
     private final Label status = Ui.status("Idle");
+    private final Label budgetError = Ui.status("");
     private final Label selectionLabel = Ui.muted("Project: none    Model: none");
     private final Label approvalToolLabel = Ui.muted("Tool awaiting approval: none");
     private final Label pendingText = Ui.muted("No operation is waiting for approval.");
@@ -91,6 +94,8 @@ public class EditView {
     private VBox rightColumn;
     private SplitPane split;
     private volatile UUID runId;
+    private UUID selectedProjectId;
+    private boolean applyingProjectSelection;
 
     public EditView(AppState stateValue) {
         this.state = stateValue;
@@ -123,7 +128,7 @@ public class EditView {
         FocusSupport.install(cancelButton, "Cancel the active run");
         FocusSupport.install(allowButton, "Allow the pending operation once");
         FocusSupport.install(denyButton, "Deny the pending operation");
-        refreshModels();
+        refreshModelsAsync();
         projectBox.setItems(projectItems);
         projectBox.getSelectionModel().selectedItemProperty().addListener(
             new ProjectSelectionListener());
@@ -224,6 +229,7 @@ public class EditView {
         budget.getChildren().add(budgetField("Timeout (s)", timeout));
         budget.getChildren().add(budgetField("Max tool calls", toolCalls));
         body.getChildren().add(budget);
+        body.getChildren().add(budgetError);
         return new SectionCard("Task", "Describe the change and cap the agent's work.", body);
     }
 
@@ -287,23 +293,48 @@ public class EditView {
         }
     }
 
-    private void refreshModels() {
-        modelAccounts.clear();
-        ObservableList<String> ids = FXCollections.observableArrayList();
-        List<ProviderAccount> accounts = state.getProviders().listAccounts();
-        for (int index = 0; index < accounts.size(); index++) {
-            ProviderAccount account = accounts.get(index);
-            List<ModelDescriptor> models = state.getProviders().models(account.getId());
-            for (int position = 0; position < models.size(); position++) {
-                ids.add(models.get(position).getId());
-                modelAccounts.add(account);
+    // Provider and model lookups hit the database, so they run off the JavaFX thread.
+    private void refreshModelsAsync() {
+        this.submitTask(new LoadModelsTask());
+    }
+
+    /** Index of the project with this id, or -1 when it is absent. */
+    static int indexOfProject(List<Project> projects, UUID id) {
+        if (id == null) {
+            return -1;
+        }
+        for (int index = 0; index < projects.size(); index++) {
+            if (id.equals(projects.get(index).getId())) {
+                return index;
             }
         }
-        modelBox.setItems(ids);
-        if (ids.size() > 0) {
-            modelBox.getSelectionModel().select(0);
+        return -1;
+    }
+
+    /** Returns the first budget problem, or null when all three values are positive integers. */
+    static String validateBudget(String iterationsValue, String timeoutValue,
+                                 String toolCallsValue) {
+        String problem = validatePositive("Iterations", iterationsValue);
+        if (problem != null) {
+            return problem;
         }
-        updateSelectionLabel();
+        problem = validatePositive("Timeout", timeoutValue);
+        if (problem != null) {
+            return problem;
+        }
+        return validatePositive("Max tool calls", toolCallsValue);
+    }
+
+    private static String validatePositive(String label, String value) {
+        try {
+            int parsed = Integer.parseInt(value == null ? "" : value.trim());
+            if (parsed <= 0) {
+                return label + " must be greater than zero.";
+            }
+        } catch (NumberFormatException error) {
+            return label + " must be a whole number.";
+        }
+        return null;
     }
 
     private void reloadProjects() {
@@ -341,6 +372,13 @@ public class EditView {
     }
 
     private void run() {
+        String budgetProblem = validateBudget(iterations.getText(), timeout.getText(),
+            toolCalls.getText());
+        if (budgetProblem != null) {
+            Ui.setStatusError(budgetError, budgetProblem);
+            return;
+        }
+        budgetError.setText("");
         if (runId != null && state.getAgents().activeCount() > 0) {
             setStatus("An agent is already running");
             return;
@@ -494,9 +532,16 @@ public class EditView {
     private class ProjectSelectionListener implements ChangeListener<Project> {
         public void changed(ObservableValue<? extends Project> source,
                             Project oldValue, Project newValue) {
-            if (newValue != null && newValue.getRootPath() != null
-                    && newValue.getRootPath().length() > 0) {
-                workspace.setText(newValue.getRootPath());
+            if (applyingProjectSelection) {
+                updateSelectionLabel();
+                return;
+            }
+            if (newValue != null) {
+                selectedProjectId = newValue.getId();
+                // Only a real user selection may overwrite a hand-edited workspace.
+                if (newValue.getRootPath() != null && newValue.getRootPath().length() > 0) {
+                    workspace.setText(newValue.getRootPath());
+                }
             }
             updateSelectionLabel();
         }
@@ -568,6 +613,16 @@ public class EditView {
                 setStatus("Select a project to delete");
                 return;
             }
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Delete project \"" + selected.getName() + "\"?", ButtonType.CANCEL,
+                ButtonType.OK);
+            confirm.setTitle("Delete project");
+            confirm.setHeaderText(null);
+            ThemeManager.install(confirm, state);
+            Optional<ButtonType> answer = confirm.showAndWait();
+            if (!answer.isPresent() || answer.get() != ButtonType.OK) {
+                return;
+            }
             submitTask(new DeleteProjectTask(selected.getId()));
         }
     }
@@ -591,12 +646,68 @@ public class EditView {
         }
 
         public void run() {
+            UUID target = selectedProjectId;
             projectItems.clear();
             for (int index = 0; index < loaded.size(); index++) {
                 projectItems.add(loaded.get(index));
             }
-            if (projectItems.size() > 0) {
-                projectBox.getSelectionModel().select(0);
+            int match = indexOfProject(projectItems, target);
+            applyingProjectSelection = true;
+            try {
+                if (projectItems.size() > 0) {
+                    projectBox.getSelectionModel().select(match < 0 ? 0 : match);
+                }
+            } finally {
+                applyingProjectSelection = false;
+            }
+            if (projectBox.getSelectionModel().getSelectedItem() != null) {
+                selectedProjectId =
+                    projectBox.getSelectionModel().getSelectedItem().getId();
+            }
+            updateSelectionLabel();
+        }
+    }
+
+    private class LoadModelsTask implements Runnable {
+        public void run() {
+            try {
+                ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
+                ArrayList<String> ids = new ArrayList<String>();
+                List<ProviderAccount> loaded = state.getProviders().listAccounts();
+                for (int index = 0; index < loaded.size(); index++) {
+                    ProviderAccount account = loaded.get(index);
+                    List<ModelDescriptor> models =
+                        state.getProviders().models(account.getId());
+                    for (int position = 0; position < models.size(); position++) {
+                        ids.add(models.get(position).getId());
+                        accounts.add(account);
+                    }
+                }
+                Platform.runLater(new ShowModels(ids, accounts));
+            } catch (RuntimeException error) {
+                Platform.runLater(new SetStatus("Could not load models: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class ShowModels implements Runnable {
+        private final List<String> ids;
+        private final List<ProviderAccount> accounts;
+
+        ShowModels(List<String> idValues, List<ProviderAccount> accountValues) {
+            this.ids = idValues;
+            this.accounts = accountValues;
+        }
+
+        public void run() {
+            int previous = modelBox.getSelectionModel().getSelectedIndex();
+            modelAccounts.clear();
+            modelAccounts.addAll(this.accounts);
+            modelBox.setItems(FXCollections.observableArrayList(this.ids));
+            if (this.ids.size() > 0) {
+                int target = previous >= 0 && previous < this.ids.size() ? previous : 0;
+                modelBox.getSelectionModel().select(target);
             }
             updateSelectionLabel();
         }
@@ -663,7 +774,6 @@ public class EditView {
 
     private class RunHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
-            refreshModels();
             run();
         }
     }

@@ -3,18 +3,32 @@ package com.tetherolide.ui.shell;
 import com.tetherolide.app.AppState;
 import com.tetherolide.ui.accessibility.FocusDisposer;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.accessibility.Shortcuts;
 import com.tetherolide.ui.chat.ChatView;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.ui.usage.UsageView;
+import javafx.animation.FadeTransition;
+import javafx.animation.ParallelTransition;
+import javafx.animation.TranslateTransition;
+import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -23,10 +37,17 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.stage.DirectoryChooser;
+import javafx.stage.Window;
+import javafx.util.Duration;
+import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** Application navigation and one cached work surface. */
 public final class MainShell {
@@ -53,13 +74,16 @@ public final class MainShell {
     private final HBox navigation = new HBox(3);
     private final ScrollPane navigationViewport = new ScrollPane(navigation);
     private final MenuButton moreMenu = new MenuButton("More");
+    private final MenuBar menuBar = new MenuBar();
     private final Map<String, Parent> cache = new HashMap<String, Parent>();
     private final Map<String, ToggleButton> primaryButtons =
         new HashMap<String, ToggleButton>();
     private final List<FocusDisposer> focusDisposers = new ArrayList<FocusDisposer>();
+    private static final int ANIMATION_MILLIS = 180;
+    private HBox headerBar;
     private ChatView chatView;
     private UsageView usageView;
-    private String currentView = "Chat";
+    private volatile boolean reducedMotion;
 
     public MainShell(AppState stateValue) {
         this.state = stateValue;
@@ -93,12 +117,17 @@ public final class MainShell {
         show("Chat");
         if (chatView != null) {
             chatView.newConversation();
+            animate(content);
         }
     }
 
     private void build() {
         root.getStyleClass().add("app-root");
-        root.setTop(header());
+        buildMenus();
+        VBox top = new VBox();
+        top.getChildren().add(menuBar);
+        top.getChildren().add(header());
+        root.setTop(top);
         root.setCenter(content);
         content.getStyleClass().add("content-surface");
         navigation.getStyleClass().add("nav-group");
@@ -108,8 +137,68 @@ public final class MainShell {
         navigationGroup.selectedToggleProperty().addListener(new NavigationListener());
         root.widthProperty().addListener(new ResponsiveListener());
         root.sceneProperty().addListener(new SceneRemovalListener());
+        loadMotionPreference();
         select("Chat");
         navigationGroup.selectToggle(primaryButtons.get("Chat"));
+    }
+
+    private void buildMenus() {
+        menuBar.getStyleClass().add("app-menu-bar");
+
+        Menu file = new Menu("File");
+        file.getItems().add(newMenuItem("New chat", new NewChatHandler()));
+        file.getItems().add(newMenuItem("Export...", new ExportHandler()));
+        file.getItems().add(newMenuItem("Import...", new ImportHandler()));
+        file.getItems().add(new SeparatorMenuItem());
+        file.getItems().add(newMenuItem("Quit", new QuitHandler()));
+
+        Menu view = new Menu("View");
+        for (int index = 0; index < NAMES.length; index++) {
+            view.getItems().add(newMenuItem(NAMES[index], new RouteHandler(NAMES[index])));
+        }
+
+        Menu help = new Menu("Help");
+        help.getItems().add(newMenuItem("About", new AboutHandler()));
+        help.getItems().add(newMenuItem("Keyboard shortcuts", new ShortcutsHandler()));
+
+        menuBar.getMenus().add(file);
+        menuBar.getMenus().add(view);
+        menuBar.getMenus().add(help);
+        menuBar.setUseSystemMenuBar(isMac());
+    }
+
+    private MenuItem newMenuItem(String label, EventHandler<ActionEvent> handler) {
+        MenuItem item = new MenuItem(label);
+        item.setOnAction(handler);
+        return item;
+    }
+
+    private boolean isMac() {
+        return System.getProperty("os.name", "").toLowerCase().contains("mac");
+    }
+
+    private void loadMotionPreference() {
+        try {
+            state.getExecutor().submit(new MotionPreferenceTask());
+        } catch (RuntimeException error) {
+            // Keep full motion when the preference cannot be read.
+            this.reducedMotion = false;
+        }
+    }
+
+    private void animate(Node node) {
+        if (node == null || this.reducedMotion) {
+            return;
+        }
+        FadeTransition fade = new FadeTransition(Duration.millis(ANIMATION_MILLIS), node);
+        fade.setFromValue(0.4);
+        fade.setToValue(1.0);
+        TranslateTransition slide =
+            new TranslateTransition(Duration.millis(ANIMATION_MILLIS), node);
+        slide.setFromY(6);
+        slide.setToY(0);
+        ParallelTransition transition = new ParallelTransition(fade, slide);
+        transition.play();
     }
 
     private Parent header() {
@@ -137,11 +226,11 @@ public final class MainShell {
         navigationViewport.getStyleClass().add("scroll-pane");
 
         FocusSupport.install(moreMenu, "Additional workspaces");
-        HBox header = new HBox(10, navigationViewport, moreMenu, Ui.spacer());
-        header.getStyleClass().add("top-bar");
-        header.setAlignment(Pos.CENTER_LEFT);
+        headerBar = new HBox(10, navigationViewport, moreMenu, Ui.spacer());
+        headerBar.getStyleClass().add("top-bar");
+        headerBar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(navigationViewport, Priority.NEVER);
-        return header;
+        return headerBar;
     }
 
     private void addSecondaryMenuItems() {
@@ -175,7 +264,6 @@ public final class MainShell {
         if (name == null) {
             return;
         }
-        currentView = name;
         Parent view = cache.get(name);
         if (view == null) {
             view = createView(name);
@@ -185,6 +273,7 @@ public final class MainShell {
         if ("Usage".equals(name) && usageView != null) {
             usageView.refresh();
         }
+        animate(view);
         refreshFooter();
     }
 
@@ -241,6 +330,198 @@ public final class MainShell {
         return new javafx.scene.control.Label("Unknown workspace: " + name);
     }
 
+    private Window window() {
+        Scene scene = root.getScene();
+        return scene == null ? null : scene.getWindow();
+    }
+
+    private void showInfo(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        ThemeManager.install(alert, state);
+        alert.showAndWait();
+    }
+
+    private void showError(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        ThemeManager.install(alert, state);
+        alert.showAndWait();
+    }
+
+    private boolean confirm(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, message,
+            ButtonType.CANCEL, ButtonType.OK);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        ThemeManager.install(alert, state);
+        Optional<ButtonType> answer = alert.showAndWait();
+        return answer.isPresent() && answer.get() == ButtonType.OK;
+    }
+
+    private class NewChatHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            newChat();
+        }
+    }
+
+    private class RouteHandler implements EventHandler<ActionEvent> {
+        private final String route;
+
+        RouteHandler(String routeValue) {
+            this.route = routeValue;
+        }
+
+        public void handle(ActionEvent event) {
+            show(this.route);
+        }
+    }
+
+    private class QuitHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Platform.exit();
+        }
+    }
+
+    private class AboutHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            showInfo("About Tetherolide",
+                "Tetherolide\nLocal-first agent workbench for chat, editing and research.");
+        }
+    }
+
+    private class ShortcutsHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String modifier = Shortcuts.displayName();
+            showInfo("Keyboard shortcuts",
+                modifier + "+Enter  Send the current message\n"
+                + "Escape  Cancel the current action\n"
+                + modifier + "+1..0  Switch workspace\n"
+                + modifier + "+N  New chat");
+        }
+    }
+
+    private class ExportHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            DirectoryChooser chooser = new DirectoryChooser();
+            chooser.setTitle("Export data to folder");
+            File chosen = chooser.showDialog(window());
+            if (chosen == null) {
+                return;
+            }
+            try {
+                state.getExecutor().submit(new ExportTask(chosen.toPath()));
+            } catch (RuntimeException error) {
+                showError("Export failed", error.getMessage());
+            }
+        }
+    }
+
+    private class ImportHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            DirectoryChooser chooser = new DirectoryChooser();
+            chooser.setTitle("Choose a backup folder");
+            File chosen = chooser.showDialog(window());
+            if (chosen == null) {
+                return;
+            }
+            if (!confirm("Import data", "Restore " + chosen.getName()
+                    + " over the current data? Restart Tetherolide afterwards.")) {
+                return;
+            }
+            try {
+                state.getExecutor().submit(
+                    new ImportTask(chosen.toPath(), state.getDataDirectory()));
+            } catch (RuntimeException error) {
+                showError("Import failed", error.getMessage());
+            }
+        }
+    }
+
+    private class ExportTask implements Runnable {
+        private final Path destination;
+
+        ExportTask(Path destinationValue) {
+            this.destination = destinationValue;
+        }
+
+        public void run() {
+            try {
+                Path backup = state.getBackups().backup(this.destination);
+                Platform.runLater(new ShowMessage("Export complete",
+                    "Backup written to " + backup));
+            } catch (RuntimeException error) {
+                Platform.runLater(new ShowError("Export failed", error.getMessage()));
+            }
+        }
+    }
+
+    private class ImportTask implements Runnable {
+        private final Path source;
+        private final Path target;
+
+        ImportTask(Path sourceValue, Path targetValue) {
+            this.source = sourceValue;
+            this.target = targetValue;
+        }
+
+        public void run() {
+            try {
+                state.getBackups().verify(this.source);
+                state.getBackups().restore(this.source, this.target);
+                Platform.runLater(new ShowMessage("Import complete",
+                    "Restart Tetherolide to use the restored data."));
+            } catch (RuntimeException error) {
+                Platform.runLater(new ShowError("Import failed", error.getMessage()));
+            }
+        }
+    }
+
+    private class ShowMessage implements Runnable {
+        private final String title;
+        private final String message;
+
+        ShowMessage(String titleValue, String messageValue) {
+            this.title = titleValue;
+            this.message = messageValue;
+        }
+
+        public void run() {
+            showInfo(this.title, this.message);
+        }
+    }
+
+    private class ShowError implements Runnable {
+        private final String title;
+        private final String message;
+
+        ShowError(String titleValue, String messageValue) {
+            this.title = titleValue;
+            this.message = messageValue;
+        }
+
+        public void run() {
+            showError(this.title, this.message);
+        }
+    }
+
+    private class MotionPreferenceTask implements Runnable {
+        public void run() {
+            boolean value;
+            try {
+                value = "true".equalsIgnoreCase(
+                    state.getSettings().get("ui.reducedMotion", "false"));
+            } catch (RuntimeException error) {
+                value = false;
+            }
+            reducedMotion = value;
+        }
+    }
+
     private class NavigationListener implements ChangeListener<Toggle> {
         public void changed(ObservableValue<? extends Toggle> source, Toggle oldValue,
                             Toggle newValue) {
@@ -253,12 +534,15 @@ public final class MainShell {
     private class ResponsiveListener implements ChangeListener<Number> {
         public void changed(ObservableValue<? extends Number> source, Number oldValue,
                             Number newValue) {
+            if (headerBar == null) {
+                return;
+            }
             double width = newValue.doubleValue();
             boolean compact = width < 820;
-            if (compact && !root.getTop().getStyleClass().contains("compact")) {
-                root.getTop().getStyleClass().add("compact");
+            if (compact && !headerBar.getStyleClass().contains("compact")) {
+                headerBar.getStyleClass().add("compact");
             } else if (!compact) {
-                root.getTop().getStyleClass().remove("compact");
+                headerBar.getStyleClass().remove("compact");
             }
         }
     }

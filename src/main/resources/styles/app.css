@@ -30,8 +30,8 @@
     -t-message-user: #1c1c1c;
     -t-approval-surface: #252525;
     -t-row-alternate: #050505;
-    -t-positive: #a3a3a3;
-    -t-danger: #b79e76;
+    -t-positive: #c8b07a;
+    -t-danger: #cc6a55;
     -t-focus: #c2a066;
     -t-shadow: #00000055;
 }
@@ -56,6 +56,21 @@
     -fx-min-height: 48;
     -fx-pref-height: 48;
     -fx-spacing: 10;
+}
+
+.app-menu-bar {
+    -fx-background-color: -t-panel;
+    -fx-border-color: transparent transparent -t-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 1 8 1 8;
+}
+
+.app-menu-bar .label {
+    -fx-text-fill: -t-text;
+}
+
+.app-menu-bar .menu:hover, .app-menu-bar .menu:showing {
+    -fx-background-color: -t-surface;
 }
 
 .nav-group {
@@ -500,10 +515,6 @@
     -fx-text-fill: -t-text;
 }
 
-.table-placeholder .label {
-    -fx-text-fill: -t-muted;
-}
-
 /* Chat */
 .chat-header {
     -fx-background-color: -t-bg;
@@ -666,9 +677,13 @@
     -fx-padding: 42 24 44 24;
 }
 
-.empty-icon .icon .icon-stroke {
+.empty-icon .icon-stroke {
     -fx-stroke: -t-muted;
     -fx-stroke-width: 1.4;
+}
+
+.empty-icon .icon-fill {
+    -fx-fill: -t-muted;
 }
 
 .empty-title {
@@ -723,6 +738,9 @@
 }
 .md-code-lang { -fx-fill: -t-muted; -fx-font-size: 11px; }
 .md-rule { -fx-background-color: -t-border; -fx-pref-height: 1; -fx-max-width: 400; }
+.md-expand-row { -fx-padding: 4 0 2 0; }
+.md-expand { -fx-fill: -t-accent-strong; -fx-underline: true; }
+.md-expanded { -fx-font-size: 12px; }
 
 /* Dialogs, menus, and popup surfaces use the same palette as the workspace. */
 .dialog-pane {
@@ -946,3 +964,8 @@
     -fx-fill: -t-accent;
 }
 .library-row-action:hover { -fx-background-color: -t-elevated; }
+
+/* Inline validation stays last so it overrides the default field border. */
+.field-error {
+    -fx-border-color: -t-danger;
+}

@@ -21,6 +21,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import java.io.File;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -44,6 +45,7 @@ public class SettingsView {
     private final TextField claudeField = new TextField();
     private final TextField acpField = new TextField();
     private final Label saveStatus = Ui.status("No changes pending.");
+    private final Label harnessError = Ui.status("");
     private final Button saveButton = Ui.button("Save harness settings", "primary-button",
         new SaveHarnessHandler());
     // A bounded queue keeps repeated saves from accumulating database writes.
@@ -129,7 +131,52 @@ public class SettingsView {
         grid.add(new Label("ACP executable"), 0, 3);
         grid.add(acpField, 1, 3);
         grid.add(new HBox(8, saveButton, saveStatus), 1, 4);
+        grid.add(harnessError, 1, 5);
+        grid.add(Ui.muted("Harness changes are read at startup; restart to register them."),
+            1, 6);
         return grid;
+    }
+
+    /** Returns the first validation problem, or null when every harness value is usable. */
+    static String validateHarness(String codex, String openCode, String claude, String acp) {
+        if (validateUrl(openCode) != null) {
+            return "OpenCode URL " + validateUrl(openCode);
+        }
+        if (validateExecutable(codex) != null) {
+            return "Codex executable " + validateExecutable(codex);
+        }
+        if (validateExecutable(claude) != null) {
+            return "Claude Code executable " + validateExecutable(claude);
+        }
+        if (validateExecutable(acp) != null) {
+            return "ACP executable " + validateExecutable(acp);
+        }
+        return null;
+    }
+
+    static String validateUrl(String value) {
+        if (value == null || value.trim().length() == 0) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            return "must start with http:// or https://";
+        }
+        if (trimmed.indexOf(' ') >= 0) {
+            return "must not contain spaces";
+        }
+        return null;
+    }
+
+    static String validateExecutable(String value) {
+        if (value == null || value.trim().length() == 0) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (!new File(trimmed).exists()) {
+            return "does not exist: " + trimmed;
+        }
+        return null;
     }
 
     private VBox privacy() {
@@ -167,11 +214,36 @@ public class SettingsView {
             String openCode = openCodeField.getText();
             String claude = claudeField.getText();
             String acp = acpField.getText();
+            String problem = validateHarness(codex, openCode, claude, acp);
+            if (problem != null) {
+                markField(codexField, validateExecutable(codex) != null);
+                markField(openCodeField, validateUrl(openCode) != null);
+                markField(claudeField, validateExecutable(claude) != null);
+                markField(acpField, validateExecutable(acp) != null);
+                Ui.setStatusError(harnessError, problem);
+                Ui.setStatusError(saveStatus, "Fix the highlighted harness values.");
+                return;
+            }
+            markField(codexField, false);
+            markField(openCodeField, false);
+            markField(claudeField, false);
+            markField(acpField, false);
+            harnessError.setText("");
             saveButton.setDisable(true);
             Ui.setStatus(saveStatus, "Saving...");
             if (!submit(new SaveHarnessTask(codex, openCode, claude, acp))) {
                 saveButton.setDisable(false);
             }
+        }
+    }
+
+    private void markField(TextField field, boolean invalid) {
+        if (invalid) {
+            if (!field.getStyleClass().contains("field-error")) {
+                field.getStyleClass().add("field-error");
+            }
+        } else {
+            field.getStyleClass().remove("field-error");
         }
     }
 
