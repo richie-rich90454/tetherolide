@@ -122,7 +122,9 @@
         <version>${surefire.plugin.version}</version>
         <configuration>
           <systemPropertyVariables>
+            <!-- Tests never touch the real OS vault; the passphrase is test-only. -->
             <tetherolide.credential-store>encrypted</tetherolide.credential-store>
+            <tetherolide.credential-passphrase>tetherolide-test-passphrase</tetherolide.credential-passphrase>
           </systemPropertyVariables>
         </configuration>
       </plugin>

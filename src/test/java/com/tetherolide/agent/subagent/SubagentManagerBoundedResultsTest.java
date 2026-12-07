@@ -24,24 +24,18 @@ public class SubagentManagerBoundedResultsTest {
         Assertions.assertTrue(manager.waitForIdle(10L));
         Assertions.assertTrue(listener.awaitDone(10));
         Assertions.assertEquals(submitted, manager.results().size());
+        StringBuilder expected = new StringBuilder();
+        java.util.List<SubagentResult> results = manager.results();
+        for (int index = 0; index < results.size(); index++) {
+            if (index > 0) {
+                expected.append('\n');
+            }
+            expected.append(results.get(index).getOutput());
+        }
         SubagentResult aggregate = manager.aggregate(parent, "combined");
-        int occurrences = count(aggregate.getOutput(), "done");
-        Assertions.assertEquals(submitted, occurrences,
+        Assertions.assertEquals(expected.toString(), aggregate.getOutput(),
             "Aggregation must still see every child result after handles are released");
         manager.shutdown();
-    }
-
-    private static int count(String text, String needle) {
-        if (text == null) {
-            return 0;
-        }
-        int total = 0;
-        int position = text.indexOf(needle);
-        while (position >= 0) {
-            total++;
-            position = text.indexOf(needle, position + needle.length());
-        }
-        return total;
     }
 
     private SubagentRequest makeRequest(UUID parentId, String task, FakeAdapter adapter) {
