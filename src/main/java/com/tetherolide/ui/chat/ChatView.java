@@ -70,6 +70,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputControl;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
@@ -77,8 +78,11 @@ import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.ContextMenuEvent;
+import javafx.scene.input.DragEvent;
+import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
@@ -95,6 +99,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -113,6 +118,8 @@ public class ChatView {
     private static final int MAX_PREVIEW_DIMENSION = 480;
     private static final long MAX_PREVIEW_BYTES = 8L * 1024L * 1024L;
     private static final int MAX_ATTACHMENT_INDEX = 500;
+    private static final long MAX_ATTACHMENT_BYTES = 64L * 1024L * 1024L;
+    private static final int PAGE_CARDS = 5;
     private static final String SYSTEM_INSTRUCTION_KEY = "chat.systemInstruction";
     private static final String BASE_SYSTEM_INSTRUCTION =
         "You are Tetherolide, a helpful local-first assistant. "
@@ -147,6 +154,15 @@ public class ChatView {
     private int conversationRequestId;
     private final VBox messages = new VBox(18);
     private final ScrollPane messageScroll = new ScrollPane();
+    private final TextField threadSearchField = new TextField();
+    private final Button previousMatchButton = new Button("Previous");
+    private final Button nextMatchButton = new Button("Next");
+    private final Label matchCountLabel = new Label("");
+    private final ArrayList<Node> messageCards = new ArrayList<Node>();
+    private final ArrayList<Node> searchMatchNodes = new ArrayList<Node>();
+    private int searchMatchIndex;
+    private final HashSet<UUID> unreadConversationIds = new HashSet<UUID>();
+    private volatile UUID activeAnswerConversationId;
     private final TextArea composer = new TextArea();
     private final ComboBox<String> accountBox = new ComboBox<String>();
     private final ComboBox<String> modelBox = new ComboBox<String>();
@@ -186,6 +202,8 @@ public class ChatView {
     private final MenuItem deleteCollectionItem = new MenuItem("Delete collection");
     private final MenuItem compareModelsItem = new MenuItem("Compare models");
     private final MenuItem exportItem = new MenuItem("Export conversation (JSON)");
+    private final MenuItem exportMarkdownItem = new MenuItem("Export conversation (Markdown)");
+    private final MenuItem exportTextItem = new MenuItem("Export conversation (text)");
     private final MenuItem importItem = new MenuItem("Import conversation (JSON)");
     private SplitPane rootPane;
     private VBox sidebarPane;
@@ -224,7 +242,11 @@ public class ChatView {
         statusLine.getStyleClass().add("composer-status");
         searchField.getStyleClass().add("search-field");
         searchField.setPromptText("Search conversations");
+        searchField.setAccessibleText("Search conversations");
         searchField.textProperty().addListener(new SearchTextListener());
+        conversationFilter.setAccessibleText("Filter conversations");
+        collectionFilter.setAccessibleText("Filter conversations by collection");
+        conversationList.setAccessibleText("Conversation list");
         conversationFilter.getItems().add(FILTER_ALL);
         conversationFilter.getItems().add(FILTER_PINNED);
         conversationFilter.getItems().add(FILTER_ARCHIVED);
@@ -237,6 +259,7 @@ public class ChatView {
             .addListener(new CollectionFilterListener());
         loadMoreButton.getStyleClass().add("ghost-button");
         loadMoreButton.setOnAction(new LoadMoreHandler());
+        loadMoreButton.setAccessibleText("Load more conversations");
         loadMoreButton.setVisible(false);
         loadMoreButton.setManaged(false);
         conversationList.getStyleClass().add("conversation-list");
@@ -246,19 +269,35 @@ public class ChatView {
         composer.getStyleClass().add("composer-input");
         composer.setWrapText(true);
         composer.setPromptText("Message Tetherolide. Ctrl+Enter sends; Escape stops.");
+        composer.setAccessibleText("Message composer");
         composer.setPrefRowCount(3);
         composer.setOnKeyPressed(new ComposerKeyHandler());
         accountBox.getSelectionModel().selectedIndexProperty()
             .addListener(new AccountSelectionListener());
+        accountBox.setAccessibleText("Provider account");
         modelBox.getSelectionModel().selectedIndexProperty()
             .addListener(new ModelSelectionListener());
+        modelBox.setAccessibleText("Model");
         workspaceTools.setTooltip(new Tooltip(
             "Allow this model to request native workspace tools. Unknown model support must be enabled here."));
         workspaceTools.getStyleClass().add("workspace-tool-toggle");
+        workspaceTools.setAccessibleText("Enable workspace tools");
         workspaceTools.setDisable(true);
         presetBox.setPromptText("Preset");
+        presetBox.setAccessibleText("Prompt preset");
         presetBox.getSelectionModel().selectedIndexProperty()
             .addListener(new PresetSelectionListener());
+        threadSearchField.getStyleClass().add("search-field");
+        threadSearchField.setPromptText("Search this conversation");
+        threadSearchField.setAccessibleText("Search this conversation");
+        threadSearchField.textProperty().addListener(new ThreadSearchListener());
+        previousMatchButton.getStyleClass().add("ghost-button");
+        previousMatchButton.setOnAction(new PreviousMatchHandler());
+        FocusSupport.install(previousMatchButton, "Previous search match");
+        nextMatchButton.getStyleClass().add("ghost-button");
+        nextMatchButton.setOnAction(new NextMatchHandler());
+        FocusSupport.install(nextMatchButton, "Next search match");
+        matchCountLabel.getStyleClass().add("label-muted");
         conversationsButton.getStyleClass().add("ghost-button");
         conversationsButton.setOnAction(new ToggleSidebarHandler());
         conversationsButton.setVisible(false);
@@ -282,6 +321,8 @@ public class ChatView {
         moreButton.getItems().add(deleteCollectionItem);
         moreButton.getItems().add(compareModelsItem);
         moreButton.getItems().add(exportItem);
+        moreButton.getItems().add(exportMarkdownItem);
+        moreButton.getItems().add(exportTextItem);
         moreButton.getItems().add(importItem);
         regenerateItem.setOnAction(new RegenerateLastHandler());
         pinItem.setOnAction(new PinHandler());
@@ -291,6 +332,8 @@ public class ChatView {
         deleteCollectionItem.setOnAction(new DeleteCollectionHandler());
         compareModelsItem.setOnAction(new CompareModelsHandler());
         exportItem.setOnAction(new ExportHandler());
+        exportMarkdownItem.setOnAction(new ExportMarkdownHandler());
+        exportTextItem.setOnAction(new ExportTextHandler());
         importItem.setOnAction(new ImportHandler());
 
         contextButton.getStyleClass().add("ghost-button");
@@ -378,6 +421,17 @@ public class ChatView {
         centeredThread.setAlignment(Pos.TOP_CENTER);
         messageScroll.setContent(centeredThread);
 
+        HBox threadSearchBar = new HBox(6);
+        threadSearchBar.setAlignment(Pos.CENTER_LEFT);
+        threadSearchBar.setPadding(new Insets(0, 14, 0, 14));
+        threadSearchField.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(threadSearchField, Priority.ALWAYS);
+        threadSearchBar.getChildren().add(threadSearchField);
+        threadSearchBar.getChildren().add(previousMatchButton);
+        threadSearchBar.getChildren().add(nextMatchButton);
+        threadSearchBar.getChildren().add(matchCountLabel);
+        messages.setOnKeyPressed(new ThreadNavigationHandler());
+
         HBox header = new HBox(10);
         header.getStyleClass().add("chat-header");
         header.setAlignment(Pos.CENTER_LEFT);
@@ -403,8 +457,10 @@ public class ChatView {
         bar.getChildren().add(presetBox);
         savePresetButton.getStyleClass().add("ghost-button");
         savePresetButton.setOnAction(new SavePresetHandler());
+        FocusSupport.install(savePresetButton, "Save prompt preset");
         deletePresetButton.getStyleClass().add("ghost-button");
         deletePresetButton.setOnAction(new DeletePresetHandler());
+        FocusSupport.install(deletePresetButton, "Delete prompt preset");
         bar.getChildren().add(savePresetButton);
         bar.getChildren().add(deletePresetButton);
         bar.getChildren().add(attach);
@@ -418,11 +474,15 @@ public class ChatView {
         composerBox.getStyleClass().add("composer");
         composerBox.setMaxWidth(COMPOSER_WIDTH);
         composerBox.setMinWidth(0);
+        composer.setOnDragOver(new ComposerDragOverHandler());
+        composer.setOnDragDropped(new ComposerDropHandler());
+        composerBox.setOnDragOver(new ComposerDragOverHandler());
+        composerBox.setOnDragDropped(new ComposerDropHandler());
         HBox composerWrapper = new HBox(composerBox);
         composerWrapper.setAlignment(Pos.CENTER);
 
-        VBox center = new VBox(header, contextPanel, instructionPanel, messageScroll,
-            composerWrapper);
+        VBox center = new VBox(header, threadSearchBar, contextPanel, instructionPanel,
+            messageScroll, composerWrapper);
         VBox.setVgrow(messageScroll, Priority.ALWAYS);
         showEmptyState();
         return center;
@@ -463,9 +523,13 @@ public class ChatView {
         VBox card = new VBox(6, roleLabel, body);
         card.getStyleClass().addAll("card", "message-card", cardStyle);
         card.setMaxWidth(maxWidth);
+        card.setFocusTraversable(true);
+        card.setAccessibleText(role + ": " + (text == null ? "" : text));
         HBox row = new HBox(card);
         row.setAlignment(alignment);
         row.setMaxWidth(Double.MAX_VALUE);
+        row.setUserData(text == null ? "" : text);
+        messageCards.add(card);
         messages.getChildren().add(row);
         return body;
     }
@@ -572,6 +636,7 @@ public class ChatView {
         attachMessageActions(card, text, null, null, false, messageId,
             stripAttachmentMarkers(text));
         messageScroll.setVvalue(1.0);
+        refreshThreadSearchIfActive();
     }
 
     /** Renders the non-text parts the chat view understands: images, code, documents. */
@@ -630,9 +695,13 @@ public class ChatView {
         VBox card = new VBox(6, roleLabel, flow);
         card.getStyleClass().addAll("card", "message-card", "message-assistant");
         card.setMaxWidth(Double.MAX_VALUE);
+        card.setFocusTraversable(true);
+        card.setAccessibleText("Tetherolide: streaming response");
         HBox row = new HBox(card);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setMaxWidth(Double.MAX_VALUE);
+        row.setUserData("");
+        messageCards.add(card);
         messages.getChildren().add(row);
         messageScroll.setVvalue(1.0);
         return flow;
@@ -646,7 +715,13 @@ public class ChatView {
         if (index >= 0) {
             card.getChildren().set(index, renderMarkdown(text));
         }
+        Node row = card.getParent();
+        if (row != null) {
+            row.setUserData(text == null ? "" : text);
+        }
+        card.setAccessibleText("Tetherolide: " + (text == null ? "" : text));
         attachMessageActions(card, text, previousUserText, previousUserId, true, null, null);
+        refreshThreadSearchIfActive();
     }
 
     private void renderFinalAnswer(String answer) {
@@ -659,12 +734,18 @@ public class ChatView {
                 // One replacement after the stream ends; tokens never rebuild the tree.
                 card.getChildren().set(index, renderMarkdown(text));
             }
+            Node row = card.getParent();
+            if (row != null) {
+                row.setUserData(text);
+            }
+            card.setAccessibleText("Tetherolide: " + text);
             attachMessageActions(card, text, activeUserPrompt, activeUserId, true, null, null);
         }
         activeCard = null;
         activeBubble = null;
         activeUserPrompt = "";
         activeUserId = null;
+        refreshThreadSearchIfActive();
     }
 
     /** Image attachments become keyboard-reachable preview buttons; others stay chips. */
@@ -755,6 +836,7 @@ public class ChatView {
         row.getStyleClass().addAll("message-tool", "message-text", "label-muted");
         row.setWrapText(true);
         row.setMaxWidth(Double.MAX_VALUE);
+        row.setUserData(text == null ? "" : text);
         messages.getChildren().add(row);
         messageScroll.setVvalue(1.0);
     }
@@ -832,6 +914,9 @@ public class ChatView {
             return;
         }
         UUID id = conversationIds.get(index);
+        if (unreadConversationIds.remove(id)) {
+            conversationList.refresh();
+        }
         Conversation conversation = conversationById.get(id);
         if (conversation != null) {
             current = conversation;
@@ -909,6 +994,8 @@ public class ChatView {
         moveToCollectionItem.setDisable(!hasConversation || collectionList.size() == 0);
         deleteCollectionItem.setDisable(activeCollectionId == null);
         exportItem.setDisable(!hasConversation);
+        exportMarkdownItem.setDisable(!hasConversation);
+        exportTextItem.setDisable(!hasConversation);
     }
 
     private void setStreaming(boolean streaming) {
@@ -919,8 +1006,12 @@ public class ChatView {
         streamingLabel.setManaged(streaming);
         refreshMoreMenu();
         if (streaming) {
+            streamingLabel.setAccessibleText("Assistant response streaming");
+            statusLine.setAccessibleText("Thinking");
             Ui.setStatus(statusLine, "Thinking...");
         } else {
+            streamingLabel.setAccessibleText("Assistant response finished");
+            statusLine.setAccessibleText("Response complete");
             Ui.setStatus(statusLine, lastUsageText);
         }
     }
@@ -1488,11 +1579,13 @@ public class ChatView {
         TokenUsage usage = listener.getUsage();
         boolean failed = listener.getError() != null;
         Conversation conversation = current;
+        UUID answerConversationId = activeAnswerConversationId;
         activeListener = null;
         activeHandle = null;
         setStreaming(false);
         updateUsageStatus(usage);
         if (failed) {
+            statusLine.setAccessibleText("Response failed. See the thread for details.");
             // The error stays visible in the answer bubble instead of becoming Markdown.
             activeCard = null;
             activeBubble = null;
@@ -1501,7 +1594,8 @@ public class ChatView {
         } else {
             renderFinalAnswer(answer);
         }
-        submitBackground(new PersistAnswer(conversation, answer, usage, failed));
+        submitBackground(new PersistAnswer(conversation, answer, usage, failed,
+            answerConversationId));
     }
 
     private void hideSidebar() {
@@ -1888,6 +1982,9 @@ public class ChatView {
     /** Re-renders the current window of messages; used on load and explicit paging. */
     private void renderThread() {
         messages.getChildren().clear();
+        messageCards.clear();
+        searchMatchNodes.clear();
+        searchMatchIndex = 0;
         if (threadMessages.size() == 0) {
             showEmptyState();
             return;
@@ -1925,6 +2022,7 @@ public class ChatView {
             }
         }
         messageScroll.setVvalue(1.0);
+        refreshThreadSearch();
     }
 
     private void loadEarlier() {
@@ -2005,6 +2103,10 @@ public class ChatView {
                 }
                 VBox card = new VBox(6);
                 card.getStyleClass().add("message-tool");
+                card.setFocusTraversable(true);
+                card.setAccessibleText("Tool: " + ToolMessageContent.summary(part));
+                card.setUserData(ToolMessageContent.summary(part));
+                messageCards.add(card);
                 Label summary = new Label(ToolMessageContent.summary(part));
                 summary.getStyleClass().addAll("message-text", "label-muted");
                 summary.setWrapText(true);
@@ -2219,6 +2321,7 @@ public class ChatView {
                     current = conversation;
                     Platform.runLater(new ConversationCreated(conversation));
                 }
+                activeAnswerConversationId = conversation.getId();
                 if (appendUser) {
                     // Persist the prompt before inference so a restart keeps it.
                     ChatMessage userMessage = state.getConversations()
@@ -2358,7 +2461,8 @@ public class ChatView {
             cacheConversations(conversations);
             searchField.clear();
             applyFilter("");
-            Integer index = conversationIndexById.get(branchId);
+            activeAnswerConversationId = this.branchId;
+            Integer index = conversationIndexById.get(this.branchId);
             if (index == null) {
                 addToolRow("Could not find the new branch in the sidebar.");
                 return;
@@ -2379,13 +2483,15 @@ public class ChatView {
         private final String answer;
         private final TokenUsage usage;
         private final boolean failed;
+        private final UUID answerConversationId;
 
         PersistAnswer(Conversation conversationValue, String answerValue,
-                      TokenUsage usageValue, boolean failedValue) {
+                      TokenUsage usageValue, boolean failedValue, UUID answerIdValue) {
             this.conversation = conversationValue;
             this.answer = answerValue;
             this.usage = usageValue;
             this.failed = failedValue;
+            this.answerConversationId = answerIdValue;
         }
 
         public void run() {
@@ -2401,11 +2507,33 @@ public class ChatView {
                 if (stored != null) {
                     // The bubble is already on screen; only the window bookkeeping changes.
                     Platform.runLater(new AppendThreadMessage(stored, conversation.getId()));
+                    Platform.runLater(new MarkUnread(this.answerConversationId));
                 }
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not save response: "
                     + error.getMessage()));
             }
+        }
+    }
+
+    /** Flags a conversation whose answer arrived while another conversation was selected. */
+    private class MarkUnread implements Runnable {
+        private final UUID conversationId;
+
+        MarkUnread(UUID value) {
+            this.conversationId = value;
+        }
+
+        public void run() {
+            if (this.conversationId == null) {
+                return;
+            }
+            Conversation selected = current;
+            if (selected != null && this.conversationId.equals(selected.getId())) {
+                return;
+            }
+            unreadConversationIds.add(this.conversationId);
+            conversationList.refresh();
         }
     }
 
@@ -2535,7 +2663,13 @@ public class ChatView {
             chooser.setTitle("Attach a file");
             File chosen = chooser.showOpenDialog(rootPane.getScene().getWindow());
             if (chosen != null) {
-            submitBackground(new StoreAttachmentTask(chosen.toPath()));
+                String problem = attachmentProblem(chosen.exists(), chosen.isFile(),
+                    chosen.length());
+                if (problem != null) {
+                    addToolRow(chosen.getName() + ": " + problem);
+                    return;
+                }
+                submitBackground(new StoreAttachmentTask(chosen.toPath()));
             }
         }
     }
@@ -2639,7 +2773,7 @@ public class ChatView {
         }
     }
 
-    private void exportConversation() {
+    private void exportConversation(String format) {
         Conversation conversation = current;
         if (conversation == null) {
             addToolRow("No conversation to export.");
@@ -2650,10 +2784,17 @@ public class ChatView {
         }
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Export conversation");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+        if ("markdown".equals(format)) {
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Markdown", "*.md"));
+        } else if ("text".equals(format)) {
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Text", "*.txt"));
+        } else {
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+        }
         File target = chooser.showSaveDialog(rootPane.getScene().getWindow());
         if (target != null) {
-            submitBackground(new ExportTask(conversation.getId(), target.toPath()));
+            submitBackground(new ExportTask(conversation.getId(), conversation.getTitle(),
+                target.toPath(), format));
         }
     }
 
@@ -3082,7 +3223,19 @@ public class ChatView {
 
     private class ExportHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
-            exportConversation();
+            exportConversation("json");
+        }
+    }
+
+    private class ExportMarkdownHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            exportConversation("markdown");
+        }
+    }
+
+    private class ExportTextHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            exportConversation("text");
         }
     }
 
@@ -3130,18 +3283,30 @@ public class ChatView {
 
     private class ExportTask implements Runnable {
         private final UUID conversationId;
+        private final String title;
         private final Path target;
+        private final String format;
 
-        ExportTask(UUID idValue, Path targetValue) {
+        ExportTask(UUID idValue, String titleValue, Path targetValue, String formatValue) {
             this.conversationId = idValue;
+            this.title = titleValue;
             this.target = targetValue;
+            this.format = formatValue;
         }
 
         public void run() {
             try {
-                String json = exporter.export(conversationId);
-                Files.write(target, json.getBytes(StandardCharsets.UTF_8));
-                Platform.runLater(new AddToolEvent("Conversation exported."));
+                String content;
+                if ("json".equals(this.format)) {
+                    content = exporter.export(this.conversationId);
+                } else {
+                    List<ChatMessage> messages = state.getConversations()
+                        .messages(this.conversationId, PAGE_SIZE, Long.MAX_VALUE);
+                    content = formatConversation(this.format, this.title, messages);
+                }
+                Files.write(this.target, content.getBytes(StandardCharsets.UTF_8));
+                Platform.runLater(new AddToolEvent(
+                    "Conversation exported (" + formatLabel(this.format) + ")."));
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not export conversation: "
                     + error.getMessage()));
@@ -3232,12 +3397,14 @@ public class ChatView {
             Conversation conversation = conversationAt(getIndex());
             String badgeText = "";
             if (conversation != null) {
-                if (conversation.isPinned() && conversation.isArchived()) {
-                    badgeText = "pinned / archived";
-                } else if (conversation.isPinned()) {
-                    badgeText = "pinned";
-                } else if (conversation.isArchived()) {
-                    badgeText = "archived";
+                if (isUnreadConversation(getIndex())) {
+                    badgeText = "unread";
+                }
+                if (conversation.isPinned()) {
+                    badgeText = appendBadge(badgeText, "pinned");
+                }
+                if (conversation.isArchived()) {
+                    badgeText = appendBadge(badgeText, "archived");
                 }
             }
             this.badge.setText(badgeText);
@@ -3246,6 +3413,346 @@ public class ChatView {
             setText(null);
             setGraphic(this.row);
         }
+    }
+
+    private class ThreadSearchListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            refreshThreadSearch();
+        }
+    }
+
+    private class PreviousMatchHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            stepMatch(-1);
+        }
+    }
+
+    private class NextMatchHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            stepMatch(1);
+        }
+    }
+
+    /** Arrow/Page keys move between message cards, Enter enters a card's actions. */
+    private class ThreadNavigationHandler implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (messages.getScene() != null) {
+                Node owner = messages.getScene().getFocusOwner();
+                if (owner instanceof TextInputControl) {
+                    return;
+                }
+            }
+            KeyCode code = event.getCode();
+            if (code == KeyCode.ENTER) {
+                focusCardActions();
+                event.consume();
+                return;
+            }
+            if (code == KeyCode.ESCAPE) {
+                composer.requestFocus();
+                event.consume();
+                return;
+            }
+            int delta = 0;
+            if (code == KeyCode.DOWN) {
+                delta = 1;
+            } else if (code == KeyCode.UP) {
+                delta = -1;
+            } else if (code == KeyCode.PAGE_DOWN) {
+                delta = PAGE_CARDS;
+            } else if (code == KeyCode.PAGE_UP) {
+                delta = -PAGE_CARDS;
+            }
+            if (delta != 0) {
+                moveCardFocus(delta);
+                event.consume();
+            }
+        }
+    }
+
+    private class ComposerDragOverHandler implements EventHandler<DragEvent> {
+        public void handle(DragEvent event) {
+            if (event.getDragboard().hasFiles()) {
+                event.acceptTransferModes(TransferMode.COPY);
+                event.consume();
+            }
+        }
+    }
+
+    /** Dropped files take the same validated path as the attach file chooser. */
+    private class ComposerDropHandler implements EventHandler<DragEvent> {
+        public void handle(DragEvent event) {
+            Dragboard board = event.getDragboard();
+            if (!board.hasFiles()) {
+                return;
+            }
+            boolean accepted = false;
+            List<File> files = board.getFiles();
+            for (int index = 0; index < files.size(); index++) {
+                File file = files.get(index);
+                String problem = attachmentProblem(file.exists(), file.isFile(),
+                    file.length());
+                if (problem != null) {
+                    addToolRow(file.getName() + ": " + problem);
+                    continue;
+                }
+                submitBackground(new StoreAttachmentTask(file.toPath()));
+                accepted = true;
+            }
+            event.setDropCompleted(accepted);
+            event.consume();
+        }
+    }
+
+    private void refreshThreadSearchIfActive() {
+        String query = threadSearchField.getText();
+        if (query != null && query.trim().length() > 0) {
+            refreshThreadSearch();
+        }
+    }
+
+    private void refreshThreadSearch() {
+        searchMatchNodes.clear();
+        searchMatchIndex = 0;
+        String query = threadSearchField.getText();
+        ArrayList<String> texts = new ArrayList<String>();
+        ArrayList<Node> nodes = new ArrayList<Node>();
+        for (int index = 0; index < messages.getChildren().size(); index++) {
+            Node child = messages.getChildren().get(index);
+            Object data = child.getUserData();
+            if (data instanceof String) {
+                texts.add((String) data);
+                nodes.add(child);
+            }
+        }
+        ArrayList<Integer> matches = matchingTextIndexes(texts, query);
+        for (int index = 0; index < matches.size(); index++) {
+            searchMatchNodes.add(nodes.get(matches.get(index).intValue()));
+        }
+        String trimmed = query == null ? "" : query.trim();
+        if (searchMatchNodes.size() == 0) {
+            matchCountLabel.setText(trimmed.length() == 0 ? "" : "No matches");
+            return;
+        }
+        showMatch();
+    }
+
+    private void stepMatch(int delta) {
+        if (searchMatchNodes.size() == 0) {
+            return;
+        }
+        searchMatchIndex = wrapIndex(searchMatchIndex + delta, searchMatchNodes.size());
+        showMatch();
+    }
+
+    private void showMatch() {
+        if (searchMatchNodes.size() == 0) {
+            return;
+        }
+        searchMatchIndex = wrapIndex(searchMatchIndex, searchMatchNodes.size());
+        for (int index = 0; index < searchMatchNodes.size(); index++) {
+            Node node = searchMatchNodes.get(index);
+            if (index == searchMatchIndex) {
+                if (!node.getStyleClass().contains("focus-visible")) {
+                    node.getStyleClass().add("focus-visible");
+                }
+            } else {
+                node.getStyleClass().remove("focus-visible");
+            }
+        }
+        scrollToNode(searchMatchNodes.get(searchMatchIndex));
+        matchCountLabel.setText((searchMatchIndex + 1) + " / " + searchMatchNodes.size());
+    }
+
+    private void scrollToNode(Node node) {
+        double contentHeight = messageScroll.getContent().getBoundsInLocal().getHeight();
+        if (contentHeight <= 0) {
+            return;
+        }
+        double value = node.getBoundsInParent().getMinY() / contentHeight;
+        if (value < 0) {
+            value = 0;
+        } else if (value > 1) {
+            value = 1;
+        }
+        messageScroll.setVvalue(value);
+    }
+
+    private int focusedCardIndex() {
+        if (messages.getScene() == null) {
+            return -1;
+        }
+        Node node = messages.getScene().getFocusOwner();
+        while (node != null) {
+            int index = messageCards.indexOf(node);
+            if (index >= 0) {
+                return index;
+            }
+            node = node.getParent();
+        }
+        return -1;
+    }
+
+    private void moveCardFocus(int delta) {
+        int count = messageCards.size();
+        if (count == 0) {
+            return;
+        }
+        int currentIndex = focusedCardIndex();
+        int target = clampedIndex(currentIndex < 0 ? 0 : currentIndex + delta, count);
+        messageCards.get(target).requestFocus();
+    }
+
+    private void focusCardActions() {
+        int index = focusedCardIndex();
+        if (index < 0) {
+            return;
+        }
+        Button action = firstButton(messageCards.get(index));
+        if (action != null) {
+            action.requestFocus();
+        }
+    }
+
+    private boolean isUnreadConversation(int index) {
+        if (index < 0 || index >= conversationIds.size()) {
+            return false;
+        }
+        return unreadConversationIds.contains(conversationIds.get(index));
+    }
+
+    static String appendBadge(String current, String next) {
+        if (current == null || current.length() == 0) {
+            return next;
+        }
+        return current + " / " + next;
+    }
+
+    static String formatLabel(String format) {
+        if ("markdown".equals(format)) {
+            return "Markdown";
+        }
+        if ("text".equals(format)) {
+            return "text";
+        }
+        return "JSON";
+    }
+
+    /** Formats stored messages as Markdown or plain text; JSON stays with the exporter. */
+    static String formatConversation(String format, String title, List<ChatMessage> messages) {
+        String heading = title == null || title.length() == 0 ? "Conversation" : title;
+        StringBuilder out = new StringBuilder();
+        if ("markdown".equals(format)) {
+            out.append("# ").append(heading).append("\n\n");
+        } else {
+            out.append(heading).append("\n\n");
+        }
+        if (messages == null) {
+            return out.toString();
+        }
+        for (int index = 0; index < messages.size(); index++) {
+            ChatMessage message = messages.get(index);
+            if (message == null) {
+                continue;
+            }
+            String text = message.getText() == null ? "" : message.getText();
+            String speaker = speakerFor(message.getRole());
+            if ("markdown".equals(format)) {
+                out.append("**").append(speaker).append("**\n\n")
+                    .append(text).append("\n\n");
+            } else {
+                out.append(speaker).append(": ").append(text).append("\n\n");
+            }
+        }
+        return out.toString();
+    }
+
+    static String speakerFor(String role) {
+        if ("user".equals(role)) {
+            return "You";
+        }
+        if ("assistant".equals(role)) {
+            return "Tetherolide";
+        }
+        if (role == null || role.length() == 0) {
+            return "Message";
+        }
+        return role;
+    }
+
+    /** Indexes of texts that contain the query, in order; an empty query matches nothing. */
+    static ArrayList<Integer> matchingTextIndexes(List<String> texts, String query) {
+        ArrayList<Integer> matches = new ArrayList<Integer>();
+        if (texts == null) {
+            return matches;
+        }
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (needle.length() == 0) {
+            return matches;
+        }
+        for (int index = 0; index < texts.size(); index++) {
+            String text = texts.get(index);
+            if (text != null && text.toLowerCase(Locale.ROOT).contains(needle)) {
+                matches.add(Integer.valueOf(index));
+            }
+        }
+        return matches;
+    }
+
+    static int wrapIndex(int index, int count) {
+        if (count <= 0) {
+            return 0;
+        }
+        int value = index % count;
+        if (value < 0) {
+            value += count;
+        }
+        return value;
+    }
+
+    static int clampedIndex(int index, int count) {
+        if (count <= 0) {
+            return -1;
+        }
+        if (index < 0) {
+            return 0;
+        }
+        if (index >= count) {
+            return count - 1;
+        }
+        return index;
+    }
+
+    /** Null when the file is attachable; otherwise the user-facing reason it is not. */
+    static String attachmentProblem(boolean exists, boolean regularFile, long sizeBytes) {
+        if (!exists) {
+            return "The file no longer exists.";
+        }
+        if (!regularFile) {
+            return "Only regular files can be attached.";
+        }
+        if (sizeBytes > MAX_ATTACHMENT_BYTES) {
+            return "The file is larger than " + formatBytes(MAX_ATTACHMENT_BYTES) + ".";
+        }
+        return null;
+    }
+
+    private static Button firstButton(Node node) {
+        if (node instanceof Button) {
+            return (Button) node;
+        }
+        if (node instanceof Parent) {
+            Parent parent = (Parent) node;
+            List<Node> children = parent.getChildrenUnmodifiable();
+            for (int index = 0; index < children.size(); index++) {
+                Button found = firstButton(children.get(index));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private Conversation conversationAt(int index) {
