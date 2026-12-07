@@ -8,14 +8,18 @@ import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.permissions.PermissionsSection;
 import com.tetherolide.ui.theme.ThemeManager;
+import com.tetherolide.storage.RetentionService;
 import com.tetherolide.update.UpdateCheckResult;
 import com.tetherolide.update.UpdateService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.Parent;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
@@ -37,6 +41,8 @@ public class SettingsView {
     private static final String OPEN_CODE_KEY = "harness.opencode.url";
     private static final String CLAUDE_KEY = "harness.claude.executable";
     private static final String ACP_KEY = "harness.acp.executable";
+    private static final String[] RETENTION_LABELS = {"30 days", "90 days", "365 days", "Never"};
+    private static final int[] RETENTION_DAYS = {30, 90, 365, 0};
 
     private final ScrollPane root = new ScrollPane();
     private final AppState state;
@@ -60,6 +66,16 @@ public class SettingsView {
         new SaveUpdateUrlHandler());
     private final Button checkUpdatesButton = Ui.button("Check now", "secondary-button",
         new CheckUpdatesHandler());
+    private final ComboBox<String> retentionAge = new ComboBox<String>();
+    private final CheckBox retentionPinned =
+        new CheckBox("Also delete pinned conversations");
+    private final Label retentionStatus = Ui.status("Retention has not run yet.");
+    private final Button retentionDryRunButton = Ui.button("Dry run", "secondary-button",
+        new DryRunRetentionHandler());
+    private final Button retentionApplyButton = Ui.button("Apply retention", "primary-button",
+        new ApplyRetentionHandler());
+    private final UiProgress uiProgress = new UiProgress();
+    private final RetentionService retention;
     // A bounded queue keeps repeated saves from accumulating database writes.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
@@ -72,6 +88,12 @@ public class SettingsView {
     public SettingsView(AppState stateValue) {
         this.state = stateValue;
         this.permissionsSection = new PermissionsSection(stateValue);
+        this.retention = new RetentionService(stateValue.getDatabase(),
+            stateValue.getSettings(), stateValue.getDataDirectory());
+        for (int index = 0; index < RETENTION_LABELS.length; index++) {
+            this.retentionAge.getItems().add(RETENTION_LABELS[index]);
+        }
+        this.retentionAge.setValue(RETENTION_LABELS[RETENTION_LABELS.length - 1]);
         ThemeManager.bind(lightTheme, state);
         ThemeManager.bindSystemFollow(systemTheme, state);
         fallback.setSelected(state.getProviders().isFallbackEnabled());
@@ -92,6 +114,7 @@ public class SettingsView {
         FocusSupport.install(checkUpdatesButton, "Check for updates");
         submit(new LoadHarnessTask());
         submit(new LoadUpdateUrlTask());
+        submit(new LoadRetentionTask());
     }
 
     public Parent root() {
@@ -115,6 +138,9 @@ public class SettingsView {
         inner.getChildren().add(new SectionCard("Updates",
             "Checks the configured release manifest. Nothing is downloaded or installed "
             + "automatically.", updates()));
+        inner.getChildren().add(new SectionCard("Data retention",
+            "Delete old local conversations, agent history, crash reports and backups. "
+            + "Nothing is deleted until you confirm the exact count.", retention()));
         inner.getChildren().add(new SectionCard("Data and privacy",
             "No mandatory cloud backend and no telemetry.", privacy()));
         inner.getChildren().add(com.tetherolide.ui.accessibility.KeyboardGuide.build());
@@ -180,6 +206,22 @@ public class SettingsView {
         box.getChildren().add(Ui.muted(
             "A check reads only the manifest. If a newer release is listed, download and "
             + "install it yourself from the published link."));
+        return box;
+    }
+
+    private VBox retention() {
+        VBox box = new VBox(8);
+        HBox ageRow = new HBox(8, new Label("Delete data older than"), retentionAge);
+        box.getChildren().add(ageRow);
+        box.getChildren().add(retentionPinned);
+        HBox buttonRow = new HBox(8, retentionDryRunButton, retentionApplyButton,
+            retentionStatus);
+        HBox.setHgrow(retentionStatus, Priority.ALWAYS);
+        box.getChildren().add(buttonRow);
+        box.getChildren().add(Ui.muted(
+            "Pinned conversations are kept unless you include them. Active agent runs and "
+            + "the newest backup are never deleted. Apply first counts, then asks for "
+            + "confirmation."));
         return box;
     }
 
@@ -529,6 +571,211 @@ public class SettingsView {
             } else {
                 Ui.setStatus(updateResult, this.result.getMessage());
             }
+        }
+    }
+
+    private interface RetentionResultHandler {
+        void onFinished(RetentionService.Report report, String error);
+    }
+
+    private int selectedRetentionDays() {
+        int index = retentionAge.getSelectionModel().getSelectedIndex();
+        if (index < 0 || index >= RETENTION_DAYS.length) {
+            return 0;
+        }
+        return RETENTION_DAYS[index];
+    }
+
+    private static String labelForRetentionDays(int days) {
+        for (int index = 0; index < RETENTION_DAYS.length; index++) {
+            if (RETENTION_DAYS[index] == days) {
+                return RETENTION_LABELS[index];
+            }
+        }
+        return RETENTION_LABELS[RETENTION_LABELS.length - 1];
+    }
+
+    private void startRetention(boolean dryRunValue, RetentionResultHandler next) {
+        int ageDays = selectedRetentionDays();
+        boolean pinned = retentionPinned.isSelected();
+        retentionDryRunButton.setDisable(true);
+        retentionApplyButton.setDisable(true);
+        Ui.setStatus(retentionStatus,
+            dryRunValue ? "Counting what would be deleted..." : "Deleting...");
+        if (!submit(new RetentionTask(dryRunValue, ageDays, pinned, next))) {
+            retentionDryRunButton.setDisable(false);
+            retentionApplyButton.setDisable(false);
+        }
+    }
+
+    private class DryRunRetentionHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            startRetention(true, new RetentionFinished("Dry run"));
+        }
+    }
+
+    private class ApplyRetentionHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            startRetention(true, new ConfirmRetention());
+        }
+    }
+
+    private class RetentionTask implements Runnable {
+        private final boolean dryRunValue;
+        private final int ageDays;
+        private final boolean pinned;
+        private final RetentionResultHandler next;
+
+        RetentionTask(boolean dryRun, int ageDaysValue, boolean includePinnedValue,
+                      RetentionResultHandler nextHandler) {
+            this.dryRunValue = dryRun;
+            this.ageDays = ageDaysValue;
+            this.pinned = includePinnedValue;
+            this.next = nextHandler;
+        }
+
+        public void run() {
+            RetentionService.Report report = null;
+            String error = null;
+            try {
+                if (!this.dryRunValue) {
+                    retention.saveSettings(this.ageDays, this.pinned);
+                }
+                if (this.dryRunValue) {
+                    report = retention.dryRun(this.ageDays, this.pinned,
+                        RetentionService.DEFAULT_CAP, uiProgress);
+                } else {
+                    report = retention.apply(this.ageDays, this.pinned,
+                        RetentionService.DEFAULT_CAP, uiProgress);
+                }
+            } catch (RuntimeException failure) {
+                error = failure.getMessage();
+            }
+            Platform.runLater(new RetentionDelivery(this.next, report, error));
+        }
+    }
+
+    private class RetentionDelivery implements Runnable {
+        private final RetentionResultHandler next;
+        private final RetentionService.Report report;
+        private final String error;
+
+        RetentionDelivery(RetentionResultHandler nextHandler, RetentionService.Report reportValue,
+                          String errorValue) {
+            this.next = nextHandler;
+            this.report = reportValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            retentionDryRunButton.setDisable(false);
+            retentionApplyButton.setDisable(false);
+            this.next.onFinished(this.report, this.error);
+        }
+    }
+
+    private class RetentionFinished implements RetentionResultHandler {
+        private final String label;
+
+        RetentionFinished(String labelValue) {
+            this.label = labelValue;
+        }
+
+        public void onFinished(RetentionService.Report report, String error) {
+            if (error != null) {
+                Ui.setStatusError(retentionStatus, this.label + " failed: " + error);
+            } else if (report.isDryRun()) {
+                Ui.setStatus(retentionStatus, report.describe());
+            } else {
+                Ui.setStatusSuccess(retentionStatus, report.describe());
+            }
+        }
+    }
+
+    private class ConfirmRetention implements RetentionResultHandler {
+        public void onFinished(RetentionService.Report report, String error) {
+            if (error != null) {
+                Ui.setStatusError(retentionStatus, "Counting failed: " + error);
+                return;
+            }
+            if (report.totalDatabaseRows() == 0 && report.getCrashReports() == 0
+                    && report.getBackups() == 0) {
+                Ui.setStatus(retentionStatus, report.describe());
+                return;
+            }
+            Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+            alert.setTitle("Delete old local data?");
+            alert.setHeaderText("This cannot be undone.");
+            alert.setContentText(report.describe() + "\n\nDelete this data now?");
+            ButtonType answer = alert.showAndWait().orElse(ButtonType.CANCEL);
+            if (answer == ButtonType.OK) {
+                startRetention(false, new RetentionFinished("Apply retention"));
+            } else {
+                Ui.setStatus(retentionStatus, "Nothing was deleted.");
+            }
+        }
+    }
+
+    private class LoadRetentionTask implements Runnable {
+        public void run() {
+            try {
+                int age = retention.ageDays();
+                boolean pinned = retention.includePinned();
+                Platform.runLater(new RetentionSettingsLoaded(age, pinned));
+            } catch (RuntimeException error) {
+                Platform.runLater(new RetentionLoadFailed(error.getMessage()));
+            }
+        }
+    }
+
+    private class RetentionSettingsLoaded implements Runnable {
+        private final int ageDays;
+        private final boolean pinned;
+
+        RetentionSettingsLoaded(int ageDaysValue, boolean pinnedValue) {
+            this.ageDays = ageDaysValue;
+            this.pinned = pinnedValue;
+        }
+
+        public void run() {
+            retentionAge.setValue(labelForRetentionDays(this.ageDays));
+            retentionPinned.setSelected(this.pinned);
+        }
+    }
+
+    private class RetentionLoadFailed implements Runnable {
+        private final String error;
+
+        RetentionLoadFailed(String errorValue) {
+            this.error = errorValue;
+        }
+
+        public void run() {
+            Ui.setStatusError(retentionStatus,
+                "Could not load retention settings: " + this.error);
+        }
+    }
+
+    private class UiProgress implements RetentionService.Progress {
+        public void update(String phase, int completed, int total) {
+            Platform.runLater(new ProgressUpdate(phase, completed, total));
+        }
+    }
+
+    private class ProgressUpdate implements Runnable {
+        private final String phase;
+        private final int completed;
+        private final int total;
+
+        ProgressUpdate(String phaseValue, int completedValue, int totalValue) {
+            this.phase = phaseValue;
+            this.completed = completedValue;
+            this.total = totalValue;
+        }
+
+        public void run() {
+            Ui.setStatus(retentionStatus,
+                this.phase + ": " + this.completed + " of " + this.total);
         }
     }
 }
