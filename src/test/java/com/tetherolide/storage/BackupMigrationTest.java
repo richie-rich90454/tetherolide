@@ -23,6 +23,30 @@ public final class BackupMigrationTest {
 
     private Database database;
 
+    private static int manifestSize() throws java.io.IOException {
+        InputStream stream = BackupMigrationTest.class.getResourceAsStream(
+            "/database/migrations/migrations.txt");
+        if (stream == null) {
+            throw new IllegalStateException("migration manifest is missing");
+        }
+        try {
+            java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
+            int count = 0;
+            String line = reader.readLine();
+            while (line != null) {
+                String trimmed = line.trim();
+                if (trimmed.length() > 0 && !trimmed.startsWith("#")) {
+                    count++;
+                }
+                line = reader.readLine();
+            }
+            return count;
+        } finally {
+            stream.close();
+        }
+    }
+
     @AfterEach
     public void tearDown() {
         if (this.database != null) {
@@ -40,7 +64,8 @@ public final class BackupMigrationTest {
         Path backup = service.backup(this.directory.resolve("backups"));
         String version = new String(Files.readAllBytes(backup.resolve(SCHEMA_FILE)),
                 StandardCharsets.UTF_8).trim();
-        Assertions.assertEquals("8", version);
+        // Derived from the manifest so a new migration never leaves this assertion stale.
+        Assertions.assertEquals(Integer.toString(manifestSize()), version);
         Assertions.assertTrue(Files.exists(backup.resolve("manifest.txt")));
     }
 
