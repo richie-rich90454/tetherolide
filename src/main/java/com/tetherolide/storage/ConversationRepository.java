@@ -413,43 +413,43 @@ public final class ConversationRepository {
         }
 
         List<IndexTerm> terms = this.indexTokens(message.getText());
-        for (int index = 0; index < terms.size(); index++) {
-            String term = terms.get(index).getTerm();
-            byte[] termId = null;
-            PreparedStatement lookup = JdbcSupport.prepare(connection,
-                    "SELECT id FROM search_terms WHERE term = ?");
-            try {
-                lookup.setString(1, term);
-                ResultSet result = lookup.executeQuery();
-                if (result.next()) {
-                    termId = result.getBytes(1);
+        PreparedStatement lookup = JdbcSupport.prepare(connection,
+                "SELECT id FROM search_terms WHERE term = ?");
+        PreparedStatement insert = JdbcSupport.prepare(connection,
+                "INSERT INTO search_terms (id, term) VALUES (?, ?)");
+        PreparedStatement posting = JdbcSupport.prepare(connection,
+                "MERGE INTO search_postings (term_id, document_id, position) "
+                + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
+        HashMap<String, byte[]> termIds = new HashMap<String, byte[]>();
+        try {
+            for (int index = 0; index < terms.size(); index++) {
+                String term = terms.get(index).getTerm();
+                byte[] termId = termIds.get(term);
+                if (termId == null) {
+                    lookup.setString(1, term);
+                    ResultSet result = lookup.executeQuery();
+                    if (result.next()) {
+                        termId = result.getBytes(1);
+                    }
+                    result.close();
+                    if (termId == null) {
+                        termId = StorageIds.toBytes(UUID.randomUUID());
+                        insert.setBytes(1, termId);
+                        insert.setString(2, term);
+                        // Executed immediately so a later term in this transaction can find it.
+                        insert.executeUpdate();
+                    }
+                    termIds.put(term, termId);
                 }
-            } finally {
-                lookup.close();
-            }
-            if (termId == null) {
-                termId = StorageIds.toBytes(java.util.UUID.randomUUID());
-                PreparedStatement insert = JdbcSupport.prepare(connection,
-                        "INSERT INTO search_terms (id, term) VALUES (?, ?)");
-                try {
-                    insert.setBytes(1, termId);
-                    insert.setString(2, term);
-                    insert.executeUpdate();
-                } finally {
-                    insert.close();
-                }
-            }
-            PreparedStatement posting = JdbcSupport.prepare(connection,
-                    "MERGE INTO search_postings (term_id, document_id, position) "
-                    + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
-            try {
                 posting.setBytes(1, termId);
                 posting.setBytes(2, documentId);
                 posting.setInt(3, terms.get(index).getPosition());
                 posting.executeUpdate();
-            } finally {
-                posting.close();
             }
+        } finally {
+            closeQuietly(lookup);
+            closeQuietly(insert);
+            closeQuietly(posting);
         }
     }
 

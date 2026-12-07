@@ -16,11 +16,23 @@ public final class SearchService {
 
     private static final int QUERY_TIMEOUT_SECONDS = 30;
     private static final int SNIPPET_LENGTH = 200;
+    private static final int DEFAULT_MAX_CANDIDATES = 5000;
+    private static final long DOCUMENT_COUNT_TTL_MILLIS = 5000L;
 
     private final Database database;
+    private final int maxCandidates;
+    private volatile int cachedDocumentCount;
+    private volatile long cachedDocumentCountAt;
 
     public SearchService(Database database) {
+        this(database, DEFAULT_MAX_CANDIDATES);
+    }
+
+    SearchService(Database database, int maxCandidates) {
         this.database = database;
+        this.maxCandidates = maxCandidates > 0 ? maxCandidates : DEFAULT_MAX_CANDIDATES;
+        this.cachedDocumentCount = 0;
+        this.cachedDocumentCountAt = 0L;
     }
 
     public List<SearchHit> search(SearchQuery query) {
@@ -56,12 +68,13 @@ public final class SearchService {
                     score += this.phraseBonus(parsed.getPhraseTerms(), documentFrequency,
                             documentCount);
                 }
-                String snippet = SnippetGenerator.create(candidate.getText(), weightedTerms,
-                        SNIPPET_LENGTH);
                 ranked.add(new SearchHit(candidate.getDocumentId(), candidate.getConversationId(),
-                        candidate.getRole(), snippet, score, candidate.getCreatedAt()));
+                        candidate.getRole(), "", score, candidate.getCreatedAt()));
             }
-            return this.topPage(ranked, offset, query.getLimit(), window);
+            ArrayList<SearchHit> page = this.topPage(ranked, offset, query.getLimit(), window);
+            // Message text is a CLOB, so it is read only for the hits the caller actually keeps.
+            this.fillSnippets(connection, page, weightedTerms);
+            return page;
         } catch (SQLException error) {
             throw new IllegalStateException("Could not execute indexed search", error);
         } finally {
@@ -70,17 +83,28 @@ public final class SearchService {
     }
 
     private int countDocuments(Connection connection) throws SQLException {
+        long now = System.currentTimeMillis();
+        int cached = this.cachedDocumentCount;
+        long cachedAt = this.cachedDocumentCountAt;
+        // A short TTL keeps repeated UI queries off the full-table COUNT; zero is never cached
+        // so a search issued before the first write still sees new documents.
+        if (cached > 0 && cachedAt != 0L && now - cachedAt < DOCUMENT_COUNT_TTL_MILLIS) {
+            return cached;
+        }
+        int count = 0;
         PreparedStatement statement = prepare(connection,
                 "SELECT COUNT(*) FROM search_documents");
         try {
             ResultSet result = statement.executeQuery();
             if (result.next()) {
-                return result.getInt(1);
+                count = result.getInt(1);
             }
         } finally {
             statement.close();
         }
-        return 0;
+        this.cachedDocumentCount = count;
+        this.cachedDocumentCountAt = now;
+        return count;
     }
 
     private HashMap<UUID, DocumentAccumulator> collectCandidates(Connection connection,
@@ -94,10 +118,11 @@ public final class SearchService {
             }
             placeholders.append('?');
         }
-        // Postings are the driving table, so message text is never scanned in full.
+        // Postings drive the query and the CLOB text is left out; one accumulator per document
+        // aggregates every term position before any text is fetched.
         String sql = "SELECT t.term AS term, p.document_id AS document_id, "
                 + "p.position AS position, d.conversation_id AS conversation_id, "
-                + "d.created_at AS created_at, m.role AS role, m.text AS message_text "
+                + "d.created_at AS created_at, m.role AS role "
                 + "FROM search_postings p "
                 + "JOIN search_terms t ON t.id = p.term_id "
                 + "JOIN search_documents d ON d.id = p.document_id "
@@ -116,12 +141,17 @@ public final class SearchService {
                 }
                 DocumentAccumulator accumulator = candidates.get(documentId);
                 if (accumulator == null) {
+                    // shortcut: the cap keeps memory bounded but can drop a candidate on huge
+                    // result sets; raise it or rank in SQL when recall matters more than memory.
+                    if (candidates.size() >= this.maxCandidates) {
+                        continue;
+                    }
                     accumulator = new DocumentAccumulator(documentId);
                     accumulator.setMetadata(
                             SearchIds.fromBytes(result.getBytes("conversation_id")),
                             result.getString("role"),
                             result.getLong("created_at"),
-                            result.getString("message_text"));
+                            "");
                     candidates.put(documentId, accumulator);
                 }
                 accumulator.add(result.getString("term"), result.getInt("position"));
@@ -130,6 +160,29 @@ public final class SearchService {
             statement.close();
         }
         return candidates;
+    }
+
+    private void fillSnippets(Connection connection, ArrayList<SearchHit> hits,
+            ArrayList<String> weightedTerms) throws SQLException {
+        if (hits.size() == 0) {
+            return;
+        }
+        PreparedStatement statement = prepare(connection, "SELECT text FROM messages WHERE id = ?");
+        try {
+            for (int index = 0; index < hits.size(); index++) {
+                SearchHit hit = hits.get(index);
+                statement.setBytes(1, SearchIds.toBytes(hit.getMessageId()));
+                ResultSet result = statement.executeQuery();
+                String text = "";
+                if (result.next()) {
+                    text = result.getString(1);
+                }
+                result.close();
+                hit.setSnippet(SnippetGenerator.create(text, weightedTerms, SNIPPET_LENGTH));
+            }
+        } finally {
+            statement.close();
+        }
     }
 
     private HashMap<String, Integer> documentFrequencies(

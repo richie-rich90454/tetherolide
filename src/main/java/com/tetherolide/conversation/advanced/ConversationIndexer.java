@@ -6,6 +6,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,46 +42,62 @@ final class ConversationIndexer {
             document.close();
         }
         List<TokenSpan> spans = SearchTokenizer.spans(text);
-        for (int index = 0; index < spans.size(); index++) {
-            TokenSpan span = spans.get(index);
-            byte[] termId = findOrCreateTerm(connection, span.getTerm());
-            PreparedStatement posting = AdvancedJdbc.prepare(connection,
-                    "MERGE INTO search_postings (term_id, document_id, position) "
-                    + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
-            try {
-                posting.setBytes(1, termId);
-                posting.setBytes(2, documentId);
-                posting.setInt(3, index);
-                posting.executeUpdate();
-            } finally {
-                posting.close();
+        PreparedStatement termLookup = AdvancedJdbc.prepare(connection,
+                "SELECT id FROM search_terms WHERE term = ?");
+        PreparedStatement termInsert = AdvancedJdbc.prepare(connection,
+                "INSERT INTO search_terms (id, term) VALUES (?, ?)");
+        PreparedStatement postingMerge = AdvancedJdbc.prepare(connection,
+                "MERGE INTO search_postings (term_id, document_id, position) "
+                + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
+        HashMap<String, byte[]> termIds = new HashMap<String, byte[]>();
+        try {
+            for (int index = 0; index < spans.size(); index++) {
+                TokenSpan span = spans.get(index);
+                byte[] termId = termIds.get(span.getTerm());
+                if (termId == null) {
+                    termId = findOrCreateTerm(termLookup, termInsert, span.getTerm());
+                    termIds.put(span.getTerm(), termId);
+                }
+                postingMerge.setBytes(1, termId);
+                postingMerge.setBytes(2, documentId);
+                postingMerge.setInt(3, index);
+                postingMerge.executeUpdate();
             }
+        } finally {
+            closeQuietly(termLookup);
+            closeQuietly(termInsert);
+            closeQuietly(postingMerge);
         }
     }
 
-    private static byte[] findOrCreateTerm(Connection connection, String term) throws SQLException {
-        PreparedStatement lookup = AdvancedJdbc.prepare(connection,
-                "SELECT id FROM search_terms WHERE term = ?");
-        try {
-            lookup.setString(1, term);
-            ResultSet result = lookup.executeQuery();
-            if (result.next()) {
-                return result.getBytes(1);
-            }
-        } finally {
-            lookup.close();
+    private static byte[] findOrCreateTerm(PreparedStatement lookup, PreparedStatement insert,
+            String term) throws SQLException {
+        lookup.setString(1, term);
+        ResultSet result = lookup.executeQuery();
+        byte[] found = null;
+        if (result.next()) {
+            found = result.getBytes(1);
+        }
+        result.close();
+        if (found != null) {
+            return found;
         }
         byte[] termId = AdvancedIds.toBytes(UUID.randomUUID());
-        PreparedStatement insert = AdvancedJdbc.prepare(connection,
-                "INSERT INTO search_terms (id, term) VALUES (?, ?)");
-        try {
-            insert.setBytes(1, termId);
-            insert.setString(2, term);
-            insert.executeUpdate();
-        } finally {
-            insert.close();
-        }
+        insert.setBytes(1, termId);
+        insert.setString(2, term);
+        // Executed immediately so a later token in this call can find it.
+        insert.executeUpdate();
         return termId;
+    }
+
+    private static void closeQuietly(PreparedStatement statement) {
+        if (statement != null) {
+            try {
+                statement.close();
+            } catch (SQLException ignored) {
+                // A failed close must not hide the original indexing error.
+            }
+        }
     }
 
 }

@@ -10,6 +10,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,9 +24,17 @@ public final class KnowledgeRepository {
     private static final int MAX_TERMS_PER_ITEM = 2048;
     private static final int MAX_TERM_LENGTH = 256;
     private static final int TIMEOUT_SECONDS = 30;
+    private static final int DEFAULT_EXPORT_PAGE_SIZE = 500;
+    private static final int COUNT_CACHE_LIMIT = 64;
 
     private final Database database;
     private final Object writeLock = new Object();
+    private final Object cacheLock = new Object();
+    private final LinkedHashMap<String, Integer> countCache =
+            new LinkedHashMap<String, Integer>();
+    private List<String> cachedTags;
+    private boolean tagsCached;
+    private long cacheVersion;
 
     public KnowledgeRepository(Database database) {
         if (database == null) {
@@ -63,13 +72,19 @@ public final class KnowledgeRepository {
             try {
                 connection = this.database.connection();
                 connection.setAutoCommit(false);
-                for (int index = 0; index < validated.size(); index++) {
-                    KnowledgeItem item = validated.get(index);
-                    item.setUpdatedAt(System.currentTimeMillis());
-                    this.writeItem(connection, item);
-                    this.indexItem(connection, item);
+                IndexWriter writer = new IndexWriter(connection);
+                try {
+                    for (int index = 0; index < validated.size(); index++) {
+                        KnowledgeItem item = validated.get(index);
+                        item.setUpdatedAt(System.currentTimeMillis());
+                        this.writeItem(connection, item);
+                        writer.index(item);
+                    }
+                } finally {
+                    writer.close();
                 }
                 connection.commit();
+                this.invalidateCaches();
             } catch (SQLException error) {
                 this.rollback(connection);
                 throw new IllegalStateException("Could not save knowledge items", error);
@@ -225,6 +240,30 @@ public final class KnowledgeRepository {
     }
 
     public int count(String query, boolean favoritesOnly, boolean archivedOnly, String tag) {
+        String key = String.valueOf(query) + '\u0000' + favoritesOnly + '\u0000'
+            + archivedOnly + '\u0000' + String.valueOf(tag);
+        long version;
+        synchronized (this.cacheLock) {
+            Integer cached = this.countCache.get(key);
+            if (cached != null) {
+                return cached.intValue();
+            }
+            version = this.cacheVersion;
+        }
+        int value = this.readCount(query, favoritesOnly, archivedOnly, tag);
+        synchronized (this.cacheLock) {
+            // A write that committed during the read must win over this stale value.
+            if (version == this.cacheVersion) {
+                if (this.countCache.size() >= COUNT_CACHE_LIMIT) {
+                    this.countCache.clear();
+                }
+                this.countCache.put(key, Integer.valueOf(value));
+            }
+        }
+        return value;
+    }
+
+    private int readCount(String query, boolean favoritesOnly, boolean archivedOnly, String tag) {
         List<String> terms = this.tokens(query);
         String sql = "SELECT COUNT(*) FROM knowledge_entries "
             + this.whereSql(terms, favoritesOnly, archivedOnly, tag);
@@ -248,6 +287,25 @@ public final class KnowledgeRepository {
 
     /** Returns the distinct tags across saved items, ordered case-insensitively. */
     public List<String> tags() {
+        long version;
+        synchronized (this.cacheLock) {
+            if (this.tagsCached) {
+                return new ArrayList<String>(this.cachedTags);
+            }
+            version = this.cacheVersion;
+        }
+        ArrayList<String> result = this.readTags();
+        synchronized (this.cacheLock) {
+            // A write that committed during the read must win over this stale value.
+            if (version == this.cacheVersion) {
+                this.cachedTags = result;
+                this.tagsCached = true;
+            }
+            return new ArrayList<String>(result);
+        }
+    }
+
+    private ArrayList<String> readTags() {
         LinkedHashMap<String, String> unique = new LinkedHashMap<String, String>();
         Connection connection = null;
         try {
@@ -296,6 +354,7 @@ public final class KnowledgeRepository {
         }
         synchronized (this.writeLock) {
             Connection connection = null;
+            IndexWriter writer = null;
             try {
                 connection = this.database.connection();
                 connection.setAutoCommit(false);
@@ -312,14 +371,21 @@ public final class KnowledgeRepository {
                     statement.close();
                 }
                 if (changed > 0) {
-                    this.indexItem(connection, item);
+                    writer = new IndexWriter(connection);
+                    writer.index(item);
                 }
                 connection.commit();
+                if (changed > 0) {
+                    this.invalidateCaches();
+                }
                 return changed > 0;
             } catch (SQLException error) {
                 this.rollback(connection);
                 throw new IllegalStateException("Could not update knowledge item " + item.getId(), error);
             } finally {
+                if (writer != null) {
+                    writer.close();
+                }
                 this.restoreAndClose(connection);
             }
         }
@@ -352,6 +418,7 @@ public final class KnowledgeRepository {
                     entry.close();
                 }
                 connection.commit();
+                this.invalidateCaches();
             } catch (SQLException error) {
                 this.rollback(connection);
                 throw new IllegalStateException("Could not delete knowledge item " + id, error);
@@ -405,14 +472,19 @@ public final class KnowledgeRepository {
                 connection = this.database.connection();
                 PreparedStatement statement = this.prepare(connection,
                     "UPDATE knowledge_entries SET " + column + " = ?, updated_at = ? WHERE id = ?");
+                boolean changed;
                 try {
                     statement.setBoolean(1, value);
                     statement.setLong(2, System.currentTimeMillis());
                     statement.setBytes(3, this.bytes(id));
-                    return statement.executeUpdate() > 0;
+                    changed = statement.executeUpdate() > 0;
                 } finally {
                     statement.close();
                 }
+                if (changed) {
+                    this.invalidateCaches();
+                }
+                return changed;
             } catch (SQLException error) {
                 throw new IllegalStateException("Could not update knowledge item " + id, error);
             } finally {
@@ -468,72 +540,133 @@ public final class KnowledgeRepository {
         return "updated_at";
     }
 
-    private void indexItem(Connection connection, KnowledgeItem item) throws SQLException {
-        byte[] documentId = this.bytes(item.getId());
-        PreparedStatement clear = this.prepare(connection,
-            "DELETE FROM search_postings WHERE document_id = ?");
-        try {
-            clear.setBytes(1, documentId);
-            clear.executeUpdate();
-        } finally {
-            clear.close();
+    /** Receives items one at a time so a library export never materializes the whole table. */
+    public interface ExportSink {
+        void accept(KnowledgeItem item);
+    }
+
+    /**
+     * Streams active items in the same order as {@code listAll}, page by page.
+     *
+     * <p>Callers that build an export document should append inside the sink instead of
+     * collecting the items first.</p>
+     */
+    public void exportAll(int pageSize, ExportSink sink) {
+        if (sink == null) {
+            throw new IllegalArgumentException("Export sink is required");
         }
-        PreparedStatement document = this.prepare(connection,
-            "MERGE INTO search_documents (id, document_type, conversation_id, message_id, title, "
-            + "created_at) KEY(id) VALUES (?, 'knowledge', NULL, NULL, ?, ?)");
-        try {
-            document.setBytes(1, documentId);
-            document.setString(2, item.getTitle());
-            document.setLong(3, item.getCreatedAt());
-            document.executeUpdate();
-        } finally {
-            document.close();
-        }
-        StringBuilder content = new StringBuilder(item.getTitle()).append(' ').append(item.getText());
-        List<String> tags = item.getTags();
-        for (int index = 0; index < tags.size(); index++) {
-            content.append(' ').append(tags.get(index));
-        }
-        List<String> terms = this.tokens(content.toString());
-        for (int index = 0; index < terms.size(); index++) {
-            byte[] termId = this.termId(connection, terms.get(index));
-            PreparedStatement posting = this.prepare(connection,
-                "MERGE INTO search_postings (term_id, document_id, position) "
-                + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
-            try {
-                posting.setBytes(1, termId);
-                posting.setBytes(2, documentId);
-                posting.setInt(3, index);
-                posting.executeUpdate();
-            } finally {
-                posting.close();
+        int size = pageSize > 0 ? pageSize : DEFAULT_EXPORT_PAGE_SIZE;
+        int offset = 0;
+        while (true) {
+            List<KnowledgeItem> page = this.list(false, false, null, "updated", false, size, offset);
+            for (int index = 0; index < page.size(); index++) {
+                sink.accept(page.get(index));
             }
+            if (page.size() < size) {
+                return;
+            }
+            offset += size;
         }
     }
 
-    private byte[] termId(Connection connection, String term) throws SQLException {
-        PreparedStatement lookup = this.prepare(connection,
-            "SELECT id FROM search_terms WHERE term = ?");
-        try {
-            lookup.setString(1, term);
-            ResultSet result = lookup.executeQuery();
-            if (result.next()) {
-                return result.getBytes(1);
+    private void invalidateCaches() {
+        synchronized (this.cacheLock) {
+            this.cacheVersion++;
+            this.tagsCached = false;
+            this.cachedTags = null;
+            this.countCache.clear();
+        }
+    }
+
+    /** Reuses one prepared statement per shape and caches term ids for the transaction. */
+    private final class IndexWriter {
+
+        private final PreparedStatement postingDelete;
+        private final PreparedStatement documentMerge;
+        private final PreparedStatement termLookup;
+        private final PreparedStatement termInsert;
+        private final PreparedStatement postingMerge;
+        private final HashMap<String, byte[]> termIds;
+
+        IndexWriter(Connection connection) throws SQLException {
+            this.postingDelete = KnowledgeRepository.this.prepare(connection,
+                "DELETE FROM search_postings WHERE document_id = ?");
+            this.documentMerge = KnowledgeRepository.this.prepare(connection,
+                "MERGE INTO search_documents (id, document_type, conversation_id, message_id, "
+                + "title, created_at) KEY(id) VALUES (?, 'knowledge', NULL, NULL, ?, ?)");
+            this.termLookup = KnowledgeRepository.this.prepare(connection,
+                "SELECT id FROM search_terms WHERE term = ?");
+            this.termInsert = KnowledgeRepository.this.prepare(connection,
+                "INSERT INTO search_terms (id, term) VALUES (?, ?)");
+            this.postingMerge = KnowledgeRepository.this.prepare(connection,
+                "MERGE INTO search_postings (term_id, document_id, position) "
+                + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
+            this.termIds = new HashMap<String, byte[]>();
+        }
+
+        void index(KnowledgeItem item) throws SQLException {
+            byte[] documentId = KnowledgeRepository.this.bytes(item.getId());
+            this.postingDelete.setBytes(1, documentId);
+            this.postingDelete.executeUpdate();
+            this.documentMerge.setBytes(1, documentId);
+            this.documentMerge.setString(2, item.getTitle());
+            this.documentMerge.setLong(3, item.getCreatedAt());
+            this.documentMerge.executeUpdate();
+            StringBuilder content =
+                new StringBuilder(item.getTitle()).append(' ').append(item.getText());
+            List<String> tags = item.getTags();
+            for (int index = 0; index < tags.size(); index++) {
+                content.append(' ').append(tags.get(index));
             }
-        } finally {
-            lookup.close();
+            List<String> terms = KnowledgeRepository.this.tokens(content.toString());
+            for (int index = 0; index < terms.size(); index++) {
+                byte[] termId = this.termId(terms.get(index));
+                this.postingMerge.setBytes(1, termId);
+                this.postingMerge.setBytes(2, documentId);
+                this.postingMerge.setInt(3, index);
+                this.postingMerge.executeUpdate();
+            }
         }
-        byte[] created = this.bytes(Ids.newId());
-        PreparedStatement insert = this.prepare(connection,
-            "INSERT INTO search_terms (id, term) VALUES (?, ?)");
-        try {
-            insert.setBytes(1, created);
-            insert.setString(2, term);
-            insert.executeUpdate();
-        } finally {
-            insert.close();
+
+        private byte[] termId(String term) throws SQLException {
+            byte[] cached = this.termIds.get(term);
+            if (cached != null) {
+                return cached;
+            }
+            this.termLookup.setString(1, term);
+            ResultSet result = this.termLookup.executeQuery();
+            byte[] found = null;
+            if (result.next()) {
+                found = result.getBytes(1);
+            }
+            result.close();
+            if (found == null) {
+                found = KnowledgeRepository.this.bytes(Ids.newId());
+                this.termInsert.setBytes(1, found);
+                this.termInsert.setString(2, term);
+                this.termInsert.executeUpdate();
+            }
+            this.termIds.put(term, found);
+            return found;
         }
-        return created;
+
+        void close() {
+            closeStatement(this.postingDelete);
+            closeStatement(this.documentMerge);
+            closeStatement(this.termLookup);
+            closeStatement(this.termInsert);
+            closeStatement(this.postingMerge);
+        }
+    }
+
+    private static void closeStatement(PreparedStatement statement) {
+        if (statement != null) {
+            try {
+                statement.close();
+            } catch (SQLException ignored) {
+                // A failed close must not hide the original repository error.
+            }
+        }
     }
 
     private KnowledgeItem readItem(ResultSet result) throws SQLException {
