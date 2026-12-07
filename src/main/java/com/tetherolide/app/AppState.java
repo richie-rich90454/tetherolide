@@ -38,6 +38,7 @@ import com.tetherolide.tool.SimpleToolRegistry;
 import com.tetherolide.tool.Tool;
 import com.tetherolide.tool.ToolBase;
 import com.tetherolide.tool.ToolRegistry;
+import com.tetherolide.update.UpdateService;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -75,6 +76,7 @@ public class AppState {
     private final PromptPresetStore promptPresets;
     private final TokenizerRegistry tokenizers;
     private final PluginRegistry plugins;
+    private final UpdateService updates;
     private final TaskExecutor executor;
     private final List<String> recoveryNotices = new ArrayList<String>();
     private String theme = "dark";
@@ -125,6 +127,8 @@ public class AppState {
         } catch (java.io.IOException error) {
             settings.put("plugin.load.error", error.getMessage());
         }
+        // Construct only: a check is user-initiated so startup stays local and fast.
+        this.updates = new UpdateService(settings, UpdateService.currentVersion());
         this.executor = RuntimeProfile.detect().createExecutor();
         diagnostics.setSources(new LocalDiagnosticsSources());
         this.theme = settings.get("theme", "dark");
@@ -244,6 +248,10 @@ public class AppState {
 
     public TaskExecutor getExecutor() {
         return executor;
+    }
+
+    public UpdateService getUpdates() {
+        return updates;
     }
 
     public ConversationExporter getConversationExporter() {

@@ -7,6 +7,8 @@ import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.theme.ThemeManager;
+import com.tetherolide.update.UpdateCheckResult;
+import com.tetherolide.update.UpdateService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -48,10 +50,22 @@ public class SettingsView {
     private final Label harnessError = Ui.status("");
     private final Button saveButton = Ui.button("Save harness settings", "primary-button",
         new SaveHarnessHandler());
+    private final TextField updateUrlField = new TextField();
+    private final Label updateUrlStatus = Ui.status("No update manifest URL is configured.");
+    private final Label updateVersionLabel = Ui.muted("");
+    private final Label updateResult = Ui.status("No update check has run.");
+    private final Button saveUpdateUrlButton = Ui.button("Save update URL", "primary-button",
+        new SaveUpdateUrlHandler());
+    private final Button checkUpdatesButton = Ui.button("Check now", "secondary-button",
+        new CheckUpdatesHandler());
     // A bounded queue keeps repeated saves from accumulating database writes.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
         new UiThreadFactory("settings"), new ThreadPoolExecutor.AbortPolicy());
+    // A separate pool so a slow manifest check never blocks a settings save.
+    private final ThreadPoolExecutor updateBackground = new ThreadPoolExecutor(1, 1, 0L,
+        TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(2),
+        new UiThreadFactory("updates"), new ThreadPoolExecutor.AbortPolicy());
 
     public SettingsView(AppState stateValue) {
         this.state = stateValue;
@@ -67,8 +81,14 @@ public class SettingsView {
         openCodeField.setPromptText("OpenCode server URL");
         claudeField.setPromptText("Path to the Claude Code executable");
         acpField.setPromptText("Path to the ACP executable");
+        updateUrlField.getStyleClass().add("text-field");
+        updateUrlField.setPromptText("https://example.com/update-manifest.txt");
+        updateVersionLabel.setText("Current version: "
+            + state.getUpdates().getCurrentVersion());
         FocusSupport.install(saveButton, "Save harness settings");
+        FocusSupport.install(checkUpdatesButton, "Check for updates");
         submit(new LoadHarnessTask());
+        submit(new LoadUpdateUrlTask());
     }
 
     public Parent root() {
@@ -86,6 +106,9 @@ public class SettingsView {
             routing()));
         inner.getChildren().add(new SectionCard("Optional harnesses",
             "Paths and URLs are stored locally. Restart to register any change.", harnesses()));
+        inner.getChildren().add(new SectionCard("Updates",
+            "Checks the configured release manifest. Nothing is downloaded or installed "
+            + "automatically.", updates()));
         inner.getChildren().add(new SectionCard("Data and privacy",
             "No mandatory cloud backend and no telemetry.", privacy()));
         inner.getChildren().add(com.tetherolide.ui.accessibility.KeyboardGuide.build());
@@ -137,9 +160,30 @@ public class SettingsView {
         return grid;
     }
 
+    private VBox updates() {
+        VBox box = new VBox(8);
+        HBox urlRow = new HBox(8, updateUrlField, saveUpdateUrlButton);
+        HBox.setHgrow(updateUrlField, Priority.ALWAYS);
+        box.getChildren().add(new Label("Manifest URL"));
+        box.getChildren().add(urlRow);
+        box.getChildren().add(updateUrlStatus);
+        box.getChildren().add(updateVersionLabel);
+        HBox checkRow = new HBox(8, checkUpdatesButton, updateResult);
+        HBox.setHgrow(updateResult, Priority.ALWAYS);
+        box.getChildren().add(checkRow);
+        box.getChildren().add(Ui.muted(
+            "A check reads only the manifest. If a newer release is listed, download and "
+            + "install it yourself from the published link."));
+        return box;
+    }
+
+    /** Manifest URL rules shared with the update service; blank clears the setting. */
+    static String validateUpdateUrl(String value) {
+        return UpdateService.validateManifestUrl(value);
+    }
+
     /** Returns the first validation problem, or null when every harness value is usable. */
-    static String validateHarness(String codex, String openCode, String claude, String acp) {
-        if (validateUrl(openCode) != null) {
+    static String validateHarness(String codex, String openCode, String claude, String acp) {        if (validateUrl(openCode) != null) {
             return "OpenCode URL " + validateUrl(openCode);
         }
         if (validateExecutable(codex) != null) {
@@ -338,6 +382,147 @@ public class SettingsView {
 
         public void run() {
             Ui.setStatusError(saveStatus, this.error);
+        }
+    }
+
+    private class SaveUpdateUrlHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String value = updateUrlField.getText().trim();
+            String problem = validateUpdateUrl(value);
+            if (problem != null) {
+                markField(updateUrlField, true);
+                Ui.setStatusError(updateUrlStatus, "Update manifest URL " + problem + ".");
+                return;
+            }
+            markField(updateUrlField, false);
+            saveUpdateUrlButton.setDisable(true);
+            Ui.setStatus(updateUrlStatus, "Saving...");
+            if (!submit(new SaveUpdateUrlTask(value))) {
+                saveUpdateUrlButton.setDisable(false);
+            }
+        }
+    }
+
+    private class CheckUpdatesHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            checkUpdatesButton.setDisable(true);
+            Ui.setStatus(updateResult, "Checking the release manifest...");
+            try {
+                updateBackground.execute(new CheckUpdatesTask());
+            } catch (RejectedExecutionException error) {
+                checkUpdatesButton.setDisable(false);
+                Ui.setStatusError(updateResult,
+                    "A check is already pending; try again shortly.");
+            }
+        }
+    }
+
+    // SettingRepository reads and writes a database row, so it stays off the JavaFX thread.
+    private class LoadUpdateUrlTask implements Runnable {
+        public void run() {
+            try {
+                String url = state.getUpdates().getManifestUrl();
+                Platform.runLater(new UpdateUrlLoaded(url, null));
+            } catch (Exception error) {
+                Platform.runLater(new UpdateUrlLoaded("",
+                    "Could not load the update URL: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class UpdateUrlLoaded implements Runnable {
+        private final String url;
+        private final String error;
+
+        UpdateUrlLoaded(String urlValue, String errorValue) {
+            this.url = urlValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            updateUrlField.setText(this.url);
+            if (this.error != null) {
+                Ui.setStatusError(updateUrlStatus, this.error);
+            } else if (this.url.length() == 0) {
+                Ui.setStatus(updateUrlStatus, "No update manifest URL is configured.");
+            } else {
+                Ui.setStatus(updateUrlStatus, "Configured URL: " + this.url);
+            }
+        }
+    }
+
+    private class SaveUpdateUrlTask implements Runnable {
+        private final String url;
+
+        SaveUpdateUrlTask(String urlValue) {
+            this.url = urlValue;
+        }
+
+        public void run() {
+            try {
+                state.getSettings().put(UpdateService.MANIFEST_URL_KEY, this.url);
+                Platform.runLater(new UpdateUrlSaved(this.url, null));
+            } catch (Exception error) {
+                Platform.runLater(new UpdateUrlSaved(this.url, error.getMessage()));
+            }
+        }
+    }
+
+    private class UpdateUrlSaved implements Runnable {
+        private final String url;
+        private final String error;
+
+        UpdateUrlSaved(String urlValue, String errorValue) {
+            this.url = urlValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            saveUpdateUrlButton.setDisable(false);
+            if (this.error != null) {
+                Ui.setStatusError(updateUrlStatus, "Could not save: " + this.error);
+            } else if (this.url.length() == 0) {
+                Ui.setStatusSuccess(updateUrlStatus,
+                    "Cleared. Update checks are now disabled.");
+            } else {
+                Ui.setStatusSuccess(updateUrlStatus, "Configured URL: " + this.url);
+            }
+        }
+    }
+
+    // The network call and manifest parsing run here, never on the JavaFX thread.
+    private class CheckUpdatesTask implements Runnable {
+        public void run() {
+            UpdateCheckResult result;
+            try {
+                result = state.getUpdates().check();
+            } catch (RuntimeException error) {
+                result = UpdateCheckResult.unavailable(
+                    state.getUpdates().getCurrentVersion(),
+                    "Update check failed: " + error.getMessage());
+            }
+            Platform.runLater(new UpdateCheckFinished(result));
+        }
+    }
+
+    private class UpdateCheckFinished implements Runnable {
+        private final UpdateCheckResult result;
+
+        UpdateCheckFinished(UpdateCheckResult resultValue) {
+            this.result = resultValue;
+        }
+
+        public void run() {
+            checkUpdatesButton.setDisable(false);
+            UpdateCheckResult.Status status = this.result.getStatus();
+            if (status == UpdateCheckResult.Status.AVAILABLE
+                    || status == UpdateCheckResult.Status.UP_TO_DATE) {
+                Ui.setStatusSuccess(updateResult, this.result.getMessage());
+            } else if (status == UpdateCheckResult.Status.UNAVAILABLE) {
+                Ui.setStatusError(updateResult, this.result.getMessage());
+            } else {
+                Ui.setStatus(updateResult, this.result.getMessage());
+            }
         }
     }
 }
