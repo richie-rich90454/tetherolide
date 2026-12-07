@@ -7,3 +7,4 @@ V5__model_capability_knowledge.sql
 V6__model_metadata.sql
 V7__checkpoint_idempotency.sql
 V8__workspace_schema.sql
+V9__hot_query_indexes.sql
