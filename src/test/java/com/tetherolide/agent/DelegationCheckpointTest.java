@@ -65,8 +65,10 @@ public final class DelegationCheckpointTest {
         Assertions.assertEquals(AgentState.COMPLETED, parent.getState());
         Assertions.assertEquals(1, store.childrenOf(parent.getId()).size(),
             "a resume replayed an already delegated child");
-        Assertions.assertTrue(store.countEvents(parent.getId(), "delegation_recovered") >= 1);
-        Assertions.assertTrue(store.countEvents(parent.getId(), "skipped_duplicate") >= 1);
+        Assertions.assertTrue(store.countEvents(parent.getId(), "delegation_recovered") >= 1,
+            "the resumed run must rebuild the delegation from its checkpoint");
+        Assertions.assertEquals(1, store.countEvents(parent.getId(), "delegation_submitted"),
+            "the resumed run must not submit the child again");
     }
 
     private static AgentRequest request(AgentRun run, DelegatingAdapter adapter) {
@@ -251,3 +253,4 @@ public final class DelegationCheckpointTest {
         }
     }
 }
+

@@ -90,7 +90,7 @@ public final class BackupMigrationTest {
 
         Database restored = new Database(restoredDirectory);
         try {
-            Assertions.assertEquals(8, countVersions(restored));
+            Assertions.assertEquals(SchemaExpectations.versionCount(), countVersions(restored));
             Assertions.assertEquals("legacy-dark",
                     new SettingRepository(restored).get("theme", "missing"));
         } finally {
@@ -120,7 +120,7 @@ public final class BackupMigrationTest {
         this.database = new Database(this.directory.resolve("database"));
         ClassLoader original = Thread.currentThread().getContextClassLoader();
         try {
-            Thread.currentThread().setContextClassLoader(new NineMigrationsLoader(original));
+            Thread.currentThread().setContextClassLoader(new FutureMigrationsLoader(original));
             this.database.migrate();
         } finally {
             Thread.currentThread().setContextClassLoader(original);
@@ -129,13 +129,13 @@ public final class BackupMigrationTest {
                 this.directory.resolve("attachments"));
         Path backup = service.backup(this.directory.resolve("backups"));
         // Hide the newer version from the manifest so only the restored database reveals it.
-        rewriteSchemaVersion(backup, 8);
+        rewriteSchemaVersion(backup, SchemaExpectations.versionCount());
 
         Path target = this.directory.resolve("newer-database-target");
         IllegalStateException error = Assertions.assertThrows(IllegalStateException.class,
                 new RestoreAction(service, backup, target));
-        Assertions.assertTrue(error.getMessage().contains("Restored backup schema version 9"),
-                error.getMessage());
+        Assertions.assertTrue(error.getMessage().contains("Restored backup schema version "
+                + (SchemaExpectations.versionCount() + 1)), error.getMessage());
         Assertions.assertFalse(Files.exists(target));
     }
 
@@ -196,55 +196,37 @@ public final class BackupMigrationTest {
         }
     }
 
-    private static final class NineMigrationsLoader extends ClassLoader {
+    /** Exposes one migration beyond the shipped manifest to simulate a newer database. */
+    private static final class FutureMigrationsLoader extends ClassLoader {
 
-        NineMigrationsLoader(ClassLoader parent) {
+        FutureMigrationsLoader(ClassLoader parent) {
             super(parent);
         }
 
         @Override
         public InputStream getResourceAsStream(String name) {
+            int future = SchemaExpectations.versionCount() + 1;
+            String futureFile = "V" + future + "__future.sql";
             if ("database/migrations/migrations.txt".equals(name)) {
-                StringBuilder manifest = new StringBuilder();
-                for (int version = 1; version <= 9; version++) {
-                    if (version == 9) {
-                        manifest.append("V9__fake.sql\n");
-                    } else {
-                        manifest.append("V").append(version).append("__").append(nameOf(version))
-                                .append(".sql\n");
-                    }
+                InputStream real = super.getResourceAsStream(name);
+                if (real == null) {
+                    return null;
                 }
-                return new ByteArrayInputStream(manifest.toString().getBytes(StandardCharsets.UTF_8));
+                String base;
+                try {
+                    base = new String(real.readAllBytes(), StandardCharsets.UTF_8);
+                    real.close();
+                } catch (java.io.IOException error) {
+                    return null;
+                }
+                return new ByteArrayInputStream(
+                    (base + futureFile + "\n").getBytes(StandardCharsets.UTF_8));
             }
-            if ("database/migrations/V9__fake.sql".equals(name)) {
-                return new ByteArrayInputStream(new byte[0]);
+            if (("database/migrations/" + futureFile).equals(name)) {
+                return new ByteArrayInputStream(
+                    "CREATE TABLE future_probe (id INT);".getBytes(StandardCharsets.UTF_8));
             }
             return super.getResourceAsStream(name);
-        }
-
-        private static String nameOf(int version) {
-            if (version == 1) {
-                return "initial";
-            }
-            if (version == 2) {
-                return "knowledge";
-            }
-            if (version == 3) {
-                return "projects";
-            }
-            if (version == 4) {
-                return "knowledge_library_state";
-            }
-            if (version == 5) {
-                return "model_capability_knowledge";
-            }
-            if (version == 6) {
-                return "model_metadata";
-            }
-            if (version == 7) {
-                return "checkpoint_idempotency";
-            }
-            return "workspace_schema";
         }
     }
 

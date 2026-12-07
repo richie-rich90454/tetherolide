@@ -30,8 +30,8 @@ public class ChatFlowWiringTest {
     public void chatToolsUseWorkspaceScopeAndExplicitPermissionChecks() throws IOException {
         String source = new String(Files.readAllBytes(Paths.get(
             "src/main/java/com/tetherolide/ui/chat/ChatView.java")), StandardCharsets.UTF_8);
-        Assertions.assertTrue(source.contains("state.toolsFor(workspace)"));
-        Assertions.assertTrue(source.contains("ChatToolRunner.toolSchemas(tools, adapter)"));
+        Assertions.assertTrue(source.contains("state.toolsFor(setup.workspace)"));
+        Assertions.assertTrue(source.contains("ChatToolRunner.toolSchemas(setup.tools, setup.adapter)"));
         Assertions.assertTrue(source.contains("new ChatApprovalHandler(state, cancelRequested)"));
         Assertions.assertTrue(source.contains("state.getPermissions()"));
         Assertions.assertTrue(source.contains("updateToolAvailability()"));
@@ -48,3 +48,5 @@ public class ChatFlowWiringTest {
         Assertions.assertTrue(source.contains("addTypedToolMessage(message, previousUserText"));
     }
 }
+
+

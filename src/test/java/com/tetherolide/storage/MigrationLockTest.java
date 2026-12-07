@@ -62,7 +62,7 @@ public final class MigrationLockTest {
                 "must wait for the configured timeout, waited " + elapsedMillis + "ms");
 
         this.database.migrate();
-        Assertions.assertEquals(8, this.versionRows(), "migration must succeed after release");
+        Assertions.assertEquals(SchemaExpectations.versionCount(), this.versionRows(), "migration must succeed after release");
     }
 
     @Test
@@ -96,3 +96,5 @@ public final class MigrationLockTest {
         }
     }
 }
+
+

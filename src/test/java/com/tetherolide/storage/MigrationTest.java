@@ -47,7 +47,7 @@ public final class MigrationTest {
             try {
                 ResultSet result = history.executeQuery();
                 Assertions.assertTrue(result.next());
-                Assertions.assertEquals(11, result.getInt(1));
+                Assertions.assertEquals(SchemaExpectations.versionCount(), result.getInt(1));
             } finally {
                 history.close();
             }
@@ -139,3 +139,4 @@ public final class MigrationTest {
         return buffer.array();
     }
 }
+

@@ -50,7 +50,7 @@ public final class MigrationRecoveryTest {
 
         this.database.migrate();
 
-        Assertions.assertEquals(8, this.versionRows());
+        Assertions.assertEquals(SchemaExpectations.versionCount(), this.versionRows());
         Assertions.assertEquals(1, this.interruptedEvents(1),
                 "the partial V1 state must record one diagnostic event");
 
@@ -77,7 +77,7 @@ public final class MigrationRecoveryTest {
 
         this.database.migrate();
 
-        Assertions.assertEquals(8, this.versionRows());
+        Assertions.assertEquals(SchemaExpectations.versionCount(), this.versionRows());
         Assertions.assertEquals(1, this.interruptedEvents(7),
                 "V7's existing index without a version row must be detected");
     }
@@ -98,7 +98,7 @@ public final class MigrationRecoveryTest {
         Assertions.assertFalse(first.isAlive(), "first migrator did not finish");
         Assertions.assertFalse(second.isAlive(), "second migrator did not finish");
         Assertions.assertEquals(0, failures.size(), "migrator failed: " + failures);
-        Assertions.assertEquals(8, this.versionRows());
+        Assertions.assertEquals(SchemaExpectations.versionCount(), this.versionRows());
         Assertions.assertEquals(0, this.interruptedEvents(1),
                 "a clean concurrent run must not look interrupted");
     }
@@ -152,3 +152,5 @@ public final class MigrationRecoveryTest {
         }
     }
 }
+
+

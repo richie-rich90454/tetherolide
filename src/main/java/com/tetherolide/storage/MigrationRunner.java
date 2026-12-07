@@ -403,7 +403,8 @@ public final class MigrationRunner {
             }
             if (character == '\'') {
                 if (inQuote && index + 1 < sql.length() && sql.charAt(index + 1) == '\'') {
-                    current.append(character);
+                    // An escaped quote stays inside the literal and must be kept verbatim.
+                    current.append(character).append(character);
                     index++;
                 } else {
                     inQuote = !inQuote;
