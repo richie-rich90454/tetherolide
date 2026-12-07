@@ -14,6 +14,10 @@ import java.util.UUID;
 /** Reads conversation and message rows into ordered field maps. */
 final class ConversationRows {
 
+    static final int MAX_MODEL_ID_CHARS = 256;
+    static final int MAX_PROVIDER_ACCOUNT_CHARS = 64;
+    static final int MAX_FINISH_REASON_CHARS = 64;
+
     private ConversationRows() {
     }
 
@@ -53,8 +57,9 @@ final class ConversationRows {
         ArrayList<Map<String, String>> messages = new ArrayList<Map<String, String>>();
         PreparedStatement statement = AdvancedJdbc.prepare(connection,
                 "SELECT id, sequence_no, parent_message_id, role, text, content_version, "
-                + "content_json, created_at FROM messages WHERE conversation_id = ? "
-                + "ORDER BY sequence_no ASC");
+                + "content_json, created_at, model_id, provider_account_id, prompt_tokens, "
+                + "completion_tokens, cached_tokens, latency_millis, finish_reason "
+                + "FROM messages WHERE conversation_id = ? ORDER BY sequence_no ASC");
         try {
             statement.setBytes(1, AdvancedIds.toBytes(conversationId));
             ResultSet result = statement.executeQuery();
@@ -69,6 +74,13 @@ final class ConversationRows {
                 fields.put("contentVersion", Integer.toString(result.getInt("content_version")));
                 fields.put("contentJson", text(result.getString("content_json")));
                 fields.put("createdAt", Long.toString(result.getLong("created_at")));
+                fields.put("modelId", text(result.getString("model_id")));
+                fields.put("providerAccountId", text(result.getString("provider_account_id")));
+                fields.put("promptTokens", Long.toString(result.getLong("prompt_tokens")));
+                fields.put("completionTokens", Long.toString(result.getLong("completion_tokens")));
+                fields.put("cachedTokens", Long.toString(result.getLong("cached_tokens")));
+                fields.put("latencyMillis", Long.toString(result.getLong("latency_millis")));
+                fields.put("finishReason", text(result.getString("finish_reason")));
                 messages.add(fields);
             }
             return messages;
@@ -82,5 +94,14 @@ final class ConversationRows {
             return "";
         }
         return value;
+    }
+
+    /** Keeps a metadata string inside its column: null reads as unknown, long values truncate. */
+    static String bounded(String value, int maxChars) {
+        String safe = text(value);
+        if (safe.length() <= maxChars) {
+            return safe;
+        }
+        return safe.substring(0, maxChars);
     }
 }

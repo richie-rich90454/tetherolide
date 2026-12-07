@@ -163,6 +163,14 @@ public final class ConversationExporter {
                 (int) this.parseLong(fields.get("contentVersion"), 1L));
         generator.writeStringField("contentJson", this.text(fields.get("contentJson")));
         generator.writeNumberField("createdAt", this.parseLong(fields.get("createdAt"), 0L));
+        generator.writeStringField("modelId", this.text(fields.get("modelId")));
+        generator.writeStringField("providerAccountId", this.text(fields.get("providerAccountId")));
+        generator.writeNumberField("promptTokens", this.parseLong(fields.get("promptTokens"), 0L));
+        generator.writeNumberField("completionTokens",
+                this.parseLong(fields.get("completionTokens"), 0L));
+        generator.writeNumberField("cachedTokens", this.parseLong(fields.get("cachedTokens"), 0L));
+        generator.writeNumberField("latencyMillis", this.parseLong(fields.get("latencyMillis"), 0L));
+        generator.writeStringField("finishReason", this.text(fields.get("finishReason")));
         UUID messageId = Ids.parse(this.text(fields.get("id")));
         this.writeParts(connection, generator, messageId);
         this.writeAttachments(connection, generator, messageId);
@@ -263,8 +271,10 @@ public final class ConversationExporter {
             long createdAt = this.parseLong(fields.get("createdAt"), System.currentTimeMillis());
             PreparedStatement statement = AdvancedJdbc.prepare(connection,
                     "INSERT INTO messages (id, conversation_id, sequence_no, parent_message_id, "
-                    + "role, text, content_version, content_json, created_at) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    + "role, text, content_version, content_json, created_at, model_id, "
+                    + "provider_account_id, prompt_tokens, completion_tokens, cached_tokens, "
+                    + "latency_millis, finish_reason) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             try {
                 statement.setBytes(1, AdvancedIds.toBytes(messageId));
                 statement.setBytes(2, AdvancedIds.toBytes(conversationId));
@@ -275,6 +285,16 @@ public final class ConversationExporter {
                 statement.setInt(7, (int) this.parseLong(fields.get("contentVersion"), 1L));
                 statement.setString(8, this.text(fields.get("contentJson")));
                 statement.setLong(9, createdAt);
+                statement.setString(10, ConversationRows.bounded(fields.get("modelId"),
+                        ConversationRows.MAX_MODEL_ID_CHARS));
+                statement.setString(11, ConversationRows.bounded(fields.get("providerAccountId"),
+                        ConversationRows.MAX_PROVIDER_ACCOUNT_CHARS));
+                statement.setLong(12, this.parseLong(fields.get("promptTokens"), 0L));
+                statement.setLong(13, this.parseLong(fields.get("completionTokens"), 0L));
+                statement.setLong(14, this.parseLong(fields.get("cachedTokens"), 0L));
+                statement.setLong(15, this.parseLong(fields.get("latencyMillis"), 0L));
+                statement.setString(16, ConversationRows.bounded(fields.get("finishReason"),
+                        ConversationRows.MAX_FINISH_REASON_CHARS));
                 statement.executeUpdate();
             } finally {
                 statement.close();
