@@ -93,9 +93,13 @@ final class ProviderHttp {
         return target;
     }
 
-    /** Builds an error from the status code alone; response bodies can echo credentials. */
-    static IOException httpError(int statusCode) {
-        return new IOException("HTTP " + statusCode);
+    /** Builds a normalized error from the status code alone; bodies can echo credentials. */
+    static ProviderFailure httpError(int statusCode) {
+        return new ProviderFailure(ProviderErrorKind.fromStatus(statusCode), statusCode);
+    }
+
+    static long now() {
+        return System.currentTimeMillis();
     }
 
     static HttpResponse<InputStream> send(HttpRequest request) throws IOException {

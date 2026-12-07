@@ -12,6 +12,7 @@ import com.tetherolide.lab.ModelLabService;
 import com.tetherolide.lab.PromptPreset;
 import com.tetherolide.lab.PromptPresetStore;
 import com.tetherolide.lab.SideResult;
+import com.tetherolide.provider.ProviderHealth;
 import com.tetherolide.storage.AccountRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
@@ -46,6 +47,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -97,6 +99,8 @@ public class ModelsView {
     private final Button addManualButton;
     private final Button refreshCatalogButton = Ui.button("Refresh", "subtle-button",
         new RefreshCatalogHandler());
+    private final Button refreshHealthButton = Ui.button("Check health", "subtle-button",
+        new RefreshHealthHandler());
 
     public ModelsView(AppState stateValue) {
         this.state = stateValue;
@@ -158,7 +162,7 @@ public class ModelsView {
     }
 
     public Parent root() {
-        HBox filterRow = new HBox(8, filter, refreshCatalogButton);
+        HBox filterRow = new HBox(8, filter, refreshCatalogButton, refreshHealthButton);
         HBox.setHgrow(filter, Priority.ALWAYS);
         VBox catalogContent = new VBox(10, filterRow, listArea);
         VBox.setVgrow(listArea, Priority.ALWAYS);
@@ -378,6 +382,87 @@ public class ModelsView {
         return id.contains(text);
     }
 
+    /**
+     * One-line health label with the provider message when it is not healthy.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static String healthLabel(ProviderHealth health) {
+        if (health == null) {
+            return "unknown";
+        }
+        String message = health.getMessage() == null ? "" : health.getMessage();
+        if (ProviderHealth.HEALTHY.equals(health.getState())) {
+            return "healthy";
+        }
+        if (ProviderHealth.UNHEALTHY.equals(health.getState())) {
+            return message.length() == 0 ? "unhealthy" : "unhealthy: " + message;
+        }
+        return message.length() == 0 ? "unknown" : "unknown: " + message;
+    }
+
+    /**
+     * Normalized capability summary; only explicitly reported capabilities are
+     * listed so an unknown value is never presented as support.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static String capabilitySummary(ModelCapabilities capabilities) {
+        if (capabilities == null) {
+            return "no capabilities reported";
+        }
+        ArrayList<String> parts = new ArrayList<String>();
+        addCapability(parts, "streaming", capabilities.isStreaming(),
+            capabilities.isStreamingKnown());
+        addCapability(parts, "tools", capabilities.isTools(), capabilities.isToolsKnown());
+        addCapability(parts, "structured output", capabilities.isStructuredOutput(),
+            capabilities.isStructuredOutputKnown());
+        addCapability(parts, "reasoning", capabilities.isReasoning(),
+            capabilities.isReasoningKnown());
+        addCapability(parts, "vision", capabilities.isVision(), capabilities.isVisionKnown());
+        addCapability(parts, "prompt caching", capabilities.isPromptCaching(),
+            capabilities.isPromptCachingKnown());
+        addCapability(parts, "audio", capabilities.isAudio(), capabilities.isAudioKnown());
+        addCapability(parts, "video", capabilities.isVideo(), capabilities.isVideoKnown());
+        addCapability(parts, "document", capabilities.isDocument(),
+            capabilities.isDocumentKnown());
+        if (parts.size() == 0) {
+            return "no capabilities reported";
+        }
+        StringBuilder result = new StringBuilder();
+        for (int index = 0; index < parts.size(); index++) {
+            if (index > 0) {
+                result.append(", ");
+            }
+            result.append(parts.get(index));
+        }
+        return result.toString();
+    }
+
+    private static void addCapability(ArrayList<String> target, String name, boolean value,
+                                      boolean known) {
+        if (known && value) {
+            target.add(name);
+        }
+    }
+
+    private ProviderHealth healthFor(ModelDescriptor model) {
+        if (model == null || state.getProviders() == null) {
+            return null;
+        }
+        UUID accountId = accountId(model.getAccountId());
+        return state.getProviders().lastHealth(accountId);
+    }
+
+    private static UUID accountId(String value) {
+        if (value == null || value.length() == 0) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value);
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
     private String label(ModelDescriptor model) {
         return model.getProviderId() + " / " + model.getId();
     }
@@ -433,6 +518,9 @@ public class ModelsView {
             text(model.getOutputPricePerMillion())));
         detailArea.getChildren().add(value("Pricing currency", text(model.getPricingCurrency())));
         detailArea.getChildren().add(value("Availability", text(model.getAvailabilityStatus())));
+        detailArea.getChildren().add(value("Provider health", healthLabel(healthFor(model))));
+        detailArea.getChildren().add(value("Capability summary",
+            capabilitySummary(capabilities)));
         detailArea.getChildren().add(value("Streaming", reported(capabilities.isStreaming(),
             capabilities.isStreamingKnown())));
         detailArea.getChildren().add(value("Tools", reported(capabilities.isTools(),
@@ -663,6 +751,63 @@ public class ModelsView {
         public void handle(ActionEvent event) {
             Ui.setStatus(status, "Reloading the model catalog...");
             submit(new LoadCatalogTask());
+        }
+    }
+
+    private class RefreshHealthHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            ArrayList<ProviderAccount> snapshot = new ArrayList<ProviderAccount>();
+            snapshot.addAll(accounts);
+            if (snapshot.size() == 0) {
+                Ui.setStatus(status, "Add a provider account before checking health.");
+                return;
+            }
+            Ui.setStatus(status, "Checking provider health...");
+            refreshHealthButton.setDisable(true);
+            if (!submit(new CheckHealthTask(snapshot))) {
+                refreshHealthButton.setDisable(false);
+            }
+        }
+    }
+
+    private class CheckHealthTask implements Runnable {
+
+        private final ArrayList<ProviderAccount> targets;
+
+        CheckHealthTask(ArrayList<ProviderAccount> snapshot) {
+            this.targets = snapshot;
+        }
+
+        public void run() {
+            // Health probes perform network I/O, so they never run on the JavaFX thread.
+            String failure = null;
+            for (int index = 0; index < targets.size(); index++) {
+                try {
+                    state.getProviders().checkHealth(targets.get(index).getId());
+                } catch (Exception error) {
+                    failure = error.getMessage() == null ? error.toString() : error.getMessage();
+                }
+            }
+            Platform.runLater(new HealthChecked(failure));
+        }
+    }
+
+    private class HealthChecked implements Runnable {
+
+        private final String failure;
+
+        HealthChecked(String message) {
+            this.failure = message;
+        }
+
+        public void run() {
+            refreshHealthButton.setDisable(false);
+            if (failure != null) {
+                Ui.setStatusError(status, "Health check failed: " + failure);
+                return;
+            }
+            Ui.setStatusSuccess(status, "Provider health updated.");
+            showDetail(list.getSelectionModel().getSelectedItem());
         }
     }
 

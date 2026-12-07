@@ -7,6 +7,8 @@ import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.Json;
 import com.tetherolide.provider.ProviderAdapter;
+import com.tetherolide.provider.ProviderHealth;
+import com.tetherolide.provider.ProviderHealthCheck;
 import com.tetherolide.provider.ProviderProfiles;
 import com.tetherolide.provider.StreamListener;
 import com.tetherolide.provider.auth.OAuthConfig;
@@ -14,6 +16,8 @@ import com.tetherolide.provider.auth.OAuthSession;
 import com.tetherolide.security.CredentialStore;
 import com.tetherolide.storage.AccountRepository;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,8 @@ public class ProviderService {
         new HashMap<String, ProviderAdapter>();
     private final Map<String, OAuthSession> oauthSessions =
         new HashMap<String, OAuthSession>();
+    private final Map<String, ProviderHealth> accountHealth =
+        new java.util.concurrent.ConcurrentHashMap<String, ProviderHealth>();
     private boolean fallbackEnabled;
     private String lastRoutingNote;
 
@@ -66,6 +72,45 @@ public class ProviderService {
 
     public String getLastRoutingNote() {
         return lastRoutingNote;
+    }
+
+    /** Records the most recent health observation for one account. */
+    public void recordHealth(UUID accountId, ProviderHealth health) {
+        if (accountId == null || health == null) {
+            return;
+        }
+        accountHealth.put(accountId.toString(), health);
+    }
+
+    /** Returns the last recorded health, or an unknown state when never checked. */
+    public ProviderHealth lastHealth(UUID accountId) {
+        if (accountId == null) {
+            return ProviderHealth.unknown("No account selected", 0);
+        }
+        ProviderHealth health = accountHealth.get(accountId.toString());
+        if (health == null) {
+            return ProviderHealth.unknown("Not checked yet", 0);
+        }
+        return health;
+    }
+
+    /** Probes one account, records the result and returns it. */
+    public ProviderHealth checkHealth(UUID accountId) throws Exception {
+        ProviderAccount account = accounts.find(accountId);
+        if (account == null) {
+            throw new java.io.IOException("Account was not found");
+        }
+        ProviderAdapter adapter = adapter(account);
+        ProviderHealth health;
+        if (adapter instanceof ProviderHealthCheck) {
+            health = ((ProviderHealthCheck) adapter).health(account)
+                .toCompletableFuture().get(30, TimeUnit.SECONDS);
+        } else {
+            health = ProviderHealth.unknown("Adapter does not support health checks",
+                System.currentTimeMillis());
+        }
+        recordHealth(accountId, health);
+        return health;
     }
 
     public ProviderAccount addAccount(String providerId, String name, String endpoint,
@@ -287,8 +332,16 @@ public class ProviderService {
             return 0;
         }
         ProviderAdapter adapter = adapter(account);
-        List<ModelDescriptor> models = adapter.discoverModels(account)
-            .toCompletableFuture().get(30, TimeUnit.SECONDS);
+        List<ModelDescriptor> models;
+        try {
+            models = adapter.discoverModels(account)
+                .toCompletableFuture().get(30, TimeUnit.SECONDS);
+            recordHealth(accountId, ProviderHealth.healthy(System.currentTimeMillis()));
+        } catch (Exception error) {
+            recordHealth(accountId, ProviderHealth.unhealthy(
+                error.getMessage(), System.currentTimeMillis()));
+            throw error;
+        }
         Map<String, ModelDescriptor> advertised = new HashMap<String, ModelDescriptor>();
         for (int index = 0; index < models.size(); index++) {
             advertised.put(models.get(index).getId(), models.get(index));
@@ -321,25 +374,252 @@ public class ProviderService {
     }
 
     public String resolveModel(ProviderAccount account, String requestedId) {
+        return resolveModel(account, requestedId, new RoutingRequirements());
+    }
+
+    /**
+     * Resolves a requested model. Substitution only happens when fallback was
+     * explicitly enabled; candidates are ranked by modality, tools, context,
+     * health, locality, preference and finally cost when pricing is known.
+     */
+    public String resolveModel(ProviderAccount account, String requestedId,
+                               RoutingRequirements requirements) {
         lastRoutingNote = "";
         if (account == null || requestedId == null || requestedId.length() == 0) {
             return requestedId;
         }
+        RoutingRequirements wanted = requirements == null ? new RoutingRequirements() : requirements;
         List<ModelDescriptor> available = models(account.getId());
         for (int index = 0; index < available.size(); index++) {
             if (requestedId.equals(available.get(index).getId())) {
                 return requestedId;
             }
         }
-        if (fallbackEnabled && available.size() > 0) {
-            String replacement = available.get(0).getId();
+        List<ModelDescriptor> ranked = rankCandidates(available, wanted);
+        if (fallbackEnabled && ranked.size() > 0) {
+            String replacement = ranked.get(0).getId();
             lastRoutingNote = "Requested model unavailable; used " + replacement
-                + " under the configured fallback policy.";
+                + " under the configured fallback policy (ranked by modality, tools, context,"
+                + " health, locality, preference, cost).";
             return replacement;
         }
         lastRoutingNote = "Requested model was not found in the discovered catalog; "
             + "sending the identifier verbatim to the provider.";
         return requestedId;
+    }
+
+    private List<ModelDescriptor> rankCandidates(List<ModelDescriptor> available,
+                                                 RoutingRequirements requirements) {
+        ArrayList<RankedCandidate> ranked = new ArrayList<RankedCandidate>();
+        for (int index = 0; index < available.size(); index++) {
+            ModelDescriptor model = available.get(index);
+            if ("unavailable".equals(model.getAvailabilityStatus())) {
+                continue;
+            }
+            ranked.add(rank(model, requirements));
+        }
+        Collections.sort(ranked, new CandidateComparator());
+        ArrayList<ModelDescriptor> result = new ArrayList<ModelDescriptor>();
+        for (int index = 0; index < ranked.size(); index++) {
+            result.add(ranked.get(index).model);
+        }
+        return result;
+    }
+
+    private RankedCandidate rank(ModelDescriptor model, RoutingRequirements requirements) {
+        RankedCandidate candidate = new RankedCandidate();
+        candidate.model = model;
+        candidate.modality = modalityScore(model, requirements.getRequiredInputModality());
+        candidate.tools = toolsScore(model, requirements.isRequireTools());
+        candidate.context = contextScore(model, requirements.getRequiredContextTokens());
+        candidate.health = healthScore(model);
+        candidate.local = requirements.isPreferLocal() && !isLocal(model) ? 1 : 0;
+        String preferred = requirements.getPreferredModelId();
+        candidate.preference = preferred.length() > 0 && !preferred.equals(model.getId()) ? 1 : 0;
+        candidate.cost = costScore(model);
+        return candidate;
+    }
+
+    private int modalityScore(ModelDescriptor model, String required) {
+        if (required == null || required.length() == 0) {
+            return 0;
+        }
+        String modalities = model.getInputModalities();
+        if (containsModality(modalities, required)) {
+            return 0;
+        }
+        return modalities.length() == 0 ? 1 : 2;
+    }
+
+    private boolean containsModality(String list, String wanted) {
+        if (list == null || list.length() == 0) {
+            return false;
+        }
+        String[] parts = list.split(",");
+        for (int index = 0; index < parts.length; index++) {
+            if (wanted.equalsIgnoreCase(parts[index].trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int toolsScore(ModelDescriptor model, boolean required) {
+        if (!required) {
+            return 0;
+        }
+        com.tetherolide.domain.ModelCapabilities capabilities = model.getCapabilities();
+        if (capabilities.isToolsKnown()) {
+            return capabilities.isTools() ? 0 : 2;
+        }
+        return 1;
+    }
+
+    private int contextScore(ModelDescriptor model, long required) {
+        if (required <= 0) {
+            return 0;
+        }
+        return model.getContextWindow() >= required ? 0 : 1;
+    }
+
+    private int healthScore(ModelDescriptor model) {
+        UUID accountId = parseId(model.getAccountId());
+        ProviderHealth health = lastHealth(accountId);
+        if (health.isHealthy()) {
+            return 0;
+        }
+        return ProviderHealth.UNKNOWN.equals(health.getState()) ? 1 : 2;
+    }
+
+    private UUID parseId(String value) {
+        if (value == null || value.length() == 0) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private boolean isLocal(ModelDescriptor model) {
+        UUID accountId = parseId(model.getAccountId());
+        if (accountId == null) {
+            return false;
+        }
+        ProviderAccount account = accounts.find(accountId);
+        if (account == null || account.getEndpoint() == null) {
+            return false;
+        }
+        String endpoint = account.getEndpoint().toLowerCase();
+        return endpoint.contains("localhost") || endpoint.contains("127.0.0.1")
+            || endpoint.contains("0.0.0.0") || endpoint.contains("[::1]");
+    }
+
+    private double costScore(ModelDescriptor model) {
+        String price = model.getInputPricePerMillion();
+        if (price == null || price.length() == 0) {
+            return Double.MAX_VALUE;
+        }
+        try {
+            return Double.parseDouble(price.trim());
+        } catch (NumberFormatException unknown) {
+            return Double.MAX_VALUE;
+        }
+    }
+
+    /** Optional constraints and preferences for transparent model routing. */
+    public static final class RoutingRequirements {
+
+        private String requiredInputModality = "";
+        private long requiredContextTokens;
+        private boolean requireTools;
+        private boolean preferLocal;
+        private String preferredModelId = "";
+
+        public String getRequiredInputModality() {
+            return requiredInputModality;
+        }
+
+        public void setRequiredInputModality(String value) {
+            this.requiredInputModality = value == null ? "" : value;
+        }
+
+        public long getRequiredContextTokens() {
+            return requiredContextTokens;
+        }
+
+        public void setRequiredContextTokens(long value) {
+            this.requiredContextTokens = value;
+        }
+
+        public boolean isRequireTools() {
+            return requireTools;
+        }
+
+        public void setRequireTools(boolean value) {
+            this.requireTools = value;
+        }
+
+        public boolean isPreferLocal() {
+            return preferLocal;
+        }
+
+        public void setPreferLocal(boolean value) {
+            this.preferLocal = value;
+        }
+
+        public String getPreferredModelId() {
+            return preferredModelId;
+        }
+
+        public void setPreferredModelId(String value) {
+            this.preferredModelId = value == null ? "" : value;
+        }
+    }
+
+    private static final class RankedCandidate {
+
+        private ModelDescriptor model;
+        private int modality;
+        private int tools;
+        private int context;
+        private int health;
+        private int local;
+        private int preference;
+        private double cost;
+    }
+
+    /** Orders by the documented routing criteria, cheapest only as a last tie-break. */
+    private static final class CandidateComparator implements Comparator<RankedCandidate> {
+
+        public int compare(RankedCandidate left, RankedCandidate right) {
+            int result = Integer.compare(left.modality, right.modality);
+            if (result != 0) {
+                return result;
+            }
+            result = Integer.compare(left.tools, right.tools);
+            if (result != 0) {
+                return result;
+            }
+            result = Integer.compare(left.context, right.context);
+            if (result != 0) {
+                return result;
+            }
+            result = Integer.compare(left.health, right.health);
+            if (result != 0) {
+                return result;
+            }
+            result = Integer.compare(left.local, right.local);
+            if (result != 0) {
+                return result;
+            }
+            result = Integer.compare(left.preference, right.preference);
+            if (result != 0) {
+                return result;
+            }
+            return Double.compare(left.cost, right.cost);
+        }
     }
 
     public InferenceHandle execute(com.tetherolide.provider.InferenceRequest request,

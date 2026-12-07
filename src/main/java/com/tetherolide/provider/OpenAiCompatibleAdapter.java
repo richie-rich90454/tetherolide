@@ -25,7 +25,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 /** OpenAI Chat Completions protocol, including compatible hosted and local endpoints. */
-public final class OpenAiCompatibleAdapter implements ProviderAdapter {
+public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderHealthCheck {
 
     private final ProviderDescriptor descriptor;
     private final CredentialStore credentials;
@@ -56,6 +56,10 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
     public CompletionStage<ModelCapabilities> capabilities(ProviderAccount account, String modelId) {
         return CompletableFuture.supplyAsync(new CapabilitiesSupplier(account, modelId),
                 ProviderHttp.executor());
+    }
+
+    public CompletionStage<ProviderHealth> health(ProviderAccount account) {
+        return CompletableFuture.supplyAsync(new HealthSupplier(account), ProviderHttp.executor());
     }
 
     public InferenceHandle execute(InferenceRequest request, StreamListener listener) {
@@ -189,6 +193,10 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
                 return finish;
             }
             Map<String, String> root = Json.object(data);
+            String error = root.get("error");
+            if (error != null && error.startsWith("{")) {
+                throw normalizedError(error);
+            }
             String choices = root.get("choices");
             if (choices != null && choices.length() > 0) {
                 List<String> entries = Json.elements(choices);
@@ -246,6 +254,10 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
                               StreamListener listener) throws IOException {
         Map<String, String> root = Json.object(
                 ProviderHttp.limitedText(stream, 32 * 1024 * 1024));
+        String error = root.get("error");
+        if (error != null && error.startsWith("{")) {
+            throw normalizedError(error);
+        }
         String finish = "";
         String choices = root.get("choices");
         if (choices != null && choices.length() > 0) {
@@ -293,6 +305,15 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
         return finish;
     }
 
+    private ProviderFailure normalizedError(String errorJson) throws IOException {
+        Map<String, String> fields = Json.object(errorJson);
+        String code = fields.get("code");
+        if (code == null || code.length() == 0) {
+            code = fields.get("type");
+        }
+        return new ProviderFailure(ProviderErrorKind.fromCode(code));
+    }
+
     private void emitUsage(String usageJson, HttpInferenceHandle handle,
                            StreamListener listener) throws IOException {
         if (usageJson == null || usageJson.length() == 0) {
@@ -333,6 +354,24 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
                 return null;
             } catch (IOException error) {
                 throw new CompletionException(error);
+            }
+        }
+    }
+
+    private final class HealthSupplier implements Supplier<ProviderHealth> {
+
+        private final ProviderAccount account;
+
+        HealthSupplier(ProviderAccount value) {
+            this.account = value;
+        }
+
+        public ProviderHealth get() {
+            try {
+                fetchModels(account);
+                return ProviderHealth.healthy(ProviderHttp.now());
+            } catch (IOException error) {
+                return ProviderHealth.unhealthy(error.getMessage(), ProviderHttp.now());
             }
         }
     }

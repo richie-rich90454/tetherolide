@@ -311,5 +311,54 @@
     "modelsPath": "/v1/models",
     "metadataJson": "{\"requiresEndpoint\":true}",
     "builtIn": true
+  },
+  {
+    "id": "openai-responses",
+    "displayName": "OpenAI Responses API",
+    "protocol": "openai-responses",
+    "baseUrl": "https://api.openai.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"responsesPath\":\"/v1/responses\"}",
+    "builtIn": true
+  },
+  {
+    "id": "google-gemini-native",
+    "displayName": "Google Gemini (native API)",
+    "protocol": "gemini",
+    "baseUrl": "https://generativelanguage.googleapis.com",
+    "authType": "api-key",
+    "modelsPath": "/v1beta/models",
+    "metadataJson": "{\"apiVersion\":\"v1beta\",\"authHeader\":\"x-goog-api-key\"}",
+    "builtIn": true
+  },
+  {
+    "id": "cohere-openai-compat",
+    "displayName": "Cohere (OpenAI compatibility)",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.cohere.ai",
+    "authType": "api-key",
+    "modelsPath": "/compatibility/v1/models",
+    "metadataJson": "{\"chatPath\":\"/compatibility/v1/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "upstage",
+    "displayName": "Upstage",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.upstage.ai",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "builtIn": true
+  },
+  {
+    "id": "custom-generic-http",
+    "displayName": "Custom generic HTTP mapping",
+    "protocol": "generic-http",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"requestTemplate\":\"{\\\"model\\\":${model},\\\"messages\\\":${messages},\\\"tools\\\":${tools},\\\"temperature\\\":${temperature},\\\"max_tokens\\\":${maxTokens},\\\"stream\\\":${stream}}\",\"responseType\":\"sse\",\"fields\":{\"text\":\"choices.0.message.content\",\"textDelta\":\"choices.0.delta.content\",\"toolCall\":\"choices.0.delta.tool_calls\",\"toolCallIndex\":\"index\",\"toolCallId\":\"id\",\"toolCallName\":\"function.name\",\"toolCallArguments\":\"function.arguments\",\"usagePrompt\":\"usage.prompt_tokens\",\"usageCompletion\":\"usage.completion_tokens\",\"usageCached\":\"usage.prompt_tokens_details.cached_tokens\",\"finish\":\"choices.0.finish_reason\",\"error\":\"error.message\",\"errorCode\":\"error.code\"}}",
+    "builtIn": true
   }
 ]

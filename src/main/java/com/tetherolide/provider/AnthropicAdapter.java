@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
 /** Anthropic Messages protocol with streaming events and cache accounting. */
-public final class AnthropicAdapter implements ProviderAdapter {
+public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCheck {
 
     private static final String VERSION = "2023-06-01";
     private static final String MODELS_PATH = "/v1/models";
@@ -56,6 +56,10 @@ public final class AnthropicAdapter implements ProviderAdapter {
     public CompletionStage<ModelCapabilities> capabilities(ProviderAccount account, String modelId) {
         return CompletableFuture.supplyAsync(new CapabilitiesSupplier(account, modelId),
                 ProviderHttp.executor());
+    }
+
+    public CompletionStage<ProviderHealth> health(ProviderAccount account) {
+        return CompletableFuture.supplyAsync(new HealthSupplier(account), ProviderHttp.executor());
     }
 
     public InferenceHandle execute(InferenceRequest request, StreamListener listener) {
@@ -227,11 +231,11 @@ public final class AnthropicAdapter implements ProviderAdapter {
                 continue;
             }
             String type = event.getType();
+            Map<String, String> root = Json.object(data);
             if ("error".equals(type)) {
                 // Why: an adversarial provider can echo credentials into a stream event.
-                throw new IOException("Anthropic stream error");
+                throw streamFailure(root);
             }
-            Map<String, String> root = Json.object(data);
             if ("message_start".equals(type)) {
                 String message = root.get("message");
                 if (message != null && message.length() > 0) {
@@ -293,6 +297,20 @@ public final class AnthropicAdapter implements ProviderAdapter {
         }
         ToolCallEmitter.emit(tools, toolOrder, handle, listener);
         return finish;
+    }
+
+    private ProviderFailure streamFailure(Map<String, String> root) throws IOException {
+        String errorJson = root.get("error");
+        String code = "";
+        if (errorJson != null && errorJson.startsWith("{")) {
+            Map<String, String> fields = Json.object(errorJson);
+            code = fields.get("type");
+            if (code == null || code.length() == 0) {
+                code = fields.get("code");
+            }
+        }
+        // The provider message is never copied: it can contain prompt or key text.
+        return new ProviderFailure(ProviderErrorKind.fromCode(code));
     }
 
     private String decodeJson(InputStream stream, HttpInferenceHandle handle,
@@ -377,6 +395,29 @@ public final class AnthropicAdapter implements ProviderAdapter {
                 return null;
             } catch (IOException error) {
                 throw new CompletionException(error);
+            }
+        }
+    }
+
+    private final class HealthSupplier implements Supplier<ProviderHealth> {
+
+        private final ProviderAccount account;
+
+        HealthSupplier(ProviderAccount value) {
+            this.account = value;
+        }
+
+        public ProviderHealth get() {
+            try {
+                String secret = ProviderHttp.secret(credentials, account);
+                if (secret.length() == 0) {
+                    return ProviderHealth.unhealthy(
+                            "Account has no credential reference", ProviderHttp.now());
+                }
+                requestModels(account, secret);
+                return ProviderHealth.healthy(ProviderHttp.now());
+            } catch (IOException error) {
+                return ProviderHealth.unhealthy(error.getMessage(), ProviderHttp.now());
             }
         }
     }

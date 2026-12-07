@@ -2,8 +2,11 @@ package com.tetherolide.app;
 
 import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.provider.AnthropicAdapter;
+import com.tetherolide.provider.GeminiAdapter;
+import com.tetherolide.provider.GenericHttpAdapter;
 import com.tetherolide.provider.OllamaAdapter;
 import com.tetherolide.provider.OpenAiCompatibleAdapter;
+import com.tetherolide.provider.OpenAiResponsesAdapter;
 import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.security.CredentialStore;
 
@@ -21,6 +24,15 @@ public final class ProviderRouter {
         }
         if ("ollama".equals(protocol)) {
             return new OllamaAdapter(descriptor, credentials);
+        }
+        if ("openai-responses".equals(protocol)) {
+            return new OpenAiResponsesAdapter(descriptor, credentials);
+        }
+        if ("gemini".equals(protocol)) {
+            return new GeminiAdapter(descriptor, credentials);
+        }
+        if ("generic-http".equals(protocol)) {
+            return new GenericHttpAdapter(descriptor, credentials);
         }
         return new OpenAiCompatibleAdapter(descriptor, credentials);
     }

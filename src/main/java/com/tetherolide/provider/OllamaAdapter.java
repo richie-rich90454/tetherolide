@@ -24,7 +24,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 /** Ollama native chat protocol with newline-delimited JSON streaming. */
-public final class OllamaAdapter implements ProviderAdapter {
+public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck {
 
     private static final String TAGS_PATH = "/api/tags";
     private static final String CHAT_PATH = "/api/chat";
@@ -55,6 +55,10 @@ public final class OllamaAdapter implements ProviderAdapter {
     public CompletionStage<ModelCapabilities> capabilities(ProviderAccount account, String modelId) {
         return CompletableFuture.supplyAsync(new CapabilitiesSupplier(account, modelId),
                 ProviderHttp.executor());
+    }
+
+    public CompletionStage<ProviderHealth> health(ProviderAccount account) {
+        return CompletableFuture.supplyAsync(new HealthSupplier(account), ProviderHttp.executor());
     }
 
     public InferenceHandle execute(InferenceRequest request, StreamListener listener) {
@@ -228,6 +232,24 @@ public final class OllamaAdapter implements ProviderAdapter {
                 return null;
             } catch (IOException error) {
                 throw new CompletionException(error);
+            }
+        }
+    }
+
+    private final class HealthSupplier implements Supplier<ProviderHealth> {
+
+        private final ProviderAccount account;
+
+        HealthSupplier(ProviderAccount value) {
+            this.account = value;
+        }
+
+        public ProviderHealth get() {
+            try {
+                fetchModels(account);
+                return ProviderHealth.healthy(ProviderHttp.now());
+            } catch (IOException error) {
+                return ProviderHealth.unhealthy(error.getMessage(), ProviderHttp.now());
             }
         }
     }
