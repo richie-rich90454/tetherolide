@@ -10,6 +10,8 @@ import java.util.List;
 /** Runs an explicit executable and argument list without a shell. */
 public final class TerminalTool extends ToolBase {
 
+    private static final int MAX_ENVIRONMENT_ARGUMENTS = 16;
+
     public TerminalTool(Path workspace) {
         super(workspace);
     }
@@ -25,29 +27,58 @@ public final class TerminalTool extends ToolBase {
     public String inputSchemaJson() {
         return "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},"
                 + "\"executable\":{\"type\":\"string\"},\"arg0\":{\"type\":\"string\"},"
-                + "\"timeout\":{\"type\":\"string\"}},\"required\":[]}";
+                + "\"timeout\":{\"type\":\"string\"},\"cwd\":{\"type\":\"string\"},"
+                + "\"env0\":{\"type\":\"string\"}},\"required\":[]}";
     }
 
     public ToolResult execute(String argumentsJson) {
+        Plan plan = plan(argumentsJson);
+        if (plan.failure != null) {
+            return plan.failure;
+        }
+        CommandOutput output = CommandRunner.start(this.workspace, plan.argv, plan.options).await();
+        return result(output, plan.timeout);
+    }
+
+    /** Starts the command and returns a handle so another thread can cancel it. */
+    public CommandExecution start(String argumentsJson) {
+        return start(argumentsJson, null);
+    }
+
+    /** Starts the command with an optional live output sink. */
+    public CommandExecution start(String argumentsJson, OutputSink sink) {
+        Plan plan = plan(argumentsJson);
+        if (plan.failure != null) {
+            return CommandExecution.failed(plan.failure.getError(), plan.timeout);
+        }
+        plan.options.setSink(sink);
+        return CommandRunner.start(this.workspace, plan.argv, plan.options);
+    }
+
+    private Plan plan(String argumentsJson) {
+        Plan plan = new Plan();
         Arguments arguments;
         try {
             arguments = Arguments.parse(argumentsJson);
         } catch (IOException error) {
-            return badArguments(error.getMessage());
+            plan.failure = badArguments(error.getMessage());
+            return plan;
         }
-        List<String> argv = new ArrayList<String>();
         String command = arguments.require("command");
         if (command != null) {
             if (PathGuard.hasShellRisk(command)) {
-                return ToolResult.failure("shell metacharacters are not accepted; use explicit arguments");
+                plan.failure = ToolResult.failure(
+                        "shell metacharacters are not accepted; use explicit arguments");
+                return plan;
             }
-            argv.addAll(CommandLine.tokenize(command));
+            plan.argv.addAll(CommandLine.tokenize(command));
         } else {
             String executable = arguments.require("executable");
             if (executable == null) {
-                return badArguments("command or executable is required");
+                plan.failure = badArguments("command or executable is required");
+                return plan;
             }
-            argv.add(executable);
+            plan.argv.add(executable);
         }
         for (int index = 0; index < 256; index++) {
             String extra = arguments.get("arg" + index);
@@ -55,16 +86,41 @@ public final class TerminalTool extends ToolBase {
                 break;
             }
             if (PathGuard.hasShellRisk(extra)) {
-                return ToolResult.failure("shell metacharacters are not accepted; use plain arguments");
+                plan.failure = ToolResult.failure(
+                        "shell metacharacters are not accepted; use plain arguments");
+                return plan;
             }
-            argv.add(extra);
+            plan.argv.add(extra);
         }
-        if (argv.isEmpty()) {
-            return badArguments("no executable was supplied");
+        if (plan.argv.isEmpty()) {
+            plan.failure = badArguments("no executable was supplied");
+            return plan;
         }
-        int timeout = arguments.integer("timeout", 30, 120);
-        CommandOutput output = CommandRunner.run(this.workspace, argv, timeout);
-        return result(output, timeout);
+        plan.timeout = arguments.integer("timeout", 30, 120);
+        plan.options.setTimeoutSeconds(plan.timeout);
+        String directory = arguments.get("cwd");
+        if (directory != null && directory.length() > 0) {
+            plan.options.setWorkingDirectory(directory);
+        }
+        for (int index = 0; index < MAX_ENVIRONMENT_ARGUMENTS; index++) {
+            String entry = arguments.get("env" + index);
+            if (entry == null) {
+                break;
+            }
+            int equals = entry.indexOf('=');
+            if (equals <= 0) {
+                plan.failure = badArguments("env" + index + " must be NAME=VALUE");
+                return plan;
+            }
+            try {
+                plan.options.putEnvironment(entry.substring(0, equals),
+                        entry.substring(equals + 1));
+            } catch (IllegalArgumentException error) {
+                plan.failure = badArguments(error.getMessage());
+                return plan;
+            }
+        }
+        return plan;
     }
 
     private ToolResult result(CommandOutput output, int timeout) {
@@ -83,5 +139,20 @@ public final class TerminalTool extends ToolBase {
         ToolResult success = ToolResult.success(output.getOutput());
         success.setDataJson(data);
         return success;
+    }
+
+    /** Parsed command request shared by execute and start. */
+    private static final class Plan {
+
+        private final List<String> argv;
+        private final CommandOptions options;
+        private int timeout;
+        private ToolResult failure;
+
+        private Plan() {
+            this.argv = new ArrayList<String>();
+            this.options = new CommandOptions();
+            this.timeout = 30;
+        }
     }
 }
