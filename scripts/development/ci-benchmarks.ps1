@@ -8,15 +8,15 @@
 
 $ErrorActionPreference = "Stop"
 
-$tests = "ComplexityBenchmarkTest,MemoryBenchmarkTest,DatabaseBenchmarkTest,BudgetProbeTest,MemoryBudgetProbe"
+$tests = "ComplexityBenchmarkTest,MemoryBenchmarkTest,DatabaseBenchmarkTest,BudgetProbeTest,MemoryBudgetProbe,StartupBenchmarkTest,AgentThroughputBenchmarkTest,StreamingThroughputBenchmarkTest,AttachmentProcessingBenchmarkTest,AllocationGcBenchmarkTest,OverheadAttributionBenchmarkTest,WarmIdleBenchmarkTest"
 
 if ($IsWindows -or $env:OS -eq "Windows_NT") {
-    & .\mvnw.cmd -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true"
+    & .\mvnw.cmd -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true" "-Dtetherolide.benchmark.enabled=true"
 }
 else {
     # Keep bash as the executable and pass ./mvnw as its argument. A combined
     # command string is interpreted as one unresolvable command name by pwsh.
-    & bash ./mvnw -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true"
+    & bash ./mvnw -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true" "-Dtetherolide.benchmark.enabled=true"
 }
 if ($LASTEXITCODE -ne 0) {
     throw "Benchmark or budget test failed with exit code $LASTEXITCODE (see Maven output above)."
