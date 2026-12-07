@@ -814,8 +814,9 @@ public final class KnowledgeRepository {
     /**
      * Closes the connection after a transaction.
      *
-     * <p>The pool has no reuse: closing is final, so auto-commit is not restored. Setting
-     * it back to true here could commit a partial transaction when a rollback failed.</p>
+     * <p>Auto-commit is deliberately not restored here: setting it back to true could
+     * commit a partial transaction when a rollback failed. The pool rolls back and
+     * resets session state itself when the connection is checked in.</p>
      */
     private void restoreAndClose(Connection connection) {
         this.closeQuietly(connection);
