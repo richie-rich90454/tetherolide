@@ -82,6 +82,24 @@ public final class SearchService {
         }
     }
 
+    /** Indexed document count for diagnostics, or -1 when the index is unreadable. */
+    public int indexedDocumentCount() {
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            return this.countDocuments(connection);
+        } catch (Exception error) {
+            return -1;
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    /** Health marker for diagnostics; one bounded, cached count. */
+    public String indexStatus() {
+        return this.indexedDocumentCount() < 0 ? "unavailable" : "ready";
+    }
+
     private int countDocuments(Connection connection) throws SQLException {
         long now = System.currentTimeMillis();
         int cached = this.cachedDocumentCount;

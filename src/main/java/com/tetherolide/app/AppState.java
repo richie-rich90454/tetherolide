@@ -15,6 +15,7 @@ import com.tetherolide.knowledge.KnowledgeService;
 import com.tetherolide.lab.ModelLabService;
 import com.tetherolide.lab.PromptPresetStore;
 import com.tetherolide.mcp.McpManager;
+import com.tetherolide.platform.AppDataLocation;
 import com.tetherolide.platform.RuntimeProfile;
 import com.tetherolide.platform.TaskExecutor;
 import com.tetherolide.plugin.PluginRegistry;
@@ -134,11 +135,17 @@ public class AppState {
     }
 
     public static Path defaultDataDirectory() {
-        String override = System.getProperty("tetherolide.data.dir");
+        Path preferred = AppDataLocation.detect().resolve();
+        String override = System.getProperty(AppDataLocation.OVERRIDE_PROPERTY);
         if (override != null && override.length() > 0) {
-            return Paths.get(override);
+            return preferred;
         }
-        return Paths.get(System.getProperty("user.home"), ".tetherolide");
+        // why: keep an existing installation's data working after the location change.
+        Path legacy = Paths.get(System.getProperty("user.home"), ".tetherolide");
+        if (!Files.exists(preferred) && Files.exists(legacy)) {
+            return legacy;
+        }
+        return preferred;
     }
 
     private SimpleToolRegistry buildTools(Path root) {
@@ -360,6 +367,49 @@ public class AppState {
             storageReadAt = now;
             hasStorageBytes = true;
             return measured;
+        }
+
+        public int pluginRegisteredCount() {
+            int total = 0;
+            List<com.tetherolide.plugin.PluginDescriptor> all = plugins.getDescriptors();
+            for (int index = 0; index < all.size(); index++) {
+                if (all.get(index).getStatus() == com.tetherolide.plugin.PluginDescriptor.Status.REGISTERED) {
+                    total++;
+                }
+            }
+            return total;
+        }
+
+        public int pluginStartedCount() {
+            int total = 0;
+            List<com.tetherolide.plugin.PluginDescriptor> all = plugins.getDescriptors();
+            for (int index = 0; index < all.size(); index++) {
+                if (plugins.getProcess(all.get(index).getManifest().getId()) != null) {
+                    total++;
+                }
+            }
+            return total;
+        }
+
+        public int pluginFailedCount() {
+            int total = 0;
+            List<com.tetherolide.plugin.PluginDescriptor> all = plugins.getDescriptors();
+            for (int index = 0; index < all.size(); index++) {
+                com.tetherolide.plugin.PluginDescriptor.Status status = all.get(index).getStatus();
+                if (status == com.tetherolide.plugin.PluginDescriptor.Status.START_FAILED
+                        || status == com.tetherolide.plugin.PluginDescriptor.Status.INTEGRITY_FAILED) {
+                    total++;
+                }
+            }
+            return total;
+        }
+
+        public String searchIndexStatus() {
+            return search.indexStatus();
+        }
+
+        public long searchDocumentCount() {
+            return search.indexedDocumentCount();
         }
 
         public int schemaVersionCount() {
