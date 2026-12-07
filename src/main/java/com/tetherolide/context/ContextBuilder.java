@@ -25,6 +25,12 @@ import java.util.TreeMap;
  * results are compacted before they are charged against the budget. The cache plan
  * exposed on the returned snapshot explains which prefix components changed since
  * the previous build.</p>
+ *
+ * <p>Non-application-authored text can be wrapped in an {@link UntrustedContent}
+ * envelope on the full assembly path, and every untrusted block is scanned by
+ * {@link InjectionHeuristic}. Warnings are reported on the snapshot as a
+ * mitigation signal; they never change permissions or trigger tool execution.
+ * The legacy overloads keep their exact bytes and only report the warnings.</p>
  */
 public class ContextBuilder {
 
@@ -35,6 +41,7 @@ public class ContextBuilder {
 
     private final TokenizerAdapter adapter;
     private final ToolOutputCompactor compactor;
+    private final InjectionHeuristic heuristic;
     private String previousPrefixSignature;
     private long previousPrefixTokens;
     private Map<String, String> previousComponentSignatures;
@@ -43,12 +50,14 @@ public class ContextBuilder {
     public ContextBuilder() {
         this.adapter = new TokenEstimator();
         this.compactor = new ToolOutputCompactor(this.adapter);
+        this.heuristic = new InjectionHeuristic();
         this.lastCachePlan = CachePlan.empty();
     }
 
     public ContextBuilder(TokenizerRegistry registry, String modelFamilyHint) {
         this.adapter = registry.adapterFor(modelFamilyHint);
         this.compactor = new ToolOutputCompactor(this.adapter);
+        this.heuristic = new InjectionHeuristic();
         this.lastCachePlan = CachePlan.empty();
     }
 
@@ -98,11 +107,27 @@ public class ContextBuilder {
             throw new IllegalArgumentException("ContextRequest is required");
         }
         int maxContextTokens = request.getMaxContextTokens();
+        boolean envelope = request.isUntrustedEnvelope();
+        ToolOutputCompactor activeCompactor = envelope
+            ? new ToolOutputCompactor(this.adapter, true) : this.compactor;
+        ArrayList<String> untrustedWarnings = new ArrayList<String>();
+        int untrustedBlocks = 0;
 
         ArrayList<String> fileSources = new ArrayList<String>();
         Set<String> fileIdentities = new HashSet<String>();
         int duplicateFiles = 0;
-        String projectText = request.getProjectContext();
+        StringBuilder projectText = new StringBuilder();
+        String rawProject = request.getProjectContext();
+        if (rawProject.length() > 0) {
+            UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(rawProject),
+                "project-context");
+            if (envelope) {
+                projectText.append(new UntrustedContent(rawProject, "project-context").render());
+                untrustedBlocks++;
+            } else {
+                projectText.append(rawProject);
+            }
+        }
         List<FileContext> projectFiles = request.getProjectFiles();
         if (projectFiles != null && projectFiles.size() > 0) {
             StringBuilder fromFiles = new StringBuilder();
@@ -119,11 +144,22 @@ public class ContextBuilder {
                 if (fromFiles.length() > 0) {
                     fromFiles.append('\n');
                 }
-                fromFiles.append(file.getPath()).append('\n').append(file.getContent());
+                fromFiles.append(file.getPath()).append('\n');
+                String source = "file:" + file.getPath();
+                UntrustedContent.addWarnings(untrustedWarnings,
+                    heuristic.scan(file.getContent()), source);
+                if (envelope) {
+                    fromFiles.append(new UntrustedContent(file.getContent(), source).render());
+                    untrustedBlocks++;
+                } else {
+                    fromFiles.append(file.getContent());
+                }
             }
             if (fromFiles.length() > 0) {
-                projectText = projectText.length() == 0
-                    ? fromFiles.toString() : projectText + "\n" + fromFiles;
+                if (projectText.length() > 0) {
+                    projectText.append('\n');
+                }
+                projectText.append(fromFiles);
             }
         }
 
@@ -140,7 +176,7 @@ public class ContextBuilder {
             request.getWorkspaceInstruction()));
         components.add(new ContextComponent(ContextComponent.TOOLS,
             request.getToolsJson()));
-        components.add(new ContextComponent(ContextComponent.PROJECT, projectText));
+        components.add(new ContextComponent(ContextComponent.PROJECT, projectText.toString()));
         StablePrefix prefix = new StablePrefix(components, adapter,
             applicationBudget, projectBudget);
         String prefixText = prefix.getText();
@@ -167,13 +203,19 @@ public class ContextBuilder {
 
         String summary = request.getSummary();
         if (summary != null && summary.length() > 0) {
-            TokenCount count = adapter.count(summary);
+            UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(summary), "summary");
+            String renderedSummary = summary;
+            if (envelope) {
+                renderedSummary = new UntrustedContent(summary, "summary").render();
+                untrustedBlocks++;
+            }
+            TokenCount count = adapter.count(renderedSummary);
             boolean fits = used + count.getCount() <= plan.getTotalBudget();
             if (fits && plan.isSplit()) {
                 fits = historyUsed + count.getCount() <= plan.getHistoryBudget();
             }
             if (fits) {
-                selected.add(summary);
+                selected.add(renderedSummary);
                 includedSummary = summary;
                 used += count.getCount();
                 historyUsed += count.getCount();
@@ -213,8 +255,21 @@ public class ContextBuilder {
                     dropped++;
                     continue;
                 }
-                String text = isToolRole(role)
-                    ? compactor.compact(original, plan.getToolOutputBudget()) : original;
+                String source = sourceId.length() > 0 ? "retrieved:" + sourceId
+                    : "retrieved:" + role;
+                UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(original), source);
+                String text;
+                if (isToolRole(role)) {
+                    text = activeCompactor.compact(original, plan.getToolOutputBudget());
+                    if (envelope) {
+                        untrustedBlocks++;
+                    }
+                } else if (envelope) {
+                    text = new UntrustedContent(original, source).render();
+                    untrustedBlocks++;
+                } else {
+                    text = original;
+                }
                 TokenCount count = adapter.count(text);
                 boolean fits = used + count.getCount() <= plan.getTotalBudget();
                 if (fits && plan.isSplit()) {
@@ -257,8 +312,24 @@ public class ContextBuilder {
                     dropped++;
                     continue;
                 }
-                String text = isToolRole(role)
-                    ? compactor.compact(original, plan.getToolOutputBudget()) : original;
+                boolean currentInput = index == history.size() - 1
+                    && "user".equalsIgnoreCase(role);
+                if (!currentInput) {
+                    UntrustedContent.addWarnings(untrustedWarnings, heuristic.scan(original),
+                        "history:" + role);
+                }
+                String text;
+                if (isToolRole(role)) {
+                    text = activeCompactor.compact(original, plan.getToolOutputBudget());
+                    if (envelope) {
+                        untrustedBlocks++;
+                    }
+                } else if (envelope && !currentInput) {
+                    text = new UntrustedContent(original, "history:" + role).render();
+                    untrustedBlocks++;
+                } else {
+                    text = original;
+                }
                 TokenCount count = adapter.count(text);
                 boolean fits = used + count.getCount() <= plan.getTotalBudget();
                 if (fits && plan.isSplit()) {
@@ -289,7 +360,8 @@ public class ContextBuilder {
         CachePlan cachePlan = planCache(prefix, prefixCount.getCount(), request.getModel());
         this.lastCachePlan = cachePlan;
         return new ContextSnapshot(prefixText, selected, prefixCount.getCount(), used, dropped,
-            exact, includedSummary, retrievedCount, cachePlan, fileSources, duplicateFiles);
+            exact, includedSummary, retrievedCount, cachePlan, fileSources, duplicateFiles,
+            untrustedWarnings, untrustedBlocks);
     }
 
     private ContextRequest legacyRequest(String systemInstruction, String workspaceInstruction,
@@ -306,6 +378,8 @@ public class ContextBuilder {
         request.setHistory(history);
         request.setMaxContextTokens(maxContextTokens);
         request.setKnownPromptTokens(knownPromptTokens);
+        // Legacy overloads keep their exact bytes; the full path opts into envelopes.
+        request.setUntrustedEnvelope(false);
         return request;
     }
 

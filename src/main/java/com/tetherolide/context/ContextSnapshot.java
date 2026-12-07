@@ -17,6 +17,8 @@ public class ContextSnapshot {
     private final CachePlan cachePlan;
     private final List<String> fileSources;
     private final int duplicateFileContexts;
+    private final List<String> untrustedWarnings;
+    private final int untrustedBlockCount;
 
     public ContextSnapshot(String prefixValue, List<String> messageValues,
                            long prefixTokenValue, long totalTokenValue, int dropped) {
@@ -43,6 +45,17 @@ public class ContextSnapshot {
                            boolean exactCounts, String summaryValue, int retrieved,
                            CachePlan cachePlanValue, List<String> fileSourceValues,
                            int duplicateFileValues) {
+        this(prefixValue, messageValues, prefixTokenValue, totalTokenValue, dropped,
+            exactCounts, summaryValue, retrieved, cachePlanValue, fileSourceValues,
+            duplicateFileValues, new ArrayList<String>(), 0);
+    }
+
+    public ContextSnapshot(String prefixValue, List<String> messageValues,
+                           long prefixTokenValue, long totalTokenValue, int dropped,
+                           boolean exactCounts, String summaryValue, int retrieved,
+                           CachePlan cachePlanValue, List<String> fileSourceValues,
+                           int duplicateFileValues, List<String> untrustedWarningValues,
+                           int untrustedBlockValues) {
         this.prefix = prefixValue;
         this.messages = messageValues;
         this.prefixTokens = prefixTokenValue;
@@ -55,6 +68,9 @@ public class ContextSnapshot {
         this.fileSources = fileSourceValues == null
             ? new ArrayList<String>() : fileSourceValues;
         this.duplicateFileContexts = duplicateFileValues;
+        this.untrustedWarnings = untrustedWarningValues == null
+            ? new ArrayList<String>() : untrustedWarningValues;
+        this.untrustedBlockCount = untrustedBlockValues;
     }
 
     public String getPrefix() {
@@ -102,5 +118,23 @@ public class ContextSnapshot {
     /** File blocks dropped because path and content hash already appeared. */
     public int getDuplicateFileContexts() {
         return duplicateFileContexts;
+    }
+
+    /**
+     * Heuristic prompt-injection warnings for untrusted blocks. These are
+     * mitigation signals, not proof that content is malicious or safe.
+     */
+    public List<String> getUntrustedWarnings() {
+        return untrustedWarnings;
+    }
+
+    /** True when at least one untrusted block produced a heuristic warning. */
+    public boolean hasUntrustedWarnings() {
+        return !untrustedWarnings.isEmpty();
+    }
+
+    /** Number of blocks that were wrapped in an untrusted-content envelope. */
+    public int getUntrustedBlockCount() {
+        return untrustedBlockCount;
     }
 }

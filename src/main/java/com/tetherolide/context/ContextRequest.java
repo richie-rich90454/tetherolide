@@ -25,6 +25,7 @@ public class ContextRequest {
     private long knownPromptTokens = -1L;
     private ContextProfile profile;
     private ModelDescriptor model;
+    private boolean untrustedEnvelope = true;
 
     public String getSystemInstruction() {
         return systemInstruction;
@@ -128,5 +129,18 @@ public class ContextRequest {
 
     public void setModel(ModelDescriptor value) {
         this.model = value;
+    }
+
+    /**
+     * Whether non-application-authored text is wrapped in an untrusted-content
+     * envelope. On by default for this full assembly path; the legacy overloads
+     * turn it off so their bytes stay unchanged.
+     */
+    public boolean isUntrustedEnvelope() {
+        return untrustedEnvelope;
+    }
+
+    public void setUntrustedEnvelope(boolean value) {
+        this.untrustedEnvelope = value;
     }
 }

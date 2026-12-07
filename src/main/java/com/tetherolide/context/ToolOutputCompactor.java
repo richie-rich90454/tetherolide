@@ -8,13 +8,23 @@ import com.tetherolide.token.adapters.TokenizerAdapter;
  * Compacts long tool results to a head/tail window with an explicit elision marker
  * that names the original size. Text that already fits the limit is returned
  * unchanged, so short results stay byte-identical.
+ *
+ * <p>With {@code envelope} enabled every result is additionally wrapped in an
+ * {@link UntrustedContent} block carrying its provenance. The default stays
+ * disabled so existing callers keep their exact bytes.</p>
  */
 public class ToolOutputCompactor {
 
     private final TokenizerAdapter adapter;
+    private final boolean envelope;
 
     public ToolOutputCompactor(TokenizerAdapter adapter) {
+        this(adapter, false);
+    }
+
+    public ToolOutputCompactor(TokenizerAdapter adapter, boolean envelopeValue) {
         this.adapter = adapter == null ? new TokenEstimator() : adapter;
+        this.envelope = envelopeValue;
     }
 
     public String compact(String text, int maxTokens) {
@@ -23,7 +33,7 @@ public class ToolOutputCompactor {
         }
         TokenCount original = adapter.count(text);
         if (original.getCount() <= maxTokens) {
-            return text;
+            return wrap(text);
         }
         String marker = "\n[tool output elided: original " + text.length() + " chars, "
             + original.getCount() + " tokens]\n";
@@ -66,7 +76,16 @@ public class ToolOutputCompactor {
             head = text.substring(0, headChars);
             tail = text.substring(text.length() - tailChars);
         }
-        return head + marker + tail;
+        return wrap(head + marker + tail);
+    }
+
+    /** Wraps text as untrusted tool output when the envelope is enabled. */
+    private String wrap(String text) {
+        if (!this.envelope || text.length() == 0) {
+            return text;
+        }
+        return new UntrustedContent(text, "tool-output", UntrustedContent.UNTRUSTED,
+            Math.max(text.length(), 1)).render();
     }
 
     private String join(String[] lines, int start, int end) {
