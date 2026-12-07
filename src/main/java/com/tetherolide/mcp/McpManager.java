@@ -55,6 +55,8 @@ public final class McpManager {
     private final ArrayList<McpConnection> connections = new ArrayList<McpConnection>();
     private final LinkedHashMap<String, ManagedServer> servers =
         new LinkedHashMap<String, ManagedServer>();
+    private final LinkedHashMap<String, ArrayList<String>> ownedTools =
+        new LinkedHashMap<String, ArrayList<String>>();
     private ThreadPoolExecutor refreshExecutor;
     private volatile String lastError = "";
 
@@ -120,6 +122,12 @@ public final class McpManager {
         }
         synchronized (connections) {
             connections.clear();
+        }
+        synchronized (ownedTools) {
+            ArrayList<String> ids = new ArrayList<String>(ownedTools.keySet());
+            for (int index = 0; index < ids.size(); index++) {
+                unregisterOwnedToolsLocked(ids.get(index));
+            }
         }
         ThreadPoolExecutor executor;
         synchronized (this) {
@@ -192,6 +200,8 @@ public final class McpManager {
         if (server != null) {
             server.close();
         }
+        // why: a failed or absent live server must still leave no tools behind
+        unregisterOwnedTools(id);
         return position >= 0;
     }
 
@@ -277,6 +287,40 @@ public final class McpManager {
         if (server != null) {
             server.applyPendingRefreshes();
         }
+    }
+
+    /**
+     * Atomically swaps one server's tools: old names are removed before new ones
+     * are registered, so reconnect and refresh never leave stale entries.
+     */
+    private void replaceOwnedTools(String serverId, ArrayList<Tool> tools) {
+        synchronized (ownedTools) {
+            unregisterOwnedToolsLocked(serverId);
+            ArrayList<String> names = new ArrayList<String>();
+            for (int index = 0; index < tools.size(); index++) {
+                Tool tool = tools.get(index);
+                registry.register(tool);
+                names.add(tool.name());
+            }
+            ownedTools.put(serverId, names);
+        }
+    }
+
+    private int unregisterOwnedTools(String serverId) {
+        synchronized (ownedTools) {
+            return unregisterOwnedToolsLocked(serverId);
+        }
+    }
+
+    private int unregisterOwnedToolsLocked(String serverId) {
+        ArrayList<String> names = ownedTools.remove(serverId);
+        if (names == null) {
+            return 0;
+        }
+        for (int index = 0; index < names.size(); index++) {
+            registry.unregister(names.get(index));
+        }
+        return names.size();
     }
 
     private ManagedServer findServer(String id) {
@@ -663,6 +707,7 @@ public final class McpManager {
         public void close() {
             closed = true;
             closeConnectionOnly();
+            unregisterOwnedTools(config.getId());
         }
 
         boolean reconnectNow() {
@@ -696,6 +741,7 @@ public final class McpManager {
                 try {
                     if (wantTools) {
                         tools = new ArrayList<McpToolInfo>();
+                        unregisterOwnedTools(config.getId());
                         registerTools(discoverTools(current));
                     }
                     if (wantResources) {
@@ -825,6 +871,8 @@ public final class McpManager {
                 removeConnection(current);
                 current.close();
             }
+            // why: a dead connection must not keep serving tools under its old names
+            unregisterOwnedTools(config.getId());
         }
 
         private synchronized void recover(String reason) throws IOException {
@@ -900,7 +948,7 @@ public final class McpManager {
 
         private int registerTools(List<ParsedTool> parsed) {
             ArrayList<McpToolInfo> infos = new ArrayList<McpToolInfo>();
-            int registered = 0;
+            ArrayList<Tool> adapters = new ArrayList<Tool>();
             for (int index = 0; index < parsed.size(); index++) {
                 ParsedTool tool = parsed.get(index);
                 infos.add(tool.info);
@@ -909,17 +957,17 @@ public final class McpManager {
                     continue;
                 }
                 if (isRemote(config)) {
-                    registry.register(new SchemaTool(
+                    adapters.add(new SchemaTool(
                         new HttpMcpToolAdapter(this, tool.info, true), tool.inputSchema));
                 } else {
-                    registry.register(new SchemaTool(
+                    adapters.add(new SchemaTool(
                         new McpToolAdapter(this, tool.info, config.isTrusted()),
                         tool.inputSchema));
                 }
-                registered++;
             }
+            replaceOwnedTools(config.getId(), adapters);
             tools = infos;
-            return registered;
+            return adapters.size();
         }
 
         private String listPage(McpEndpoint endpoint, String method, String cursor)

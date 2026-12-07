@@ -38,6 +38,8 @@ public final class PluginRegistry {
     private final Map<String, PluginDescriptor> descriptors;
     private final Map<String, PluginProcess> running;
     private final Map<String, PluginTransport> runningTransports;
+    private final Map<String, ArrayList<String>> ownedToolNames;
+    private ToolRegistry toolRegistry;
     private TokenSource tokenSource;
 
     public PluginRegistry(Path directoryValue) {
@@ -48,6 +50,7 @@ public final class PluginRegistry {
         this.descriptors = new TreeMap<String, PluginDescriptor>();
         this.running = new HashMap<String, PluginProcess>();
         this.runningTransports = new HashMap<String, PluginTransport>();
+        this.ownedToolNames = new HashMap<String, ArrayList<String>>();
     }
 
     /** Supplies the credential resolver used by manifests that declare a token reference. */
@@ -99,6 +102,22 @@ public final class PluginRegistry {
             return null;
         }
         return running.get(id);
+    }
+
+    /**
+     * Reports live state for every transport: a stdio process is running or a
+     * remote transport is still connected. Used to enable Start and Stop honestly.
+     */
+    public boolean isRunning(String id) {
+        if (id == null) {
+            return false;
+        }
+        PluginProcess process = running.get(id);
+        if (process != null && process.isRunning()) {
+            return true;
+        }
+        PluginTransport transport = runningTransports.get(id);
+        return transport != null && transport.isConnected();
     }
 
     /** Starts a registered plugin after re-checking its integrity and protocol handshake. */
@@ -153,6 +172,8 @@ public final class PluginRegistry {
         if (registry == null) {
             return;
         }
+        // why: a process or transport that died between calls must not leave tools behind
+        unregisterDeadTools();
         List<PluginDescriptor> available = getDescriptors();
         for (int index = 0; index < available.size(); index++) {
             PluginDescriptor descriptor = available.get(index);
@@ -225,8 +246,65 @@ public final class PluginRegistry {
             names = declaredToolNames(descriptor.getManifest());
             descriptor.setToolNames(names);
         }
+        ArrayList<Tool> tools = new ArrayList<Tool>();
         for (int index = 0; index < names.size(); index++) {
-            registry.register(new RegisteredTool(descriptor, process, transport, names.get(index)));
+            tools.add(new RegisteredTool(descriptor, process, transport, names.get(index)));
+        }
+        replaceOwnedTools(descriptor.getManifest().getId(), registry, tools);
+    }
+
+    /**
+     * Atomically swaps one plugin's tools: the previously owned names are removed
+     * before the new ones are registered, so a rescan never leaves stale entries.
+     */
+    private void replaceOwnedTools(String id, ToolRegistry registry, ArrayList<Tool> tools) {
+        synchronized (ownedToolNames) {
+            unregisterOwnedLocked(id);
+            this.toolRegistry = registry;
+            ArrayList<String> names = new ArrayList<String>();
+            for (int index = 0; index < tools.size(); index++) {
+                Tool tool = tools.get(index);
+                registry.register(tool);
+                names.add(tool.name());
+            }
+            ownedToolNames.put(id, names);
+        }
+    }
+
+    /** Removes the tools one plugin owns and returns how many names were tracked. */
+    public int unregisterOwned(String id) {
+        synchronized (ownedToolNames) {
+            return unregisterOwnedLocked(id);
+        }
+    }
+
+    private int unregisterOwnedLocked(String id) {
+        ArrayList<String> names = ownedToolNames.remove(id);
+        if (names == null) {
+            return 0;
+        }
+        if (toolRegistry != null) {
+            for (int index = 0; index < names.size(); index++) {
+                toolRegistry.unregister(names.get(index));
+            }
+        }
+        return names.size();
+    }
+
+    /** Drops tools owned by plugins whose process exited or transport disconnected. */
+    public int unregisterDeadTools() {
+        synchronized (ownedToolNames) {
+            ArrayList<String> dead = new ArrayList<String>();
+            for (String id : new ArrayList<String>(ownedToolNames.keySet())) {
+                if (!isRunning(id)) {
+                    dead.add(id);
+                }
+            }
+            int removed = 0;
+            for (int index = 0; index < dead.size(); index++) {
+                removed += unregisterOwnedLocked(dead.get(index));
+            }
+            return removed;
         }
     }
 
@@ -347,9 +425,15 @@ public final class PluginRegistry {
     }
 
     public boolean stop(String id) {
-        PluginProcess process = running.remove(id);
-        PluginTransport transport = runningTransports.remove(id);
-        if (process == null && transport == null) {
+        PluginProcess process;
+        PluginTransport transport;
+        int unregistered;
+        synchronized (ownedToolNames) {
+            process = running.remove(id);
+            transport = runningTransports.remove(id);
+            unregistered = unregisterOwnedLocked(id);
+        }
+        if (process == null && transport == null && unregistered == 0) {
             return false;
         }
         if (process != null) {
@@ -368,6 +452,13 @@ public final class PluginRegistry {
             String id = transportIds.get(index);
             if (!ids.contains(id)) {
                 ids.add(id);
+            }
+        }
+        synchronized (ownedToolNames) {
+            for (String id : new ArrayList<String>(ownedToolNames.keySet())) {
+                if (!ids.contains(id)) {
+                    ids.add(id);
+                }
             }
         }
         for (int index = 0; index < ids.size(); index++) {

@@ -33,4 +33,27 @@ public final class SimpleToolRegistry implements ToolRegistry {
         Collections.sort(result, new ToolNameComparator());
         return result;
     }
+
+    public synchronized boolean unregister(String name) {
+        if (name == null) {
+            return false;
+        }
+        return this.tools.remove(name) != null;
+    }
+
+    public synchronized int unregisterAll(String ownerPrefix) {
+        if (ownerPrefix == null || ownerPrefix.length() == 0) {
+            return 0;
+        }
+        ArrayList<String> matching = new ArrayList<String>();
+        for (String name : this.tools.keySet()) {
+            if (name.startsWith(ownerPrefix)) {
+                matching.add(name);
+            }
+        }
+        for (int index = 0; index < matching.size(); index++) {
+            this.tools.remove(matching.get(index));
+        }
+        return matching.size();
+    }
 }

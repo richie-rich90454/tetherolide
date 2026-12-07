@@ -761,7 +761,7 @@ public final class IntegrationsView {
         detail.getStyleClass().add("list-subtitle");
 
         HBox actions = new HBox(8);
-        boolean running = state.getPlugins().getProcess(manifest.getId()) != null;
+        boolean running = state.getPlugins().isRunning(manifest.getId());
         boolean stdio = "stdio".equals(manifest.getTransport());
         Button start = Ui.button("Start", "subtle-button",
             new PluginStartHandler(manifest.getId()));
@@ -1277,8 +1277,15 @@ public final class IntegrationsView {
         }
 
         public void run() {
+            boolean wasRunning = state.getPlugins().isRunning(this.id);
             state.getPlugins().stop(this.id);
-            Platform.runLater(new PluginActionPosted("Plugin stopped.", null));
+            String message;
+            if (wasRunning) {
+                message = "Plugin stopped; the tools it registered were unregistered.";
+            } else {
+                message = "Plugin was not running; no tools were unregistered.";
+            }
+            Platform.runLater(new PluginActionPosted(message, null));
         }
     }
 
