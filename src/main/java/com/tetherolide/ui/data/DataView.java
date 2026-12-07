@@ -143,6 +143,7 @@ public class DataView {
 
     private VBox backupContent() {
         VBox box = new VBox(10);
+        box.getChildren().add(fieldLabel("Backup destination", destinationField));
         box.getChildren().add(destinationField);
         box.getChildren().add(new HBox(8, chooseDestinationButton, createBackupButton));
         // A raw copy of the live database can capture a partial write and be unusable.
@@ -156,6 +157,7 @@ public class DataView {
 
     private VBox verifyContent() {
         VBox box = new VBox(10);
+        box.getChildren().add(fieldLabel("Backup folder", verifyPathField));
         box.getChildren().add(verifyPathField);
         box.getChildren().add(new HBox(8, chooseBackupButton, verifyButton));
         box.getChildren().add(Ui.muted(
@@ -209,13 +211,22 @@ public class DataView {
         box.getChildren().add(Ui.muted(
             "Restore writes a backup whose hashes you have checked into a separate, empty "
             + "data folder. Verify first; the live database directory is never a target."));
+        box.getChildren().add(fieldLabel("Restore target folder", restoreTargetField));
         box.getChildren().add(restoreTargetField);
         box.getChildren().add(chooseRestoreTargetButton);
         box.getChildren().add(Ui.muted("Type the word exactly as shown to enable the button."));
+        box.getChildren().add(fieldLabel("Confirmation", confirmField));
         box.getChildren().add(confirmField);
         box.getChildren().add(restoreButton);
         box.getChildren().add(restoreStatus);
         return box;
+    }
+
+    private Label fieldLabel(String text, TextField field) {
+        Label label = new Label(text);
+        label.getStyleClass().add("footer-hint");
+        label.setLabelFor(field);
+        return label;
     }
 
     private VBox statTile(String captionText, Label value) {
@@ -231,7 +242,7 @@ public class DataView {
     private void showBackupResult(Path path) {
         backupResult.getChildren().clear();
         lastBackupValue.setText(path.toString());
-        backupResult.getChildren().add(statTile("Last backup", lastBackupValue));
+        backupResult.getChildren().add(statTile("Last backup (unverified)", lastBackupValue));
     }
 
     private boolean submit(Runnable task, Label statusLabel) {
@@ -350,6 +361,19 @@ public class DataView {
             }
             Path source = verifyDirectory;
             Path target = restoreTargetDirectory;
+            Alert warning = new Alert(Alert.AlertType.WARNING);
+            ThemeManager.install(warning, state);
+            warning.setTitle("Confirm restore");
+            warning.setHeaderText("Restore into " + target + "?");
+            warning.setContentText("The target folder is replaced by the restored data. "
+                + "If it already exists it must be empty; anything inside it is removed. "
+                + "This cannot be undone.");
+            warning.getButtonTypes().setAll(ButtonType.CANCEL, ButtonType.OK);
+            warning.initOwner(window());
+            Optional<ButtonType> answer = warning.showAndWait();
+            if (!answer.isPresent() || answer.get() != ButtonType.OK) {
+                return;
+            }
             restoreRunning = true;
             restoreButton.setDisable(true);
             chooseRestoreTargetButton.setDisable(true);
@@ -495,7 +519,8 @@ public class DataView {
         public void run() {
             createBackupButton.setDisable(false);
             showBackupResult(created);
-            Ui.setStatusSuccess(backupStatus, "Backup created. Run Verify to check its hashes.");
+            Ui.setStatusSuccess(backupStatus,
+                "Backup created but not verified. Run Verify before relying on it.");
         }
     }
 

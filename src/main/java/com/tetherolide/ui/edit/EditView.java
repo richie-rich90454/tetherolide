@@ -103,6 +103,7 @@ public class EditView {
         task.setPromptText("Describe the change...");
         task.setWrapText(true);
         task.setPrefRowCount(6);
+        task.setAccessibleText("Task description for the agent");
         task.getStyleClass().add("task-input");
         iterations.getStyleClass().add("budget-field");
         timeout.getStyleClass().add("budget-field");
@@ -178,7 +179,7 @@ public class EditView {
         HBox projectBar = new HBox(8);
         projectBox.setMinWidth(160);
         HBox.setHgrow(projectBox, Priority.SOMETIMES);
-        projectBar.getChildren().add(Ui.muted("Project"));
+        projectBar.getChildren().add(fieldLabel("Project", projectBox));
         projectBar.getChildren().add(projectBox);
         projectBar.getChildren().add(Ui.button("New", "ghost-button", new NewProjectHandler()));
         projectBar.getChildren().add(Ui.button("From workspace", "ghost-button",
@@ -192,15 +193,17 @@ public class EditView {
         workspaceBar.getStyleClass().add("workspace-bar");
         workspace.setMinWidth(0);
         HBox.setHgrow(workspace, Priority.ALWAYS);
-        workspaceBar.getChildren().add(Ui.muted("Workspace"));
+        workspaceBar.getChildren().add(fieldLabel("Workspace", workspace));
         workspaceBar.getChildren().add(workspace);
-        workspaceBar.getChildren().add(Ui.iconButton("folder", "Choose workspace",
-            "ghost-button", new FolderHandler()));
+        Button chooseFolder = Ui.iconButton("folder", "Choose workspace",
+            "ghost-button", new FolderHandler());
+        FocusSupport.install(chooseFolder, "Choose workspace folder");
+        workspaceBar.getChildren().add(chooseFolder);
 
         HBox controls = new HBox(10);
         modelBox.setMinWidth(140);
         HBox.setHgrow(modelBox, Priority.SOMETIMES);
-        controls.getChildren().add(Ui.muted("Model"));
+        controls.getChildren().add(fieldLabel("Model", modelBox));
         controls.getChildren().add(modelBox);
         controls.getChildren().add(Ui.spacer());
         controls.getChildren().add(runButton);
@@ -236,9 +239,16 @@ public class EditView {
     private VBox budgetField(String caption, TextField field) {
         field.setMaxWidth(120);
         VBox box = new VBox(4);
-        box.getChildren().add(Ui.muted(caption));
+        box.getChildren().add(fieldLabel(caption, field));
         box.getChildren().add(field);
         return box;
+    }
+
+    private Label fieldLabel(String text, Node control) {
+        Label label = new Label(text);
+        label.getStyleClass().add("label-muted");
+        label.setLabelFor(control);
+        return label;
     }
 
     private SectionCard createApprovalCard() {
@@ -781,6 +791,7 @@ public class EditView {
     private class CancelHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             if (runId != null) {
+                approvals.cancel();
                 state.getAgents().cancel(runId);
                 cancelButton.setDisable(true);
                 setStatus("Cancellation requested");
@@ -1006,16 +1017,24 @@ public class EditView {
                 pending = true;
             }
             Platform.runLater(new ShowApproval(request));
+            boolean answered = false;
+            boolean timedOut = false;
             try {
-                current.await(APPROVAL_WAIT_SECONDS, TimeUnit.SECONDS);
+                answered = current.await(APPROVAL_WAIT_SECONDS, TimeUnit.SECONDS);
+                timedOut = !answered;
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
             }
-            Platform.runLater(new HideApproval());
+            boolean allowed;
             synchronized (lock) {
                 pending = false;
-                return result;
+                allowed = answered && result;
             }
+            Platform.runLater(new HideApproval());
+            if (timedOut) {
+                Platform.runLater(new SetStatusError("Approval timed out; action denied."));
+            }
+            return allowed;
         }
 
         void allow() {
@@ -1024,6 +1043,21 @@ public class EditView {
 
         void deny() {
             finish(false);
+        }
+
+        /** Releases a pending approval so Cancel does not wait for the timeout. */
+        void cancel() {
+            synchronized (lock) {
+                if (!pending) {
+                    return;
+                }
+                result = false;
+                pending = false;
+                CountDownLatch current = latch;
+                if (current != null) {
+                    current.countDown();
+                }
+            }
         }
 
         private void finish(boolean value) {

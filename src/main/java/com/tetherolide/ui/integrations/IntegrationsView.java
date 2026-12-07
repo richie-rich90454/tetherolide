@@ -60,6 +60,7 @@ public final class IntegrationsView {
         this.state = stateValue;
         this.mcp = state.getMcp();
         mcpList.setPrefHeight(160);
+        mcpList.setAccessibleText("Configured MCP servers");
         status.getStyleClass().add("footer-hint");
         renderPlugins();
         submit(new LoadMcpTask());
@@ -231,6 +232,8 @@ public final class IntegrationsView {
         TextField endpointField = new TextField();
         TextField tokenField = new TextField();
         CheckBox trustBox = new CheckBox("I trust this server and allow its tools to run");
+        Label errorLabel = Ui.status("");
+        errorLabel.getStyleClass().add("status-error");
         idField.setPromptText("Unique id, e.g. local-tools");
         nameField.setPromptText("Display name");
         transportBox.getSelectionModel().select(0);
@@ -249,29 +252,35 @@ public final class IntegrationsView {
         form.getColumnConstraints().add(labels);
         form.getColumnConstraints().add(fields);
         int row = 0;
-        form.add(new Label("Id"), 0, row);
+        form.add(fieldLabel("Id", idField), 0, row);
         form.add(idField, 1, row);
         row++;
-        form.add(new Label("Name"), 0, row);
+        form.add(fieldLabel("Name", nameField), 0, row);
         form.add(nameField, 1, row);
         row++;
-        form.add(new Label("Transport"), 0, row);
+        form.add(fieldLabel("Transport", transportBox), 0, row);
         form.add(transportBox, 1, row);
         row++;
-        form.add(new Label("Command"), 0, row);
+        form.add(fieldLabel("Command", commandField), 0, row);
         form.add(commandField, 1, row);
         row++;
-        form.add(new Label("Arguments"), 0, row);
+        form.add(fieldLabel("Arguments", argumentsField), 0, row);
         form.add(argumentsField, 1, row);
         row++;
-        form.add(new Label("Endpoint"), 0, row);
+        form.add(fieldLabel("Endpoint", endpointField), 0, row);
         form.add(endpointField, 1, row);
         row++;
-        form.add(new Label("Token reference"), 0, row);
+        form.add(fieldLabel("Token reference", tokenField), 0, row);
         form.add(tokenField, 1, row);
         row++;
         form.add(trustBox, 1, row);
+        row++;
+        form.add(errorLabel, 1, row);
         dialog.getDialogPane().setContent(form);
+
+        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
+            ActionEvent.ACTION, new McpDialogOkHandler(idField, transportBox, commandField,
+                endpointField, trustBox, errorLabel));
 
         ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
         if (result != ButtonType.OK) {
@@ -289,12 +298,93 @@ public final class IntegrationsView {
         return config;
     }
 
+    private Label fieldLabel(String text, Node control) {
+        Label label = new Label(text);
+        label.setLabelFor(control);
+        return label;
+    }
+
+    /**
+     * Returns the first problem with an MCP server entry, or null when it is valid.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static String mcpConfigProblem(String idValue, String transportValue, String commandValue,
+                                   String endpointValue, boolean trusted) {
+        String id = idValue == null ? "" : idValue.trim();
+        if (id.length() == 0) {
+            return "Enter a server id.";
+        }
+        if (id.length() > 64 || !safeId(id)) {
+            return "Server id must use 1-64 letters, digits, '-' or '_'.";
+        }
+        String transport = transportValue == null ? "stdio" : transportValue;
+        boolean remote = "http".equals(transport) || "sse".equals(transport);
+        String command = commandValue == null ? "" : commandValue.trim();
+        String endpoint = endpointValue == null ? "" : endpointValue.trim();
+        if (remote && endpoint.length() == 0) {
+            return "Enter an endpoint for " + transport + " transport.";
+        }
+        if (!remote && command.length() == 0) {
+            return "Enter a command for stdio transport.";
+        }
+        if (!trusted) {
+            return "Acknowledge trust before saving this server.";
+        }
+        return null;
+    }
+
+    private static boolean safeId(String id) {
+        for (int index = 0; index < id.length(); index++) {
+            char current = id.charAt(index);
+            boolean allowed = (current >= 'a' && current <= 'z')
+                || (current >= 'A' && current <= 'Z')
+                || (current >= '0' && current <= '9')
+                || current == '-' || current == '_';
+            if (!allowed) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private class McpDialogOkHandler implements EventHandler<ActionEvent> {
+
+        private final TextField idField;
+        private final ComboBox<String> transportBox;
+        private final TextField commandField;
+        private final TextField endpointField;
+        private final CheckBox trustBox;
+        private final Label errorLabel;
+
+        McpDialogOkHandler(TextField idValue, ComboBox<String> transportValue,
+                            TextField commandValue, TextField endpointValue,
+                            CheckBox trustValue, Label errorValue) {
+            this.idField = idValue;
+            this.transportBox = transportValue;
+            this.commandField = commandValue;
+            this.endpointField = endpointValue;
+            this.trustBox = trustValue;
+            this.errorLabel = errorValue;
+        }
+
+        public void handle(ActionEvent event) {
+            String problem = mcpConfigProblem(this.idField.getText(),
+                this.transportBox.getSelectionModel().getSelectedItem(),
+                this.commandField.getText(), this.endpointField.getText(),
+                this.trustBox.isSelected());
+            if (problem != null) {
+                Ui.setStatusError(this.errorLabel, problem);
+                event.consume();
+            }
+        }
+    }
+
     private void renderPlugins() {
         List<PluginDescriptor> descriptors = state.getPlugins().getDescriptors();
         ArrayList<Node> rows = new ArrayList<Node>();
         pluginButtons.clear();
         if (descriptors.isEmpty()) {
-            rows.add(new EmptyState("plugin", "No plugins discovered",
+            rows.add(new EmptyState("integrations", "No plugins discovered",
                 "Place a signed plugin manifest in the plugins directory to register one."));
         } else {
             for (int index = 0; index < descriptors.size(); index++) {
@@ -333,7 +423,8 @@ public final class IntegrationsView {
         pluginButtons.add(stop);
         actions.getChildren().addAll(start, stop);
         if (!stdio) {
-            actions.getChildren().add(Ui.muted("Use Rescan plugins to connect this transport."));
+            actions.getChildren().add(Ui.muted(
+                "Rescan plugins reloads manifests and tools; it does not start this transport."));
         }
 
         VBox row = new VBox(6, new HBox(8, name, Ui.spacer(), badges), detail, actions);

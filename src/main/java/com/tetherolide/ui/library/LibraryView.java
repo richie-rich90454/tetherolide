@@ -44,7 +44,9 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
@@ -291,6 +293,8 @@ public final class LibraryView {
         knowledgeTable.setItems(knowledgeRows);
         knowledgeTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         knowledgeTable.setPlaceholder(new Label("No knowledge entries match this view."));
+        knowledgeTable.setAccessibleText("Knowledge entries");
+        knowledgeTable.setOnKeyPressed(new OpenKnowledgeOnEnter());
         knowledgeTable.setRowFactory(new Callback<TableView<KnowledgeItem>,
                 TableRow<KnowledgeItem>>() {
             public TableRow<KnowledgeItem> call(TableView<KnowledgeItem> table) {
@@ -467,6 +471,8 @@ public final class LibraryView {
         conversationTable.setItems(conversationRows);
         conversationTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         conversationTable.setPlaceholder(new Label("Search a phrase to find conversation messages."));
+        conversationTable.setAccessibleText("Conversation search results");
+        conversationTable.setOnKeyPressed(new OpenHitOnEnter());
         conversationTable.setRowFactory(new Callback<TableView<SearchHit>, TableRow<SearchHit>>() {
             public TableRow<SearchHit> call(TableView<SearchHit> table) {
                 final TableRow<SearchHit> row = new TableRow<SearchHit>();
@@ -795,9 +801,9 @@ public final class LibraryView {
         sourceValueColumn.setHgrow(Priority.ALWAYS);
         fields.getColumnConstraints().setAll(labelColumn, titleColumn,
             sourceColumn, sourceValueColumn);
-        fields.add(fieldLabel("Title"), 0, 0);
+        fields.add(fieldLabel("Title", titleField), 0, 0);
         fields.add(titleField, 1, 0);
-        fields.add(fieldLabel("Source"), 2, 0);
+        fields.add(fieldLabel("Source", sourceField), 2, 0);
         fields.add(sourceField, 3, 0);
 
         GridPane body = new GridPane();
@@ -809,9 +815,9 @@ public final class LibraryView {
         bodyField.setHgrow(Priority.ALWAYS);
         body.getColumnConstraints().setAll(bodyLabel, bodyField);
         contentField.setPrefHeight(126);
-        body.add(fieldLabel("Content"), 0, 0);
+        body.add(fieldLabel("Content", contentField), 0, 0);
         body.add(contentField, 1, 0);
-        body.add(fieldLabel("Tags"), 0, 1);
+        body.add(fieldLabel("Tags", tagsField), 0, 1);
         body.add(tagsField, 1, 1);
         GridPane.setHgrow(contentField, Priority.ALWAYS);
         GridPane.setHgrow(tagsField, Priority.ALWAYS);
@@ -823,9 +829,10 @@ public final class LibraryView {
         return form;
     }
 
-    private Label fieldLabel(String text) {
+    private Label fieldLabel(String text, javafx.scene.Node control) {
         Label label = new Label(text);
         label.getStyleClass().add("library-field-label");
+        label.setLabelFor(control);
         return label;
     }
 
@@ -1325,26 +1332,81 @@ public final class LibraryView {
         VBox content = new VBox(10, metadata, body);
         content.setPrefWidth(640);
         dialog.getDialogPane().setContent(content);
+        dialog.initOwner(ownerWindow());
         ThemeManager.install(dialog, state);
         dialog.showAndWait();
     }
 
-    private void showConversation(SearchHit hit) {
+    private void showConversation(final SearchHit hit) {
         if (hit == null) {
             return;
         }
         selectedHit = hit;
         selectedKnowledge = null;
+        // The search hit carries only a snippet, so the full message is loaded by id.
+        submit("Loading conversation message...", new Work() {
+            public void run() {
+                List<ChatMessage> messages = state.getConversations().messages(
+                    hit.getConversationId(), 5000, Long.MAX_VALUE);
+                ChatMessage found = null;
+                for (int index = 0; index < messages.size(); index++) {
+                    if (hit.getMessageId().equals(messages.get(index).getId())) {
+                        found = messages.get(index);
+                        break;
+                    }
+                }
+                final String body = found == null ? hit.getSnippet() : found.getText();
+                final boolean complete = found != null;
+                Platform.runLater(new Runnable() {
+                    public void run() {
+                        showConversationDialog(hit, body, complete);
+                    }
+                });
+            }
+        });
+    }
+
+    private void showConversationDialog(SearchHit hit, String body, boolean complete) {
         Alert dialog = new Alert(Alert.AlertType.INFORMATION);
         dialog.setTitle("Conversation message");
-        dialog.setHeaderText("Conversation · " + hit.getRole());
-        TextArea body = new TextArea(hit.getSnippet());
-        body.setEditable(false);
-        body.setWrapText(true);
-        body.setPrefRowCount(12);
-        dialog.getDialogPane().setContent(body);
+        dialog.setHeaderText("Conversation · " + hit.getRole()
+            + (complete ? "" : " · snippet only"));
+        TextArea area = new TextArea(body);
+        area.setEditable(false);
+        area.setWrapText(true);
+        area.setPrefRowCount(12);
+        if (!complete) {
+            area.setText(body + "\n\nThe full message is no longer available; "
+                + "this is the search snippet.");
+        }
+        dialog.getDialogPane().setContent(area);
+        dialog.initOwner(ownerWindow());
         ThemeManager.install(dialog, state);
         dialog.showAndWait();
+    }
+
+    private class OpenKnowledgeOnEnter implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (event.getCode() == KeyCode.ENTER) {
+                KnowledgeItem item = knowledgeTable.getSelectionModel().getSelectedItem();
+                if (item != null) {
+                    showKnowledge(item);
+                    event.consume();
+                }
+            }
+        }
+    }
+
+    private class OpenHitOnEnter implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (event.getCode() == KeyCode.ENTER) {
+                SearchHit hit = conversationTable.getSelectionModel().getSelectedItem();
+                if (hit != null) {
+                    showConversation(hit);
+                    event.consume();
+                }
+            }
+        }
     }
 
     private ContextMenu knowledgeMenu(final TableRow<KnowledgeItem> row) {

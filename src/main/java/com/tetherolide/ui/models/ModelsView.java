@@ -27,6 +27,7 @@ import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -94,6 +95,8 @@ public class ModelsView {
     private final Button compareButton;
     private final Button savePresetButton;
     private final Button addManualButton;
+    private final Button refreshCatalogButton = Ui.button("Refresh", "subtle-button",
+        new RefreshCatalogHandler());
 
     public ModelsView(AppState stateValue) {
         this.state = stateValue;
@@ -106,6 +109,7 @@ public class ModelsView {
         FocusSupport.install(addManualButton, "Add a manually entered model to the catalog");
         filter.getStyleClass().add("text-field");
         filter.setPromptText("Filter model identifiers");
+        filter.setAccessibleText("Filter the loaded model catalog by identifier");
         filter.textProperty().addListener(new FilterListener());
         list.setCellFactory(new ModelCellFactory());
         list.getSelectionModel().selectedItemProperty().addListener(new DetailListener());
@@ -138,10 +142,13 @@ public class ModelsView {
 
         manualAccountChoice.getStyleClass().add("combo-box");
         manualAccountChoice.setPromptText("Provider account");
+        manualAccountChoice.setAccessibleText("Provider account for the manual model");
         manualModelId.getStyleClass().add("text-field");
         manualModelId.setPromptText("Model identifier");
+        manualModelId.setAccessibleText("Model identifier");
         manualDisplayName.getStyleClass().add("text-field");
         manualDisplayName.setPromptText("Display name");
+        manualDisplayName.setAccessibleText("Model display name");
         manualStatus.getStyleClass().add("label-muted");
         manualStatus.setWrapText(true);
 
@@ -151,7 +158,9 @@ public class ModelsView {
     }
 
     public Parent root() {
-        VBox catalogContent = new VBox(10, filter, listArea);
+        HBox filterRow = new HBox(8, filter, refreshCatalogButton);
+        HBox.setHgrow(filter, Priority.ALWAYS);
+        VBox catalogContent = new VBox(10, filterRow, listArea);
         VBox.setVgrow(listArea, Priority.ALWAYS);
         SectionCard catalog = new SectionCard("Discovered models",
             "Grouped by provider account; filter by identifier", catalogContent);
@@ -186,17 +195,17 @@ public class ModelsView {
     }
 
     private VBox comparisonContent() {
-        VBox leftBox = new VBox(4, Ui.muted("First account"), leftAccountChoice,
-            Ui.muted("First model"), leftChoice);
-        VBox rightBox = new VBox(4, Ui.muted("Second account"), rightAccountChoice,
-            Ui.muted("Second model"), rightChoice);
+        VBox leftBox = new VBox(4, fieldLabel("First account", leftAccountChoice),
+            leftAccountChoice, fieldLabel("First model", leftChoice), leftChoice);
+        VBox rightBox = new VBox(4, fieldLabel("Second account", rightAccountChoice),
+            rightAccountChoice, fieldLabel("Second model", rightChoice), rightChoice);
         HBox.setHgrow(leftBox, Priority.ALWAYS);
         HBox.setHgrow(rightBox, Priority.ALWAYS);
         HBox choices = new HBox(16, leftBox, rightBox);
 
-        VBox promptBox = new VBox(4, Ui.muted("Prompt"), prompt);
+        VBox promptBox = new VBox(4, fieldLabel("Prompt", prompt), prompt);
         HBox presetRow = new HBox(8, presetChoice, presetName, savePresetButton);
-        VBox presetBox = new VBox(4, Ui.muted("Prompt presets"), presetRow);
+        VBox presetBox = new VBox(4, fieldLabel("Prompt presets", presetChoice), presetRow);
         HBox actions = new HBox(8, compareButton,
             Ui.button("Clear results", "ghost-button", new ClearResultsHandler()));
         return new VBox(12, choices, promptBox, presetBox, actions, comparisonArea);
@@ -345,13 +354,28 @@ public class ModelsView {
         }
     }
 
+    private Label fieldLabel(String text, Node control) {
+        Label label = new Label(text);
+        label.getStyleClass().add("label-muted");
+        label.setLabelFor(control);
+        return label;
+    }
+
     private boolean matchesFilter(ModelDescriptor model) {
-        String query = filter.getText();
-        if (query == null) {
-            query = "";
+        return matchesFilter(filter.getText(), model.getId());
+    }
+
+    /**
+     * Case-insensitive substring match between the filter text and a model id.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static boolean matchesFilter(String query, String modelId) {
+        String text = query == null ? "" : query.toLowerCase();
+        if (text.length() == 0) {
+            return true;
         }
-        query = query.toLowerCase();
-        return query.length() == 0 || model.getId().toLowerCase().contains(query);
+        String id = modelId == null ? "" : modelId.toLowerCase();
+        return id.contains(text);
     }
 
     private String label(ModelDescriptor model) {
@@ -620,9 +644,24 @@ public class ModelsView {
         }
     }
 
+    private void applyFilterInMemory() {
+        rebuildCatalog();
+        updateModelOptions(FIRST, leftChoice, leftOptions);
+        updateModelOptions(SECOND, rightChoice, rightOptions);
+        showDetail(list.getSelectionModel().getSelectedItem());
+    }
+
     private class FilterListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
+            // Filtering runs against the already-loaded catalog, not the database.
+            applyFilterInMemory();
+        }
+    }
+
+    private class RefreshCatalogHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Ui.setStatus(status, "Reloading the model catalog...");
             submit(new LoadCatalogTask());
         }
     }

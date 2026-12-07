@@ -26,6 +26,8 @@ import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.Parent;
+import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
@@ -42,9 +44,11 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -141,6 +145,8 @@ public class ProvidersView {
         FocusSupport.install(vllmButton, "Connect the local vLLM server");
         accountList.setPrefHeight(180);
         modelList.setPrefHeight(180);
+        accountList.setAccessibleText("Configured provider accounts");
+        modelList.setAccessibleText("Models discovered for the selected account");
         accountList.getSelectionModel().selectedIndexProperty().addListener(
             new AccountSelectionListener());
         ArrayList<String> ids = new ArrayList<String>();
@@ -200,45 +206,51 @@ public class ProvidersView {
         form.getColumnConstraints().add(labels);
         form.getColumnConstraints().add(fields);
         int row = 0;
-        form.add(new Label("Provider"), 0, row);
+        form.add(fieldLabel("Provider", providerBox), 0, row);
         form.add(providerBox, 1, row);
         row++;
-        form.add(new Label("Display name"), 0, row);
+        form.add(fieldLabel("Display name", nameField), 0, row);
         form.add(nameField, 1, row);
         row++;
-        form.add(new Label("Endpoint"), 0, row);
+        form.add(fieldLabel("Endpoint", endpointField), 0, row);
         form.add(endpointField, 1, row);
         row++;
-        form.add(new Label("Authentication"), 0, row);
+        form.add(fieldLabel("Authentication", authTypeBox), 0, row);
         form.add(authTypeBox, 1, row);
         row++;
         if (oauthSelected()) {
-            form.add(new Label("Authorization URL"), 0, row);
+            form.add(fieldLabel("Authorization URL", authorizeUrlField), 0, row);
             form.add(authorizeUrlField, 1, row);
             row++;
-            form.add(new Label("Token URL"), 0, row);
+            form.add(fieldLabel("Token URL", tokenUrlField), 0, row);
             form.add(tokenUrlField, 1, row);
             row++;
-            form.add(new Label("Client ID"), 0, row);
+            form.add(fieldLabel("Client ID", clientIdField), 0, row);
             form.add(clientIdField, 1, row);
             row++;
-            form.add(new Label("Redirect URI"), 0, row);
+            form.add(fieldLabel("Redirect URI", redirectUriField), 0, row);
             form.add(redirectUriField, 1, row);
             row++;
-            form.add(new Label("Scopes"), 0, row);
+            form.add(fieldLabel("Scopes", scopesField), 0, row);
             form.add(scopesField, 1, row);
             row++;
-            form.add(new Label("Device URL (optional)"), 0, row);
+            form.add(fieldLabel("Device URL (optional)", deviceUrlField), 0, row);
             form.add(deviceUrlField, 1, row);
             row++;
         } else {
-            form.add(new Label("API key"), 0, row);
+            form.add(fieldLabel("API key", keyField), 0, row);
             form.add(keyField, 1, row);
             row++;
         }
         HBox actions = new HBox(8, addButton, signInButton, discoverButton, deleteButton);
         form.add(actions, 1, row);
         return form;
+    }
+
+    private Label fieldLabel(String text, Node control) {
+        Label label = new Label(text);
+        label.setLabelFor(control);
+        return label;
     }
 
     private boolean oauthSelected() {
@@ -613,12 +625,29 @@ public class ProvidersView {
                 Ui.setStatus(status, "Select an account first.");
                 return;
             }
-            UUID id = accounts.get(index).getId();
+            ProviderAccount account = accounts.get(index);
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+            ThemeManager.install(confirm, state);
+            confirm.setTitle("Delete provider account");
+            confirm.setHeaderText("Delete account \"" + account.getDisplayName() + "\"?");
+            confirm.setContentText("This removes the account, its stored credential reference "
+                + "and its discovered models. This cannot be undone.");
+            confirm.getButtonTypes().setAll(ButtonType.CANCEL, ButtonType.OK);
+            confirm.initOwner(window());
+            Optional<ButtonType> answer = confirm.showAndWait();
+            if (!answer.isPresent() || answer.get() != ButtonType.OK) {
+                return;
+            }
+            UUID id = account.getId();
             deleteButton.setDisable(true);
             if (!submit(new DeleteTask(id))) {
                 deleteButton.setDisable(false);
             }
         }
+    }
+
+    private Window window() {
+        return accountList.getScene() == null ? null : accountList.getScene().getWindow();
     }
 
     // Discovery stays off the JavaFX thread.
