@@ -406,3 +406,32 @@ jobs:
           }
           if (-not $launcherChecksum) { throw 'The packaged launcher is not included in SHA256SUMS.txt' }
           Write-Host "Verified $($sumLines.Count) ${{ matrix.platform }} Java ${{ matrix.runtime_profile }} package files and checksums."
+
+  distribution-scripts:
+    # Installer, parity, manifest, and rollback scripts are cross-platform PowerShell.
+    # The Windows-only install script is syntax-checked here and exercised on Windows.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Parse all PowerShell scripts
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem scripts -Recurse -Filter *.ps1) {
+              $tokens = $null
+              $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+              foreach ($error in $errors) {
+                  Write-Host "$($file.FullName):$($error.Extent.StartLineNumber): $($error.Message)"
+                  $failed = $true
+              }
+          }
+          if ($failed) { exit 1 }
+          Write-Host 'PowerShell parse check passed.'
+
+      # Temp-directory round trip: parity allow-list, manifest verification, tamper detection.
+      - name: Self-test distribution scripts
+        shell: pwsh
+        run: ./scripts/package/test-distribution-scripts.ps1

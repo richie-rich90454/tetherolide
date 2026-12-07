@@ -72,6 +72,25 @@ jobs:
         shell: pwsh
         run: ./scripts/build/package-unix.ps1 -RuntimeProfile ${{ matrix.runtime_profile }} -OutputDirectory dist
 
+      # rpmbuild is not on the hosted image; dpkg-deb is. fakeroot is needed for deb.
+      - name: Install Linux installer tooling
+        if: runner.os == 'Linux' && matrix.runtime_profile == '17'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes rpm fakeroot
+
+      # jpackage installer types per OS; the app-image already carries the bundled runtime.
+      # Java 25 duplicates Java 17 here, so only the Java 17 matrix entry builds installers.
+      - name: Build native installers
+        if: matrix.runtime_profile == '17'
+        shell: pwsh
+        run: |
+          $image = if ($IsMacOS) { 'dist/Tetherolide.app' } else { 'dist/Tetherolide' }
+          $types = if ($IsWindows) { @('msi', 'exe') } elseif ($IsMacOS) { @('dmg', 'pkg') } else { @('deb', 'rpm') }
+          ./scripts/package/package-native-installers.ps1 -RuntimeProfile 17 `
+            -AppImageDirectory $image -OutputDirectory dist/installers -InstallerTypes $types
+
       - name: Upload platform distribution
         uses: actions/upload-artifact@v7
         with:
@@ -83,6 +102,9 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
       - name: Download platform distributions
         uses: actions/download-artifact@v8
         with:
@@ -107,6 +129,23 @@ jobs:
           cd dist
           sha256sum --check --quiet SHA256SUMS.txt
           echo "Verified $(wc -l < SHA256SUMS.txt) checksum entries."
+
+      # SHA-256 manifest of every artifact; signed only when a signer is configured
+      # (repository variable TETHEROLIDE_SIGNER, no key material in the repo).
+      - name: Generate release manifest
+        shell: pwsh
+        env:
+          TETHEROLIDE_SIGNER: ${{ vars.TETHEROLIDE_SIGNER }}
+        run: ./scripts/package/release-manifest.ps1 -DistributionRoot dist -OutputFile dist/release-manifest.txt
+
+      - name: Verify release manifest
+        shell: pwsh
+        run: |
+          $arguments = @('-DistributionRoot', 'dist', '-ManifestFile', 'dist/release-manifest.txt')
+          if (Test-Path 'dist/release-manifest.txt.sig') {
+              $arguments += @('-SignatureFile', 'dist/release-manifest.txt.sig')
+          }
+          ./scripts/package/verify-release.ps1 @arguments
 
       - name: Create draft release
         uses: softprops/action-gh-release@v2

@@ -1,8 +1,10 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$AppImageDirectory,
-    [Parameter(Mandatory = $true)]
-    [string]$InstallRoot,
+    # Per-user install root; the app lives in <InstallRoot>\Tetherolide\<version>.
+    # No elevation is required because files stay under the user profile and the
+    # file association is written to HKCU.
+    [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA "Programs"),
     [string]$Version,
     [switch]$Uninstall,
     [switch]$VerifyOnly
@@ -20,9 +22,19 @@ $source = Resolve-Location $AppImageDirectory
 $root = Resolve-Location $InstallRoot
 $name = "Tetherolide"
 $programs = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
-$shortcut = Join-Path $programs "$name.lnk"
+$startMenuShortcut = Join-Path $programs "$name.lnk"
+$desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
+if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE "Desktop" }
+$desktopShortcut = Join-Path $desktop "$name.lnk"
 $family = Join-Path $root $name
 $uninstaller = Join-Path $family "uninstall.ps1"
+
+# .tethel holds an exported conversation JSON document (see ConversationExporter).
+$associationExtension = ".tethel"
+$progId = "Tetherolide.Conversation"
+$extensionKey = "HKCU:\Software\Classes\$associationExtension"
+$progIdKey = "HKCU:\Software\Classes\$progId"
+$commandKey = Join-Path $progIdKey "shell\open\command"
 
 if (-not $Version) {
     if (($Uninstall -or $VerifyOnly) -and (Test-Path -LiteralPath $family -PathType Container)) {
@@ -37,24 +49,50 @@ if (-not $Version) {
 }
 $installed = Join-Path $family $Version
 $exeName = "$name.exe"
+$exePath = Join-Path $installed $exeName
+$associationCommand = '"{0}" "%1"' -f $exePath
 
 function Get-State {
-    return [pscustomobject]@{
-        Exe        = (Test-Path -LiteralPath (Join-Path $installed $exeName) -PathType Leaf)
-        Installed  = (Test-Path -LiteralPath $installed -PathType Container)
-        Shortcut   = (Test-Path -LiteralPath $shortcut -PathType Leaf)
-        Uninstaller = (Test-Path -LiteralPath $uninstaller -PathType Leaf)
+    $associated = $false
+    if ((Test-Path -LiteralPath $extensionKey) -and (Test-Path -LiteralPath $commandKey)) {
+        $extensionValue = (Get-ItemProperty -LiteralPath $extensionKey -ErrorAction SilentlyContinue).'(default)'
+        $commandValue = (Get-ItemProperty -LiteralPath $commandKey -ErrorAction SilentlyContinue).'(default)'
+        $associated = ($extensionValue -eq $progId) -and ($commandValue -eq $associationCommand)
     }
+    return [pscustomobject]@{
+        Exe             = (Test-Path -LiteralPath $exePath -PathType Leaf)
+        Installed       = (Test-Path -LiteralPath $installed -PathType Container)
+        Shortcut        = (Test-Path -LiteralPath $startMenuShortcut -PathType Leaf)
+        DesktopShortcut = (Test-Path -LiteralPath $desktopShortcut -PathType Leaf)
+        Association     = $associated
+        Uninstaller     = (Test-Path -LiteralPath $uninstaller -PathType Leaf)
+    }
+}
+
+function New-AppShortcut([string]$shortcutPath) {
+    $parent = Split-Path -Parent $shortcutPath
+    New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    $wsh = New-Object -ComObject WScript.Shell
+    $lnk = $wsh.CreateShortcut($shortcutPath)
+    $lnk.TargetPath = $exePath
+    $lnk.WorkingDirectory = $installed
+    $lnk.IconLocation = "$exePath,0"
+    $lnk.Description = "$name $Version"
+    $lnk.Save()
 }
 
 if ($VerifyOnly) {
     $state = Get-State
     if ($Uninstall) {
-        $ok = -not ($state.Exe -or $state.Installed -or $state.Shortcut -or $state.Uninstaller)
+        $ok = -not ($state.Exe -or $state.Installed -or $state.Shortcut -or
+            $state.DesktopShortcut -or $state.Association -or $state.Uninstaller)
     } else {
-        $ok = $state.Exe -and $state.Installed -and $state.Shortcut -and $state.Uninstaller
+        $ok = $state.Exe -and $state.Installed -and $state.Shortcut -and
+            $state.DesktopShortcut -and $state.Association -and $state.Uninstaller
     }
-    Write-Host ("VerifyOnly uninstall={0} exe={1} dir={2} shortcut={3} uninstaller={4}" -f $Uninstall.IsPresent, $state.Exe, $state.Installed, $state.Shortcut, $state.Uninstaller)
+    Write-Host ("VerifyOnly uninstall={0} exe={1} dir={2} startMenu={3} desktop={4} association={5} uninstaller={6}" -f `
+        $Uninstall.IsPresent, $state.Exe, $state.Installed, $state.Shortcut,
+        $state.DesktopShortcut, $state.Association, $state.Uninstaller)
     if (-not $ok) { throw "Verification failed for requested state." }
     Write-Host "VERIFY OK"
     exit 0
@@ -62,14 +100,23 @@ if ($VerifyOnly) {
 
 if ($Uninstall) {
     if (Test-Path -LiteralPath $installed) { Remove-Item -LiteralPath $installed -Recurse -Force }
-    if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
+    if (Test-Path -LiteralPath $startMenuShortcut) { Remove-Item -LiteralPath $startMenuShortcut -Force }
+    if (Test-Path -LiteralPath $desktopShortcut) { Remove-Item -LiteralPath $desktopShortcut -Force }
     if (Test-Path -LiteralPath $uninstaller) { Remove-Item -LiteralPath $uninstaller -Force }
+    # Only remove the extension key when it still points at this install's progid.
+    if (Test-Path -LiteralPath $extensionKey) {
+        $extensionValue = (Get-ItemProperty -LiteralPath $extensionKey -ErrorAction SilentlyContinue).'(default)'
+        if ($extensionValue -eq $progId) { Remove-Item -LiteralPath $extensionKey -Recurse -Force }
+    }
+    if (Test-Path -LiteralPath $progIdKey) { Remove-Item -LiteralPath $progIdKey -Recurse -Force }
     if ((Test-Path -LiteralPath $family) -and @(Get-ChildItem -LiteralPath $family -Force).Count -eq 0) {
         Remove-Item -LiteralPath $family -Force
     }
     $state = Get-State
     Write-Host "Uninstalled $name $Version from $root"
-    Write-Host ("exe={0} dir={1} shortcut={2} uninstaller={3}" -f $state.Exe, $state.Installed, $state.Shortcut, $state.Uninstaller)
+    Write-Host ("exe={0} dir={1} startMenu={2} desktop={3} association={4} uninstaller={5}" -f `
+        $state.Exe, $state.Installed, $state.Shortcut, $state.DesktopShortcut,
+        $state.Association, $state.Uninstaller)
     exit 0
 }
 
@@ -86,16 +133,22 @@ param([switch]`$VerifyOnly)
 "@
 $script | Out-File -FilePath $uninstaller -Encoding utf8
 
-$wsh = New-Object -ComObject WScript.Shell
-$lnk = $wsh.CreateShortcut($shortcut)
-$lnk.TargetPath = Join-Path $installed $exeName
-$lnk.WorkingDirectory = $installed
-$lnk.IconLocation = "$(Join-Path $installed $exeName),0"
-$lnk.Description = "$name $Version"
-$lnk.Save()
+# Idempotent: every write overwrites the previous value.
+New-Item -Path $extensionKey -Force | Out-Null
+New-Item -Path $commandKey -Force | Out-Null
+Set-ItemProperty -LiteralPath $extensionKey -Name "(default)" -Value $progId
+Set-ItemProperty -LiteralPath $progIdKey -Name "(default)" -Value "Tetherolide conversation"
+Set-ItemProperty -LiteralPath $commandKey -Name "(default)" -Value $associationCommand
+
+New-AppShortcut $startMenuShortcut
+New-AppShortcut $desktopShortcut
 
 $state = Get-State
 Write-Host "Installed $name $Version to $installed"
-Write-Host ("exe={0} dir={1} shortcut={2} uninstaller={3}" -f $state.Exe, $state.Installed, $state.Shortcut, $state.Uninstaller)
-Write-Host "Shortcut: $shortcut"
+Write-Host ("exe={0} dir={1} startMenu={2} desktop={3} association={4} uninstaller={5}" -f `
+    $state.Exe, $state.Installed, $state.Shortcut, $state.DesktopShortcut,
+    $state.Association, $state.Uninstaller)
+Write-Host "Start menu: $startMenuShortcut"
+Write-Host "Desktop:    $desktopShortcut"
+Write-Host "Association: $associationExtension -> $progId"
 Write-Host "Uninstaller: $uninstaller"
