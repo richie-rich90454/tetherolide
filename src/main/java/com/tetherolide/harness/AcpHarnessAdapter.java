@@ -25,6 +25,7 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
     private final ArrayList<HarnessArtifact> artifacts = new ArrayList<HarnessArtifact>();
     private final Map<String, String> requestIdsByPayload = new HashMap<String, String>();
     private int approvalCounter;
+    private volatile String lastError = "";
 
     public AcpHarnessAdapter(String executableValue, String argumentsValue) {
         this.executable = executableValue;
@@ -74,7 +75,15 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         try {
             result = transport.request("session/prompt", params, 600);
         } catch (IOException error) {
-            listener.onError(error.getMessage() == null ? "ACP request failed" : error.getMessage());
+            String detail = error.getMessage() == null ? "ACP request failed" : error.getMessage();
+            AcpEvent acp = AcpEvent.fromTransportError(detail);
+            HarnessEvent event = new HarnessEvent(HarnessEvent.KIND_ERROR, "session/prompt",
+                "{}", "", "", acp.getErrorMessage(), acp);
+            failPendingWork(sessionId, acp.getErrorMessage());
+            if (listener instanceof TypedHarnessListener) {
+                ((TypedHarnessListener) listener).onTypedEvent(event);
+            }
+            listener.onError(acp.getErrorMessage());
             throw error;
         }
         String stopReason = McpJson.field(result, "stopReason");
@@ -118,7 +127,8 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
             }
         }
         if (match == null) {
-            throw new IOException("Unknown ACP approval: " + approvalId);
+            String detail = lastError.length() == 0 ? "" : " (last ACP error: " + lastError + ")";
+            throw new IOException("Unknown ACP approval: " + approvalId + detail);
         }
         String requestId;
         synchronized (requestIdsByPayload) {
@@ -156,6 +166,27 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         if (info != null) {
             info.setState(state);
         }
+    }
+
+    /** Drops work that can no longer complete and surfaces why it failed. */
+    private void failPendingWork(String sessionId, String message) {
+        this.lastError = message == null ? "" : message;
+        updateState(sessionId, "error");
+        synchronized (requestIdsByPayload) {
+            requestIdsByPayload.clear();
+        }
+        synchronized (pending) {
+            for (int index = pending.size() - 1; index >= 0; index--) {
+                if (pending.get(index).getSessionId().equals(sessionId)) {
+                    pending.remove(index);
+                }
+            }
+        }
+    }
+
+    /** Last sanitized ACP error, empty when no error was seen. */
+    public String lastError() {
+        return lastError;
     }
 
     private void record(HarnessEvent event, String sessionId) {
@@ -238,16 +269,44 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         }
 
         public void onNotification(String method, String paramsJson) {
-            HarnessEvent event = HarnessEvent.from(method, paramsJson);
+            AcpEvent acp = AcpEvent.fromNotification(method, paramsJson);
+            HarnessEvent event = buildEvent(method, paramsJson, acp);
             record(event, sessionId);
             listener.onEvent(method, paramsJson);
             if (listener instanceof TypedHarnessListener) {
                 ((TypedHarnessListener) listener).onTypedEvent(event);
             }
             if (event.isError()) {
-                String text = event.getText();
-                listener.onError(text.length() == 0 ? paramsJson : text);
+                String message = acp.getErrorMessage();
+                if (message.length() == 0) {
+                    message = event.getText().length() == 0 ? "ACP error" : event.getText();
+                }
+                failPendingWork(sessionId, message);
+                listener.onError(message);
             }
+        }
+
+        private HarnessEvent buildEvent(String method, String paramsJson, AcpEvent acp) {
+            HarnessEvent base = HarnessEvent.from(method, paramsJson);
+            String kind = base.getKind();
+            if (acp.isToolCall() || acp.isToolCallUpdate()) {
+                kind = HarnessEvent.KIND_TOOL;
+            } else if (acp.isError()) {
+                kind = HarnessEvent.KIND_ERROR;
+            }
+            String toolName = acp.getTitle();
+            if (toolName.length() == 0) {
+                toolName = base.getToolName();
+            }
+            String text = acp.getText();
+            if (text.length() == 0) {
+                text = acp.getErrorMessage();
+            }
+            if (text.length() == 0) {
+                text = base.getText();
+            }
+            return new HarnessEvent(kind, method, paramsJson, base.getRequestId(),
+                toolName, text, acp);
         }
     }
 }

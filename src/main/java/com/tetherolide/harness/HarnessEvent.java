@@ -23,15 +23,24 @@ public final class HarnessEvent {
     private final String requestId;
     private final String toolName;
     private final String text;
+    private final AcpEvent acpEvent;
 
     public HarnessEvent(String kindValue, String methodValue, String payloadJsonValue,
                         String requestIdValue, String toolNameValue, String textValue) {
+        this(kindValue, methodValue, payloadJsonValue, requestIdValue, toolNameValue,
+            textValue, null);
+    }
+
+    public HarnessEvent(String kindValue, String methodValue, String payloadJsonValue,
+                        String requestIdValue, String toolNameValue, String textValue,
+                        AcpEvent acpEventValue) {
         this.kind = kindValue == null ? KIND_UNKNOWN : kindValue;
         this.method = methodValue == null ? "" : methodValue;
         this.payloadJson = payloadJsonValue == null ? "{}" : payloadJsonValue;
         this.requestId = requestIdValue == null ? "" : requestIdValue;
         this.toolName = toolNameValue == null ? "" : toolNameValue;
         this.text = textValue == null ? "" : textValue;
+        this.acpEvent = acpEventValue;
     }
 
     public static HarnessEvent from(String method, String payloadJson) {
@@ -125,6 +134,15 @@ public final class HarnessEvent {
 
     public String getText() {
         return text;
+    }
+
+    /** Typed ACP view of this event, or null when the event is not from ACP. */
+    public AcpEvent getAcpEvent() {
+        return acpEvent;
+    }
+
+    public boolean hasAcpEvent() {
+        return acpEvent != null;
     }
 
     public boolean isApproval() {
