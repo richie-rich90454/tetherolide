@@ -148,7 +148,7 @@ jobs:
           ./scripts/package/verify-release.ps1 @arguments
 
       - name: Create draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
