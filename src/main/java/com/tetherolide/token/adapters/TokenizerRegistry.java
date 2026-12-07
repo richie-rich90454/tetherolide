@@ -1,6 +1,10 @@
 package com.tetherolide.token.adapters;
 
+import com.tetherolide.token.ContentPart;
+import com.tetherolide.token.MultimodalCounter;
+import com.tetherolide.token.TokenCount;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -36,8 +40,12 @@ public class TokenizerRegistry {
         return found;
     }
 
-    public String familyIdFor(String familyHint) {
-        if (familyHint == null) {
+    /** Counts text and non-text parts with the adapter chosen for the family hint. */
+    public TokenCount countParts(String familyHint, List<ContentPart> parts) {
+        return new MultimodalCounter(adapterFor(familyHint)).count(parts);
+    }
+
+    public String familyIdFor(String familyHint) {        if (familyHint == null) {
             return FAMILY_GENERIC;
         }
         String lower = familyHint.toLowerCase(Locale.ROOT);

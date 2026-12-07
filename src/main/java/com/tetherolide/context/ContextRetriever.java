@@ -42,6 +42,7 @@ public class ContextRetriever {
     private final int maxItems;
     private final int maxTokens;
     private final TokenizerAdapter adapter;
+    private final ContextProfile profile;
 
     public ContextRetriever(HistorySearch source) {
         this(source, DEFAULT_MAX_ITEMS, DEFAULT_MAX_TOKENS, new TokenEstimator());
@@ -49,6 +50,11 @@ public class ContextRetriever {
 
     public ContextRetriever(HistorySearch source, int maxItems, int maxTokens,
                             TokenizerAdapter adapter) {
+        this(source, maxItems, maxTokens, adapter, null);
+    }
+
+    public ContextRetriever(HistorySearch source, int maxItems, int maxTokens,
+                            TokenizerAdapter adapter, ContextProfile profile) {
         if (source == null) {
             throw new IllegalArgumentException("HistorySearch is required");
         }
@@ -56,10 +62,24 @@ public class ContextRetriever {
         this.maxItems = maxItems > 0 ? maxItems : DEFAULT_MAX_ITEMS;
         this.maxTokens = maxTokens > 0 ? maxTokens : DEFAULT_MAX_TOKENS;
         this.adapter = adapter == null ? new TokenEstimator() : adapter;
+        this.profile = profile;
     }
 
     /** Returns at most maxItems hits, best score first, excluding the recent window. */
     public List<RetrievedItem> retrieve(String currentInput, List<ChatMessage> recentMessages) {
+        return retrieve(currentInput, recentMessages, this.profile);
+    }
+
+    /**
+     * Profile-aware retrieval. A profile only shifts the item cap by its fixed depth
+     * delta; the token cap is unchanged. A null profile keeps the configured cap.
+     */
+    public List<RetrievedItem> retrieve(String currentInput, List<ChatMessage> recentMessages,
+                                        ContextProfile activeProfile) {
+        int itemLimit = this.maxItems;
+        if (activeProfile != null) {
+            itemLimit = Math.max(1, this.maxItems + activeProfile.getRetrievalDepthDelta());
+        }
         ArrayList<RetrievedItem> result = new ArrayList<RetrievedItem>();
         if (currentInput == null || currentInput.length() == 0) {
             return result;
@@ -86,7 +106,7 @@ public class ContextRetriever {
         SearchQuery query = new SearchQuery();
         query.setText(currentInput);
         // Fetch a little extra so duplicates in the recent window do not starve the result.
-        query.setLimit(Math.max(this.maxItems * 2, 10));
+        query.setLimit(Math.max(itemLimit * 2, 10));
         List<SearchHit> hits = this.source.find(query);
         if (hits == null || hits.size() == 0) {
             return result;
@@ -96,7 +116,7 @@ public class ContextRetriever {
         Collections.sort(ranked, new ScoreDescComparator());
 
         long used = 0;
-        for (int index = 0; index < ranked.size() && result.size() < this.maxItems; index++) {
+        for (int index = 0; index < ranked.size() && result.size() < itemLimit; index++) {
             SearchHit hit = ranked.get(index);
             String id = hit.getMessageId() == null ? "" : hit.getMessageId().toString();
             if (id.length() > 0 && seenIds.contains(id)) {

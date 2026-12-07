@@ -48,6 +48,11 @@ public class TokenEstimator implements TokenizerAdapter {
         return false;
     }
 
+    /** Counts text and attachments together; attachments are always estimated, never zero. */
+    public TokenCount countParts(List<ContentPart> parts) {
+        return new MultimodalCounter(this).count(parts);
+    }
+
     public List<TokenCount> countBatch(List<String> texts) {
         ArrayList<TokenCount> result = new ArrayList<TokenCount>();
         if (texts == null) {
