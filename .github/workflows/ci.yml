@@ -50,6 +50,35 @@ jobs:
       - name: Verify Java 17 bytecode compatibility
         run: pwsh -NoProfile -File ./scripts/development/verify-java17.ps1
 
+      # Equivalent to scripts/verification/prove.ps1's lint step.
+      - name: Resolve test classpath for analysis
+        run: >-
+          bash ./mvnw -B
+          org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath
+          -Dmdep.outputFile=target/analysis-classpath.txt
+          -Dmdep.includeScope=test
+
+      - name: Strict static analysis
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p target/analysis-classes
+          find src/main/java src/test/java -name '*.java' -print > target/analysis-sources.txt
+          javac -encoding UTF-8 --release 17 -Xlint:all -Werror \
+            -cp "$(cat target/analysis-classpath.txt)" \
+            -d target/analysis-classes @target/analysis-sources.txt
+
+      # Verifies every resolved dependency has a third-party inventory entry
+      # and that NOTICE references the bundled components.
+      - name: License inventory
+        shell: pwsh
+        run: ./scripts/development/check-licenses.ps1 -ClasspathFile target/analysis-classpath.txt
+
+      # Offline dependency consistency only. No CVE database is consulted;
+      # Dependabot and the manual inventory review cover advisory updates.
+      - name: Dependency consistency scan
+        run: bash ./mvnw -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree
+
       - name: Resolve runtime classpath
         run: >-
           bash ./mvnw -B

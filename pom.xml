@@ -32,6 +32,40 @@
     <surefire.plugin.version>3.6.1</surefire.plugin.version>
   </properties>
 
+  <!-- Transitive version control. The recorded dependency tree (docs/RUNTIME_COMPATIBILITY.md)
+       showed no duplicate or unnecessary artifacts, so nothing is excluded here; these entries
+       only pin the modules pulled in by the OpenJFX and JUnit aggregators to the same versions
+       already selected, keeping resolution deterministic. No new dependency is added. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.openjfx</groupId>
+        <artifactId>javafx-graphics</artifactId>
+        <version>${javafx.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.openjfx</groupId>
+        <artifactId>javafx-base</artifactId>
+        <version>${javafx.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter-api</artifactId>
+        <version>${junit.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter-params</artifactId>
+        <version>${junit.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter-engine</artifactId>
+        <version>${junit.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>org.openjfx</groupId>
@@ -138,6 +172,36 @@
             <artifactId>maven-surefire-plugin</artifactId>
             <configuration>
               <argLine>--enable-native-access=ALL-UNNAMED</argLine>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <!-- Opt-in only: development is expected on JDK 25 while the shared source
+         target stays 17 (maven.compiler.release). Activate with -Pdev-jdk25 and a
+         JDK 25 entry in ~/.m2/toolchains.xml. Plain `mvnw test` never activates
+         this profile, so machines without a toolchains.xml are unaffected. -->
+    <profile>
+      <id>dev-jdk25</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-toolchains-plugin</artifactId>
+            <version>3.2.0</version>
+            <executions>
+              <execution>
+                <goals>
+                  <goal>toolchain</goal>
+                </goals>
+              </execution>
+            </executions>
+            <configuration>
+              <toolchains>
+                <jdk>
+                  <version>25</version>
+                </jdk>
+              </toolchains>
             </configuration>
           </plugin>
         </plugins>

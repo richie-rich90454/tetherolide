@@ -46,6 +46,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up matching JDK
+        # Temurin is the runtime vendor recorded in licenses/third-party/INVENTORY.md.
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -94,6 +95,18 @@ jobs:
           cd dist
           find . -type f ! -name 'SHA256SUMS.txt' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Verify combined checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -s dist/SHA256SUMS.txt ]; then
+            echo "Combined SHA256SUMS.txt is missing or empty"
+            exit 1
+          fi
+          cd dist
+          sha256sum --check --quiet SHA256SUMS.txt
+          echo "Verified $(wc -l < SHA256SUMS.txt) checksum entries."
 
       - name: Create draft release
         uses: softprops/action-gh-release@v2
