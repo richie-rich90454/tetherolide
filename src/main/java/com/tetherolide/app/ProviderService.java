@@ -11,7 +11,9 @@ import com.tetherolide.provider.ProviderHealth;
 import com.tetherolide.provider.ProviderHealthCheck;
 import com.tetherolide.provider.ProviderProfiles;
 import com.tetherolide.provider.StreamListener;
+import com.tetherolide.provider.auth.AuthState;
 import com.tetherolide.provider.auth.OAuthConfig;
+import com.tetherolide.provider.auth.OAuthException;
 import com.tetherolide.provider.auth.OAuthSession;
 import com.tetherolide.security.CredentialStore;
 import com.tetherolide.storage.AccountRepository;
@@ -35,6 +37,8 @@ public class ProviderService {
         new HashMap<String, ProviderAdapter>();
     private final Map<String, OAuthSession> oauthSessions =
         new HashMap<String, OAuthSession>();
+    private final Map<String, AuthState> authStates =
+        new java.util.concurrent.ConcurrentHashMap<String, AuthState>();
     private final Map<String, ProviderHealth> accountHealth =
         new java.util.concurrent.ConcurrentHashMap<String, ProviderHealth>();
     private boolean fallbackEnabled;
@@ -258,6 +262,7 @@ public class ProviderService {
             }
             oauthSessions.remove(Ids.text(id));
         }
+        authStates.remove(Ids.text(id));
         accounts.delete(id);
     }
 
@@ -307,19 +312,57 @@ public class ProviderService {
         if (!isOAuth(account.getAuthType())) {
             return;
         }
+        AuthState state = authState(account.getId());
         try {
             OAuthSession session = oauthSession(account.getId());
             synchronized (session) {
                 if (!session.isExpired()) {
+                    state.observeExpiry(session.getExpiresAt());
                     return;
                 }
                 OAuthConfig config = oauthConfig(account.getId());
                 session.refresh(config);
+                state.markRefreshed(session.getExpiresAt(), System.currentTimeMillis());
             }
         } catch (Exception error) {
+            // Why: only a normalized kind is stored; provider text can echo tokens.
+            state.markFailed(errorKind(error), System.currentTimeMillis());
             lastRoutingNote = "OAuth credentials could not be refreshed; "
                 + "re-authenticate the account.";
         }
+    }
+
+    private static String errorKind(Exception error) {
+        if (error instanceof OAuthException) {
+            String code = ((OAuthException) error).getCode();
+            if ("missing_credentials".equals(code)) {
+                return AuthState.ERROR_MISSING_CREDENTIALS;
+            }
+            return AuthState.ERROR_REJECTED;
+        }
+        if (error instanceof java.net.ConnectException
+                || error instanceof java.net.UnknownHostException
+                || error instanceof java.net.http.HttpTimeoutException) {
+            return AuthState.ERROR_NETWORK;
+        }
+        return AuthState.ERROR_UNKNOWN;
+    }
+
+    /** Refresh lifecycle for one account; it never contains token material. */
+    public AuthState authState(UUID id) {
+        if (id == null) {
+            return new AuthState();
+        }
+        String key = id.toString();
+        AuthState state = authStates.get(key);
+        if (state == null) {
+            state = new AuthState();
+            AuthState previous = authStates.putIfAbsent(key, state);
+            if (previous != null) {
+                state = previous;
+            }
+        }
+        return state;
     }
 
     private static boolean isOAuth(String authType) {

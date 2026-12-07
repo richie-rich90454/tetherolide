@@ -5,6 +5,7 @@ import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.platform.RuntimeProfile;
 import com.tetherolide.platform.TaskExecutor;
 import com.tetherolide.platform.VirtualThreadExecutor;
+import com.tetherolide.provider.auth.AuthHeader;
 import com.tetherolide.security.CredentialStore;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -113,24 +114,47 @@ final class ProviderHttp {
     }
 
     static String secret(CredentialStore store, ProviderAccount account) throws IOException {
-        if (account == null || account.getCredentialRef() == null
-                || account.getCredentialRef().length() == 0) {
+        return secret(store, account, null);
+    }
+
+    /**
+     * Reads the credential reference mapped by the header, falling back to the
+     * account's own reference. The secret is never placed in a URL.
+     */
+    static String secret(CredentialStore store, ProviderAccount account, AuthHeader header)
+            throws IOException {
+        String reference = "";
+        if (header != null && header.getCredentialRef().length() > 0) {
+            reference = header.getCredentialRef();
+        } else if (account != null && account.getCredentialRef() != null) {
+            reference = account.getCredentialRef();
+        }
+        if (reference.length() == 0) {
             return "";
         }
-        return store.read(account.getCredentialRef());
+        return store.read(reference);
     }
 
     static HttpRequest.Builder authorized(String target, String secret, String headerName) {
+        return authorized(target, secret, AuthHeader.of(headerName));
+    }
+
+    /** Applies an allow-listed authentication header to the request. */
+    static HttpRequest.Builder authorized(String target, String secret, AuthHeader header) {
+        if (header == null) {
+            throw new IllegalArgumentException("Authentication header is required");
+        }
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(target))
                 .timeout(Duration.ofSeconds(180));
-        if (secret.length() > 0) {
-            if ("x-api-key".equals(headerName)) {
-                builder.header("x-api-key", secret);
-            } else {
-                builder.header("Authorization", "Bearer " + secret);
-            }
+        if (secret != null && secret.length() > 0) {
+            builder.header(header.getName(), header.value(secret));
         }
         return builder;
+    }
+
+    /** Reads a profile-declared authentication header, if any. */
+    static AuthHeader authHeader(String metadataJson, String fallbackName) {
+        return AuthHeader.fromMetadata(metadataJson, fallbackName);
     }
 
     static String limitedText(InputStream stream, int maxBytes) throws IOException {

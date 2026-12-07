@@ -16,6 +16,15 @@ public final class AuthorizationCodeFlow {
     }
 
     public String authorizationUrl(String state, String codeVerifier) throws IOException {
+        return authorizationUrl(state, codeVerifier, config.getRedirectUri());
+    }
+
+    /**
+     * Builds the authorization URL for an explicit redirect URI. A loopback
+     * listener supplies its own ephemeral URI instead of the configured one.
+     */
+    public String authorizationUrl(String state, String codeVerifier, String redirectUri)
+            throws IOException {
         String endpoint = config.getAuthorizeUrl();
         if (endpoint.length() == 0) {
             throw new IOException("OAuth authorization endpoint is not configured");
@@ -23,8 +32,8 @@ public final class AuthorizationCodeFlow {
         OAuthForms form = new OAuthForms();
         form.add("response_type", "code");
         form.add("client_id", config.getClientId());
-        if (config.getRedirectUri().length() > 0) {
-            form.add("redirect_uri", config.getRedirectUri());
+        if (redirectUri != null && redirectUri.length() > 0) {
+            form.add("redirect_uri", redirectUri);
         }
         if (config.getScopes().length() > 0) {
             form.add("scope", config.getScopes());
@@ -47,14 +56,20 @@ public final class AuthorizationCodeFlow {
     }
 
     public TokenResponse exchange(String code, String codeVerifier) throws IOException {
+        return exchange(code, codeVerifier, config.getRedirectUri());
+    }
+
+    /** Exchanges a code for an explicit redirect URI, matching the authorization request. */
+    public TokenResponse exchange(String code, String codeVerifier, String redirectUri)
+            throws IOException {
         if (code == null || code.length() == 0) {
             throw new IOException("Authorization code is missing");
         }
         OAuthForms form = new OAuthForms();
         form.add("grant_type", "authorization_code");
         form.add("code", code);
-        if (config.getRedirectUri().length() > 0) {
-            form.add("redirect_uri", config.getRedirectUri());
+        if (redirectUri != null && redirectUri.length() > 0) {
+            form.add("redirect_uri", redirectUri);
         }
         if (config.getClientId().length() > 0) {
             form.add("client_id", config.getClientId());

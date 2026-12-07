@@ -53,7 +53,8 @@ public final class OAuthSession {
 
     public String refreshToken() throws IOException {
         if (refreshRef.length() == 0) {
-            throw new IOException("Refresh credential reference is not configured");
+            throw new OAuthException("missing_credentials",
+                    "Refresh credential reference is not configured");
         }
         return store.read(refreshRef);
     }
