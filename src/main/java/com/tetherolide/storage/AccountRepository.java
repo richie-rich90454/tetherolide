@@ -4,16 +4,30 @@ import com.tetherolide.domain.Ids;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
+// The account state codec reuses the project's streaming JSON helper so the
+// metadata object keeps its existing shape and no new dependency is added.
+import com.tetherolide.provider.Json;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Stores provider accounts and the models discovered for each account. */
 public final class AccountRepository {
+
+    private static final String STATE_LAST_ERROR_KIND = "lastErrorKind";
+    private static final String STATE_LAST_ERROR_AT = "lastErrorAt";
+    private static final String STATE_LAST_SUCCESS_AT = "lastSuccessAt";
+    private static final String STATE_QUOTA_NOTE = "quotaNote";
+    private static final String STATE_AUTH_ERROR_KIND = "authErrorKind";
+    private static final String STATE_AUTH_ERROR_AT = "authErrorAt";
+    private static final String STATE_AUTH_REFRESH_AT = "authRefreshAt";
 
     private final Database database;
 
@@ -36,7 +50,7 @@ public final class AccountRepository {
                 statement.setString(4, account.getAuthType());
                 statement.setString(5, account.getEndpoint());
                 statement.setString(6, account.getCredentialRef());
-                statement.setString(7, account.getMetadataJson());
+                statement.setString(7, metadataWithState(account));
                 statement.setLong(8, account.getCreatedAt());
                 statement.setLong(9, account.getUpdatedAt());
                 statement.executeUpdate();
@@ -265,7 +279,56 @@ public final class AccountRepository {
         account.setMetadataJson(result.getString("metadata_json"));
         account.setCreatedAt(result.getLong("created_at"));
         account.setUpdatedAt(result.getLong("updated_at"));
+        readState(account, account.getMetadataJson());
         return account;
+    }
+
+    private Map<String, String> parseMetadata(String metadataJson) {
+        try {
+            return Json.object(metadataJson);
+        } catch (IOException invalid) {
+            return new HashMap<String, String>();
+        }
+    }
+
+    /** Merges the runtime state into the existing metadata object before writing. */
+    private String metadataWithState(ProviderAccount account) {
+        Map<String, String> fields = parseMetadata(account.getMetadataJson());
+        putText(fields, STATE_LAST_ERROR_KIND, account.getLastErrorKind());
+        putNumber(fields, STATE_LAST_ERROR_AT, account.getLastErrorAt());
+        putNumber(fields, STATE_LAST_SUCCESS_AT, account.getLastSuccessAt());
+        putText(fields, STATE_QUOTA_NOTE, account.getQuotaNote());
+        putText(fields, STATE_AUTH_ERROR_KIND, account.getAuthErrorKind());
+        putNumber(fields, STATE_AUTH_ERROR_AT, account.getAuthErrorAt());
+        putNumber(fields, STATE_AUTH_REFRESH_AT, account.getAuthRefreshAt());
+        return Json.stringify(fields);
+    }
+
+    private void putText(Map<String, String> fields, String key, String value) {
+        if (value == null || value.length() == 0) {
+            fields.remove(key);
+        } else {
+            fields.put(key, value);
+        }
+    }
+
+    private void putNumber(Map<String, String> fields, String key, long value) {
+        if (value <= 0L) {
+            fields.remove(key);
+        } else {
+            fields.put(key, Long.toString(value));
+        }
+    }
+
+    private void readState(ProviderAccount account, String metadataJson) {
+        Map<String, String> fields = parseMetadata(metadataJson);
+        account.setLastErrorKind(fields.get(STATE_LAST_ERROR_KIND));
+        account.setLastErrorAt(Json.number(fields.get(STATE_LAST_ERROR_AT), 0L));
+        account.setLastSuccessAt(Json.number(fields.get(STATE_LAST_SUCCESS_AT), 0L));
+        account.setQuotaNote(fields.get(STATE_QUOTA_NOTE));
+        account.setAuthErrorKind(fields.get(STATE_AUTH_ERROR_KIND));
+        account.setAuthErrorAt(Json.number(fields.get(STATE_AUTH_ERROR_AT), 0L));
+        account.setAuthRefreshAt(Json.number(fields.get(STATE_AUTH_REFRESH_AT), 0L));
     }
 
     private ModelDescriptor readModel(ResultSet result, UUID accountId) throws SQLException {

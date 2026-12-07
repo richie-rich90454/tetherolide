@@ -14,6 +14,18 @@ public class ProviderAccount {
     private String metadataJson;
     private long createdAt;
     private long updatedAt;
+    /*
+     * Runtime state lives beside the account row and is persisted inside
+     * metadata_json, so no schema migration is needed. It only ever holds
+     * normalized kinds, timestamps and a short note, never credential values.
+     */
+    private String lastErrorKind;
+    private long lastErrorAt;
+    private long lastSuccessAt;
+    private String quotaNote;
+    private String authErrorKind;
+    private long authErrorAt;
+    private long authRefreshAt;
 
     public ProviderAccount() {
         this.id = Ids.newId();
@@ -25,6 +37,13 @@ public class ProviderAccount {
         this.metadataJson = "{}";
         this.createdAt = System.currentTimeMillis();
         this.updatedAt = this.createdAt;
+        this.lastErrorKind = "";
+        this.lastErrorAt = 0L;
+        this.lastSuccessAt = 0L;
+        this.quotaNote = "";
+        this.authErrorKind = "";
+        this.authErrorAt = 0L;
+        this.authRefreshAt = 0L;
     }
 
     public UUID getId() {
@@ -97,5 +116,72 @@ public class ProviderAccount {
 
     public void setUpdatedAt(long value) {
         this.updatedAt = value;
+    }
+
+    public String getLastErrorKind() {
+        return lastErrorKind == null ? "" : lastErrorKind;
+    }
+
+    public void setLastErrorKind(String value) {
+        this.lastErrorKind = value == null ? "" : value;
+    }
+
+    public long getLastErrorAt() {
+        return lastErrorAt;
+    }
+
+    public void setLastErrorAt(long value) {
+        this.lastErrorAt = value;
+    }
+
+    public long getLastSuccessAt() {
+        return lastSuccessAt;
+    }
+
+    public void setLastSuccessAt(long value) {
+        this.lastSuccessAt = value;
+    }
+
+    public String getQuotaNote() {
+        return quotaNote == null ? "" : quotaNote;
+    }
+
+    public void setQuotaNote(String value) {
+        this.quotaNote = value == null ? "" : value;
+    }
+
+    public String getAuthErrorKind() {
+        return authErrorKind == null ? "" : authErrorKind;
+    }
+
+    public void setAuthErrorKind(String value) {
+        this.authErrorKind = value == null ? "" : value;
+    }
+
+    public long getAuthErrorAt() {
+        return authErrorAt;
+    }
+
+    public void setAuthErrorAt(long value) {
+        this.authErrorAt = value;
+    }
+
+    public long getAuthRefreshAt() {
+        return authRefreshAt;
+    }
+
+    public void setAuthRefreshAt(long value) {
+        this.authRefreshAt = value;
+    }
+
+    /** Clears every recorded runtime value so the account starts fresh. */
+    public void clearRuntimeState() {
+        this.lastErrorKind = "";
+        this.lastErrorAt = 0L;
+        this.lastSuccessAt = 0L;
+        this.quotaNote = "";
+        this.authErrorKind = "";
+        this.authErrorAt = 0L;
+        this.authRefreshAt = 0L;
     }
 }

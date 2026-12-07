@@ -370,5 +370,65 @@
     "modelsPath": "/models",
     "metadataJson": "{\"signing\":\"aws-sigv4\",\"region\":\"us-east-1\",\"service\":\"bedrock\",\"accessKeyRef\":\"aws-access-key-id\",\"secretKeyRef\":\"aws-secret-access-key\",\"sessionTokenRef\":\"aws-session-token\",\"documented\":true}",
     "builtIn": true
+  },
+  {
+    "id": "azure-openai",
+    "displayName": "Azure OpenAI",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://{resource}.openai.azure.com/openai/v1\",\"chatPath\":\"/chat/completions\",\"placeholder\":true}",
+    "builtIn": true
+  },
+  {
+    "id": "google-vertex-ai",
+    "displayName": "Google Vertex AI (OpenAI compatibility)",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}/endpoints/openapi\",\"chatPath\":\"/chat/completions\",\"placeholder\":true,\"note\":\"Use a Google Cloud access token as the credential\"}",
+    "builtIn": true
+  },
+  {
+    "id": "cloudflare-workers-ai",
+    "displayName": "Cloudflare Workers AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1\",\"chatPath\":\"/chat/completions\",\"placeholder\":true}",
+    "builtIn": true
+  },
+  {
+    "id": "alibaba-dashscope",
+    "displayName": "Alibaba Cloud Model Studio (DashScope)",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://dashscope-intl.aliyuncs.com/compatible-mode",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"chatPath\":\"/v1/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "baidu-qianfan",
+    "displayName": "Baidu Qianfan",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://qianfan.baidubce.com",
+    "authType": "api-key",
+    "modelsPath": "/v2/models",
+    "metadataJson": "{\"chatPath\":\"/v2/chat/completions\"}",
+    "builtIn": true
+  },
+  {
+    "id": "runpod",
+    "displayName": "RunPod Serverless",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://api.runpod.ai/v2/{endpoint_id}/openai/v1\",\"chatPath\":\"/chat/completions\",\"placeholder\":true}",
+    "builtIn": true
   }
 ]

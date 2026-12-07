@@ -9,6 +9,8 @@ import com.tetherolide.provider.Json;
 import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.provider.ProviderHealth;
 import com.tetherolide.provider.ProviderHealthCheck;
+import com.tetherolide.provider.ProviderErrorKind;
+import com.tetherolide.provider.ProviderFailure;
 import com.tetherolide.provider.ProviderProfiles;
 import com.tetherolide.provider.StreamListener;
 import com.tetherolide.provider.auth.AuthState;
@@ -114,7 +116,102 @@ public class ProviderService {
                 System.currentTimeMillis());
         }
         recordHealth(accountId, health);
+        if (health.isHealthy()) {
+            recordRequestSuccess(accountId);
+        } else {
+            recordRequestFailure(accountId,
+                ProviderErrorKind.fromCode(health.getMessage()).name(), null);
+        }
         return health;
+    }
+
+    /** Re-reads one account so callers see the freshly persisted state. */
+    public ProviderAccount refreshAccountState(UUID accountId) {
+        if (accountId == null) {
+            return null;
+        }
+        return accounts.find(accountId);
+    }
+
+    /** Records a successful request: clears the last error and stamps the time. */
+    public void recordRequestSuccess(UUID accountId) {
+        ProviderAccount account = accounts.find(accountId);
+        if (account == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        account.setLastSuccessAt(now);
+        account.setLastErrorKind("");
+        account.setLastErrorAt(0L);
+        account.setUpdatedAt(now);
+        accounts.save(account);
+    }
+
+    /** Records a normalized failure kind; an optional quota note is kept verbatim. */
+    public void recordRequestFailure(UUID accountId, String errorKind, String quotaNote) {
+        ProviderAccount account = accounts.find(accountId);
+        if (account == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        account.setLastErrorKind(normalizeKind(errorKind));
+        account.setLastErrorAt(now);
+        if (quotaNote != null) {
+            account.setQuotaNote(quotaNote);
+        }
+        account.setUpdatedAt(now);
+        accounts.save(account);
+    }
+
+    /** Records the auth refresh lifecycle without ever storing token material. */
+    public void recordAuthLifecycle(UUID accountId, boolean success, String errorKind) {
+        ProviderAccount account = accounts.find(accountId);
+        if (account == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (success) {
+            account.setAuthRefreshAt(now);
+            account.setAuthErrorKind("");
+            account.setAuthErrorAt(0L);
+        } else {
+            account.setAuthErrorKind(normalizeKind(errorKind));
+            account.setAuthErrorAt(now);
+        }
+        account.setUpdatedAt(now);
+        accounts.save(account);
+    }
+
+    /** Clears every recorded runtime value for one account. */
+    public void resetAccountState(UUID accountId) {
+        ProviderAccount account = accounts.find(accountId);
+        if (account == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        account.clearRuntimeState();
+        account.setUpdatedAt(now);
+        accounts.save(account);
+    }
+
+    private static String normalizeKind(String errorKind) {
+        if (errorKind == null || errorKind.length() == 0) {
+            return ProviderErrorKind.UNKNOWN.name();
+        }
+        return errorKind;
+    }
+
+    private static String errorKindOf(Exception error) {
+        if (error instanceof ProviderFailure) {
+            return ((ProviderFailure) error).getKind().name();
+        }
+        if (error instanceof java.net.ConnectException
+                || error instanceof java.net.UnknownHostException
+                || error instanceof java.net.http.HttpTimeoutException
+                || error instanceof java.util.concurrent.TimeoutException) {
+            return ProviderErrorKind.UNAVAILABLE.name();
+        }
+        return ProviderErrorKind.UNKNOWN.name();
     }
 
     public ProviderAccount addAccount(String providerId, String name, String endpoint,
@@ -323,10 +420,16 @@ public class ProviderService {
                 OAuthConfig config = oauthConfig(account.getId());
                 session.refresh(config);
                 state.markRefreshed(session.getExpiresAt(), System.currentTimeMillis());
+                recordAuthLifecycle(account.getId(), true, "");
             }
         } catch (Exception error) {
             // Why: only a normalized kind is stored; provider text can echo tokens.
-            state.markFailed(errorKind(error), System.currentTimeMillis());
+            String kind = errorKind(error);
+            boolean changed = !kind.equals(state.getLastErrorKind()) || state.getLastErrorAt() == 0L;
+            state.markFailed(kind, System.currentTimeMillis());
+            if (changed) {
+                recordAuthLifecycle(account.getId(), false, kind);
+            }
             lastRoutingNote = "OAuth credentials could not be refreshed; "
                 + "re-authenticate the account.";
         }
@@ -380,9 +483,11 @@ public class ProviderService {
             models = adapter.discoverModels(account)
                 .toCompletableFuture().get(30, TimeUnit.SECONDS);
             recordHealth(accountId, ProviderHealth.healthy(System.currentTimeMillis()));
+            recordRequestSuccess(accountId);
         } catch (Exception error) {
             recordHealth(accountId, ProviderHealth.unhealthy(
                 error.getMessage(), System.currentTimeMillis()));
+            recordRequestFailure(accountId, errorKindOf(error), null);
             throw error;
         }
         Map<String, ModelDescriptor> advertised = new HashMap<String, ModelDescriptor>();
