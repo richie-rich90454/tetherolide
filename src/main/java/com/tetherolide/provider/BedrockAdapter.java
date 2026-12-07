@@ -32,8 +32,8 @@ import java.util.function.Supplier;
  * <p>Posts to {@code /model/{modelId}/converse} or {@code /converse-stream} and
  * signs every request with AWS Signature Version 4 (service {@code bedrock}).
  * Credentials are resolved by reference from the credential store through the
- * profile's {@code aws-sigv4} metadata; the keys never enter an application
- * record or an error message.
+ * profile's {@code aws-sigv4} metadata; the keys never enter a stored domain
+ * object or an error message.
  *
  * <p>The streaming decoder reads named SSE events
  * ({@code messageStart}, {@code contentBlockDelta}, {@code messageStop},
@@ -74,8 +74,7 @@ public final class BedrockAdapter implements ProviderAdapter {
     }
 
     public CompletionStage<List<ModelDescriptor>> discoverModels(ProviderAccount account) {
-        List<ModelDescriptor> models = new ArrayList<ModelDescriptor>();
-        return CompletableFuture.completedFuture(models);
+        return CompletableFuture.supplyAsync(new DiscoverSupplier(account), ProviderHttp.executor());
     }
 
     public CompletionStage<ModelCapabilities> capabilities(ProviderAccount account, String modelId) {
@@ -528,6 +527,78 @@ public final class BedrockAdapter implements ProviderAdapter {
             throw new IOException("AWS SigV4 " + label + " is empty");
         }
         return value;
+    }
+
+    /** Lists foundation models through the signed control-plane endpoint. */
+    private final class DiscoverSupplier implements Supplier<List<ModelDescriptor>> {
+
+        private final ProviderAccount account;
+
+        DiscoverSupplier(ProviderAccount value) {
+            this.account = value;
+        }
+
+        public List<ModelDescriptor> get() {
+            try {
+                return discover();
+            } catch (IOException error) {
+                throw new CompletionException(error);
+            }
+        }
+
+        private List<ModelDescriptor> discover() throws IOException {
+            String base = ProviderHttp.base(null, descriptor, account);
+            String target = ProviderHttp.url(controlPlane(base), "/foundation-models");
+            AwsSignatureV4 signer = signer(account);
+            HttpRequest.Builder builder = ProviderHttp.awsSigned(target, "GET", new byte[0],
+                new HashMap<String, String>(), signer);
+            builder.GET();
+            HttpResponse<InputStream> response = ProviderHttp.send(builder.build());
+            InputStream stream = response.body();
+            try {
+                if (response.statusCode() >= 400) {
+                    throw ProviderHttp.httpError(response.statusCode());
+                }
+                return parseModels(ProviderHttp.limitedText(stream, MAX_RESPONSE_BYTES));
+            } finally {
+                stream.close();
+            }
+        }
+    }
+
+    /** The runtime host is bedrock-runtime.<region>; discovery lives on bedrock.<region>. */
+    private static String controlPlane(String base) {
+        int marker = base.indexOf("bedrock-runtime.");
+        if (marker < 0) {
+            return base;
+        }
+        return base.substring(0, marker) + "bedrock." + base.substring(marker + "bedrock-runtime.".length());
+    }
+
+    private List<ModelDescriptor> parseModels(String json) throws IOException {
+        ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>();
+        Map<String, String> root = Json.object(json);
+        String summaries = root.get("modelSummaries");
+        if (summaries == null || !summaries.startsWith("[")) {
+            return models;
+        }
+        List<String> entries = Json.elements(summaries);
+        for (int index = 0; index < entries.size(); index++) {
+            Map<String, String> fields = Json.object(entries.get(index));
+            String id = fields.get("modelId");
+            if (id == null || id.length() == 0) {
+                continue;
+            }
+            ModelDescriptor model = new ModelDescriptor();
+            model.setId(id);
+            String name = fields.get("modelName");
+            model.setDisplayName(name == null || name.length() == 0 ? id : name);
+            model.setProviderId(descriptor.getId());
+            model.setCapabilities(ModelFactory.conservative());
+            model.setMetadataJson(entries.get(index));
+            models.add(model);
+        }
+        return models;
     }
 
     private final class ValidateSupplier implements Supplier<Void> {

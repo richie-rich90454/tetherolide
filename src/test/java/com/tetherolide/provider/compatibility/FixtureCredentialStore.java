@@ -13,6 +13,10 @@ final class FixtureCredentialStore implements CredentialStore {
 
     FixtureCredentialStore() {
         secrets.put("fixture-key", "fixture-value");
+        // Deterministic fake AWS material for the documented Bedrock profile; never real.
+        secrets.put("aws-access-key-id", "AKIAIOSFODNN7EXAMPLE");
+        secrets.put("aws-secret-access-key", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY");
+        secrets.put("aws-session-token", "fixture-session-token");
     }
 
     public void store(String reference, String secret) throws IOException {
