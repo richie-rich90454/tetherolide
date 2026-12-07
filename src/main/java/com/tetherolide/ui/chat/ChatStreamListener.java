@@ -17,6 +17,7 @@ public class ChatStreamListener implements StreamListener {
     private volatile String error;
     private volatile boolean complete;
     private volatile boolean truncated;
+    private int deliveredLength;
 
     public ChatStreamListener(Runnable updateCallbackValue) {
         this.updateCallback = updateCallbackValue;
@@ -43,21 +44,27 @@ public class ChatStreamListener implements StreamListener {
     }
 
     private void appendDelta(String delta) {
-        if (delta == null || delta.length() == 0 || truncated) {
+        if (delta == null || delta.length() == 0) {
             return;
         }
-        int room = MAX_TEXT_CHARS - text.length();
-        if (delta.length() > room) {
-            // The cap bounds memory; any delta beyond it is deliberately discarded.
-            if (room > 0) {
-                text.append(delta.substring(0, room));
+        // Appends arrive on a worker thread; reads (getText/consumeNewText) run on the FX thread.
+        synchronized (text) {
+            if (truncated) {
+                return;
             }
-            truncated = true;
-            if (error == null) {
-                error = "Output truncated after " + MAX_TEXT_CHARS + " characters.";
+            int room = MAX_TEXT_CHARS - text.length();
+            if (delta.length() > room) {
+                // The cap bounds memory; any delta beyond it is deliberately discarded.
+                if (room > 0) {
+                    text.append(delta.substring(0, room));
+                }
+                truncated = true;
+                if (error == null) {
+                    error = "Output truncated after " + MAX_TEXT_CHARS + " characters.";
+                }
+            } else {
+                text.append(delta);
             }
-        } else {
-            text.append(delta);
         }
     }
 
@@ -83,7 +90,25 @@ public class ChatStreamListener implements StreamListener {
     }
 
     public String getText() {
-        return text.toString();
+        synchronized (text) {
+            return text.toString();
+        }
+    }
+
+    /**
+     * Returns only the text appended since the previous call, so the UI can append a delta
+     * instead of copying and re-laying out the whole answer on every update.
+     */
+    public String consumeNewText() {
+        synchronized (text) {
+            int length = text.length();
+            if (deliveredLength >= length) {
+                return "";
+            }
+            String delta = text.substring(deliveredLength, length);
+            deliveredLength = length;
+            return delta;
+        }
     }
 
     public TokenUsage getUsage() {

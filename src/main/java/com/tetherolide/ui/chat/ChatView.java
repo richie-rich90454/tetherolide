@@ -70,6 +70,8 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Text;
+import javafx.scene.text.TextFlow;
 import javafx.stage.FileChooser;
 import javafx.util.Callback;
 import java.io.File;
@@ -77,6 +79,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
@@ -96,7 +99,14 @@ public class ChatView {
     private final ConversationFlags flags;
     private final ObservableList<String> titles = FXCollections.observableArrayList();
     private final ArrayList<Conversation> cachedConversations = new ArrayList<Conversation>();
+    private final ArrayList<String> lowerTitles = new ArrayList<String>();
     private final ArrayList<UUID> conversationIds = new ArrayList<UUID>();
+    private final HashMap<UUID, Conversation> conversationById = new HashMap<UUID, Conversation>();
+    private final HashMap<UUID, Integer> conversationIndexById = new HashMap<UUID, Integer>();
+    private final ArrayList<ChatMessage> threadMessages = new ArrayList<ChatMessage>();
+    private UUID threadConversationId;
+    private long oldestLoadedSequence;
+    private boolean hasEarlierMessages;
     private final ListView<String> conversationList = new ListView<String>(titles);
     private final TextField searchField = new TextField();
     private final VBox messages = new VBox(18);
@@ -134,7 +144,7 @@ public class ChatView {
     private double savedDivider = 0.24;
     private volatile Conversation current;
     private volatile InferenceHandle activeHandle;
-    private volatile Label activeBubble;
+    private volatile Node activeBubble;
     private volatile VBox activeCard;
     private volatile ChatStreamListener activeListener;
     private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
@@ -441,6 +451,26 @@ public class ChatView {
         return body;
     }
 
+    /**
+     * Streaming bubble: deltas are appended as Text nodes, so each update costs the delta
+     * instead of copying and re-wrapping the whole accumulated answer.
+     */
+    private TextFlow addAssistantStreamCard() {
+        TextFlow flow = new TextFlow();
+        flow.getStyleClass().add("message-text");
+        Label roleLabel = new Label("Tetherolide");
+        roleLabel.getStyleClass().add("message-role");
+        VBox card = new VBox(6, roleLabel, flow);
+        card.getStyleClass().addAll("card", "message-card", "message-assistant");
+        card.setMaxWidth(Double.MAX_VALUE);
+        HBox row = new HBox(card);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setMaxWidth(Double.MAX_VALUE);
+        messages.getChildren().add(row);
+        messageScroll.setVvalue(1.0);
+        return flow;
+    }
+
     private void addAssistantMarkdownCard(String text, String previousUserText,
                                           UUID previousUserId) {
         Label placeholder = addAssistantCard("");
@@ -454,7 +484,7 @@ public class ChatView {
 
     private void renderFinalAnswer(String answer) {
         VBox card = activeCard;
-        Label bubble = activeBubble;
+        Node bubble = activeBubble;
         if (card != null && bubble != null) {
             int index = card.getChildren().indexOf(bubble);
             String text = answer == null ? "" : answer;
@@ -500,16 +530,48 @@ public class ChatView {
     private void applyFilter(String query) {
         titles.clear();
         conversationIds.clear();
+        conversationIndexById.clear();
         String needle = query == null ? "" : query.trim().toLowerCase();
         for (int index = 0; index < cachedConversations.size(); index++) {
             Conversation conversation = cachedConversations.get(index);
-            String title = conversation.getTitle();
-            if (needle.length() == 0
-                    || title != null && title.toLowerCase().contains(needle)) {
-                titles.add(title);
+            if (titleMatches(lowerTitles.get(index), needle)) {
+                conversationIndexById.put(conversation.getId(), Integer.valueOf(titles.size()));
+                titles.add(conversation.getTitle());
                 conversationIds.add(conversation.getId());
             }
         }
+    }
+
+    /** Rebuilds the id and lowercase-title indexes whenever the conversation cache changes. */
+    private void cacheConversations(List<Conversation> conversations) {
+        cachedConversations.clear();
+        cachedConversations.addAll(conversations);
+        conversationById.clear();
+        lowerTitles.clear();
+        for (int index = 0; index < cachedConversations.size(); index++) {
+            Conversation conversation = cachedConversations.get(index);
+            conversationById.put(conversation.getId(), conversation);
+            lowerTitles.add(normalizedTitle(conversation.getTitle()));
+        }
+    }
+
+    static String normalizedTitle(String title) {
+        return title == null ? "" : title.toLowerCase();
+    }
+
+    static boolean titleMatches(String lowerTitle, String needleLower) {
+        return needleLower.length() == 0 || lowerTitle.contains(needleLower);
+    }
+
+    static long oldestSequence(List<ChatMessage> loaded) {
+        if (loaded == null || loaded.isEmpty()) {
+            return 0L;
+        }
+        return loaded.get(0).getSequence();
+    }
+
+    static boolean hasEarlierPage(List<ChatMessage> loaded) {
+        return loaded != null && loaded.size() >= PAGE_SIZE;
     }
 
     private void selectConversation(int index) {
@@ -517,11 +579,9 @@ public class ChatView {
             return;
         }
         UUID id = conversationIds.get(index);
-        for (int position = 0; position < cachedConversations.size(); position++) {
-            if (id.equals(cachedConversations.get(position).getId())) {
-                current = cachedConversations.get(position);
-                break;
-            }
+        Conversation conversation = conversationById.get(id);
+        if (conversation != null) {
+            current = conversation;
         }
         updateHeader();
         submitBackground(new LoadMessages(id));
@@ -659,9 +719,9 @@ public class ChatView {
         clearEmptyState();
         composer.clear();
         addUserCard(text);
-        Label answerLabel = addAssistantCard("");
-        activeBubble = answerLabel;
-        activeCard = (VBox) answerLabel.getParent();
+        TextFlow answerFlow = addAssistantStreamCard();
+        activeBubble = answerFlow;
+        activeCard = (VBox) answerFlow.getParent();
         activeUserPrompt = text;
         lastUserPrompt = text;
 
@@ -713,9 +773,9 @@ public class ChatView {
         if (account == null || modelId == null || text == null) {
             return;
         }
-        Label answerLabel = addAssistantCard("");
-        activeBubble = answerLabel;
-        activeCard = (VBox) answerLabel.getParent();
+        TextFlow answerFlow = addAssistantStreamCard();
+        activeBubble = answerFlow;
+        activeCard = (VBox) answerFlow.getParent();
         activeUserPrompt = text;
         activeUserId = lastUserId;
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
@@ -861,8 +921,7 @@ public class ChatView {
         }
 
         public void run() {
-            cachedConversations.clear();
-            cachedConversations.addAll(conversations);
+            cacheConversations(conversations);
             applyFilter(searchField.getText());
         }
     }
@@ -967,40 +1026,125 @@ public class ChatView {
         }
 
         public void run() {
-            messages.getChildren().clear();
-            if (loaded.size() == 0) {
-                showEmptyState();
+            threadMessages.clear();
+            threadMessages.addAll(loaded);
+            threadConversationId = conversationId;
+            oldestLoadedSequence = oldestSequence(loaded);
+            hasEarlierMessages = hasEarlierPage(loaded);
+            renderThread();
+            if (threadMessages.size() == 0) {
                 return;
             }
-            String previousUserText = "";
-            UUID previousUserId = null;
-            lastUserId = null;
-            for (int index = 0; index < loaded.size(); index++) {
-                ChatMessage message = loaded.get(index);
-                String role = message.getRole();
-                if ("tool".equals(role)) {
-                    if (!addTypedToolMessage(message, previousUserText, previousUserId)) {
-                        addToolRow(message.getText());
-                    }
-                } else if ("assistant".equals(role)) {
-                    if (!addTypedToolMessage(message, previousUserText, previousUserId)) {
-                        addAssistantMarkdownCard(message.getText(), previousUserText, previousUserId);
-                    }
-                } else {
-                    String text = message.getText();
-                    addUserCard(text);
-                    previousUserText = stripAttachmentMarkers(text);
-                    previousUserId = message.getId();
-                    lastUserId = message.getId();
-                    lastUserPrompt = previousUserText;
-                }
-            }
-            messageScroll.setVvalue(1.0);
             if (pendingRegenerate && conversationId.equals(pendingBranchId)) {
                 // The branch prefix is on screen; start its replacement answer now.
                 pendingRegenerate = false;
                 beginRegeneration();
             }
+        }
+    }
+
+    /** Re-renders the current window of messages; used on load and explicit paging. */
+    private void renderThread() {
+        messages.getChildren().clear();
+        if (threadMessages.size() == 0) {
+            showEmptyState();
+            return;
+        }
+        if (hasEarlierMessages) {
+            HBox earlierRow = new HBox();
+            earlierRow.setAlignment(Pos.CENTER);
+            Button earlier = new Button("Load earlier");
+            earlier.getStyleClass().add("ghost-button");
+            earlier.setOnAction(new LoadEarlierHandler());
+            earlierRow.getChildren().add(earlier);
+            messages.getChildren().add(earlierRow);
+        }
+        String previousUserText = "";
+        UUID previousUserId = null;
+        lastUserId = null;
+        for (int index = 0; index < threadMessages.size(); index++) {
+            ChatMessage message = threadMessages.get(index);
+            String role = message.getRole();
+            if ("tool".equals(role)) {
+                if (!addTypedToolMessage(message, previousUserText, previousUserId)) {
+                    addToolRow(message.getText());
+                }
+            } else if ("assistant".equals(role)) {
+                if (!addTypedToolMessage(message, previousUserText, previousUserId)) {
+                    addAssistantMarkdownCard(message.getText(), previousUserText, previousUserId);
+                }
+            } else {
+                String text = message.getText();
+                addUserCard(text);
+                previousUserText = stripAttachmentMarkers(text);
+                previousUserId = message.getId();
+                lastUserId = message.getId();
+                lastUserPrompt = previousUserText;
+            }
+        }
+        messageScroll.setVvalue(1.0);
+    }
+
+    private void loadEarlier() {
+        UUID id = threadConversationId;
+        long boundary = oldestLoadedSequence;
+        if (id == null || boundary <= 1) {
+            return;
+        }
+        submitBackground(new LoadEarlierMessages(id, boundary));
+    }
+
+    private class LoadEarlierHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            loadEarlier();
+        }
+    }
+
+    private class LoadEarlierMessages implements Runnable {
+        private final UUID id;
+        private final long boundary;
+
+        LoadEarlierMessages(UUID idValue, long boundaryValue) {
+            this.id = idValue;
+            this.boundary = boundaryValue;
+        }
+
+        public void run() {
+            try {
+                List<ChatMessage> older = state.getConversations()
+                    .messages(id, PAGE_SIZE, boundary);
+                Platform.runLater(new PrependEarlier(older, id));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load earlier messages: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class PrependEarlier implements Runnable {
+        private final List<ChatMessage> older;
+        private final UUID id;
+
+        PrependEarlier(List<ChatMessage> value, UUID idValue) {
+            this.older = value;
+            this.id = idValue;
+        }
+
+        public void run() {
+            if (id == null || !id.equals(threadConversationId)) {
+                return;
+            }
+            if (older.size() == 0) {
+                hasEarlierMessages = false;
+                renderThread();
+                return;
+            }
+            threadMessages.addAll(0, older);
+            oldestLoadedSequence = oldestSequence(threadMessages);
+            hasEarlierMessages = older.size() >= PAGE_SIZE;
+            renderThread();
+            // Show the newly loaded older block instead of jumping to the bottom.
+            messageScroll.setVvalue(0.0);
         }
     }
 
@@ -1095,6 +1239,12 @@ public class ChatView {
 
         public void run() {
             cachedConversations.add(0, conversation);
+            conversationById.put(conversation.getId(), conversation);
+            lowerTitles.add(0, normalizedTitle(conversation.getTitle()));
+            threadConversationId = conversation.getId();
+            threadMessages.clear();
+            oldestLoadedSequence = 0L;
+            hasEarlierMessages = false;
             applyFilter(searchField.getText());
             updateHeader();
         }
@@ -1116,15 +1266,19 @@ public class ChatView {
     private class UpdateBubble implements Runnable {
         public void run() {
             ChatStreamListener listener = activeListener;
-            Label bubble = activeBubble;
+            Node bubble = activeBubble;
             if (listener == null || bubble == null || !listener.consumeUpdateFlag()) {
                 return;
             }
+            TextFlow flow = (TextFlow) bubble;
             if (listener.getError() != null) {
-                bubble.setText("Error: " + listener.getError());
+                flow.getChildren().setAll(new Text("Error: " + listener.getError()));
                 state.getDiagnostics().recordError(listener.getError());
             } else {
-                bubble.setText(listener.getText());
+                String delta = listener.consumeNewText();
+                if (delta.length() > 0) {
+                    flow.getChildren().add(new Text(delta));
+                }
             }
             updateUsageStatus(listener.getUsage());
             messageScroll.setVvalue(1.0);
@@ -1224,6 +1378,7 @@ public class ChatView {
                         .append(conversation.getId(), "user", text);
                     activeUserId = userMessage.getId();
                     Platform.runLater(new TrackLastUser(userMessage.getId()));
+                    Platform.runLater(new AppendThreadMessage(userMessage, conversation.getId()));
                     linkPendingAttachments(userMessage);
                 }
 
@@ -1341,12 +1496,11 @@ public class ChatView {
         }
 
         public void run() {
-            cachedConversations.clear();
-            cachedConversations.addAll(conversations);
+            cacheConversations(conversations);
             searchField.clear();
             applyFilter("");
-            int index = conversationIds.indexOf(branchId);
-            if (index < 0) {
+            Integer index = conversationIndexById.get(branchId);
+            if (index == null) {
                 addToolRow("Could not find the new branch in the sidebar.");
                 return;
             }
@@ -1357,7 +1511,7 @@ public class ChatView {
             pendingRegenerate = true;
             // Clearing first makes the selection listener fire for the new branch row.
             conversationList.getSelectionModel().clearSelection();
-            conversationList.getSelectionModel().select(index);
+            conversationList.getSelectionModel().select(index.intValue());
         }
     }
 
@@ -1377,29 +1531,37 @@ public class ChatView {
 
         public void run() {
             try {
+                ChatMessage stored = null;
                 if (!failed && conversation != null && answer.length() > 0) {
-                    state.getConversations().append(conversation.getId(), "assistant", answer);
+                    stored = state.getConversations()
+                        .append(conversation.getId(), "assistant", answer);
                 }
                 if (usage != null) {
                     state.getCacheMetrics().record(usage);
                 }
-                if (!failed && conversation != null) {
-                    List<ChatMessage> stored = state.getConversations()
-                        .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
-                    Platform.runLater(new Runnable() {
-                        @Override
-                        public void run() {
-                            Conversation selected = current;
-                            if (selected != null
-                                    && selected.getId().equals(conversation.getId())) {
-                                new PopulateMessages(stored, conversation.getId()).run();
-                            }
-                        }
-                    });
+                if (stored != null) {
+                    // The bubble is already on screen; only the window bookkeeping changes.
+                    Platform.runLater(new AppendThreadMessage(stored, conversation.getId()));
                 }
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not save response: "
                     + error.getMessage()));
+            }
+        }
+    }
+
+    private class AppendThreadMessage implements Runnable {
+        private final ChatMessage message;
+        private final UUID conversationId;
+
+        AppendThreadMessage(ChatMessage value, UUID idValue) {
+            this.message = value;
+            this.conversationId = idValue;
+        }
+
+        public void run() {
+            if (conversationId.equals(threadConversationId)) {
+                threadMessages.add(message);
             }
         }
     }
@@ -1456,6 +1618,10 @@ public class ChatView {
             searchField.clear();
             lastUserId = null;
             lastUserPrompt = "";
+            threadMessages.clear();
+            threadConversationId = null;
+            oldestLoadedSequence = 0L;
+            hasEarlierMessages = false;
             Ui.setStatus(statusLine, "");
             updateHeader();
         }
@@ -1862,15 +2028,14 @@ public class ChatView {
         }
 
         public void run() {
-            cachedConversations.clear();
-            cachedConversations.addAll(conversations);
+            cacheConversations(conversations);
             searchField.clear();
             applyFilter("");
-            int index = conversationIds.indexOf(importedId);
-            if (index >= 0) {
+            Integer index = conversationIndexById.get(importedId);
+            if (index != null) {
                 // Clearing first makes the selection listener fire even for the same row.
                 conversationList.getSelectionModel().clearSelection();
-                conversationList.getSelectionModel().select(index);
+                conversationList.getSelectionModel().select(index.intValue());
             }
             addToolRow("Conversation imported.");
         }
