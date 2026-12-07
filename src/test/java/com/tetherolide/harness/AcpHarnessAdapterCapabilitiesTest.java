@@ -30,14 +30,10 @@ public class AcpHarnessAdapterCapabilitiesTest {
             Assertions.assertEquals(1, adapter.pendingApprovals().size());
             Assertions.assertEquals("s-1", adapter.inspectSession(session).getSessionId());
 
-            try {
-                adapter.resolveApproval(session,
-                    adapter.pendingApprovals().get(0).getId(), true, "");
-                Assertions.fail("ACP approval responses are not reachable through the transport");
-            } catch (IOException expected) {
-                Assertions.assertTrue(expected.getMessage().contains("respond("),
-                    expected.getMessage());
-            }
+            adapter.resolveApproval(session,
+                adapter.pendingApprovals().get(0).getId(), true, "");
+            Assertions.assertTrue(adapter.pendingApprovals().isEmpty(),
+                "A resolved ACP approval must leave the pending list");
         } finally {
             adapter.terminate("s-1");
         }

@@ -35,6 +35,12 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
         descriptor.setVersion("headless-cli");
         descriptor.setExperimental(false);
         descriptor.setAvailable(!executable.isEmpty());
+        descriptor.setStreaming(Boolean.TRUE);
+        descriptor.setTools(Boolean.TRUE);
+        descriptor.setApprovals(Boolean.FALSE);
+        descriptor.setArtifacts(Boolean.FALSE);
+        descriptor.setSessions(Boolean.TRUE);
+        descriptor.setStructuredEvents(Boolean.TRUE);
         return descriptor;
     }
 

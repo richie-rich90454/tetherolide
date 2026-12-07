@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Version-pinned client for the experimental Codex App Server JSON-RPC interface. */
@@ -22,6 +23,7 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
         new HashMap<String, HarnessSessionInfo>();
     private final ArrayList<HarnessApproval> pending = new ArrayList<HarnessApproval>();
     private final ArrayList<HarnessArtifact> artifacts = new ArrayList<HarnessArtifact>();
+    private final Map<String, String> requestIdsByPayload = new HashMap<String, String>();
     private int approvalCounter;
 
     public CodexHarnessAdapter(String executableValue) {
@@ -72,6 +74,7 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
 
     public void submit(String sessionId, String prompt, HarnessListener listener) throws Exception {
         transport.setNotificationHandler(new CodexNotificationHandler(listener, sessionId));
+        transport.setRequestHandler(new CodexRequestHandler());
         String params = "{\"threadId\":" + McpJson.quote(sessionId) + ",\"cwd\":\"\",\"input\":[{\"type\":\"text\",\"text\":"
             + McpJson.quote(prompt) + "}]}";
         try {
@@ -119,7 +122,27 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
         if (match == null) {
             throw new IOException("Unknown Codex approval: " + approvalId);
         }
-        throw new IOException(TRANSPORT_GAP);
+        String requestId;
+        synchronized (requestIdsByPayload) {
+            requestId = requestIdsByPayload.remove(match.getPayloadJson());
+        }
+        if (requestId == null) {
+            throw new IOException(TRANSPORT_GAP);
+        }
+        transport.respond(requestId, approvalResult(approved, feedback));
+        synchronized (pending) {
+            pending.remove(match);
+        }
+    }
+
+    private static String approvalResult(boolean approved, String feedback) {
+        if (approved) {
+            return "{\"decision\":\"approved\"}";
+        }
+        if (feedback != null && feedback.length() > 0) {
+            return "{\"decision\":\"denied\",\"reason\":" + McpJson.quote(feedback) + "}";
+        }
+        return "{\"decision\":\"denied\"}";
     }
 
     public List<HarnessArtifact> artifacts(String sessionId) throws Exception {
@@ -185,11 +208,24 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
     }
 
     private static final String TRANSPORT_GAP =
-        "Codex approval response is unavailable: JsonRpcTransport drops the JSON-RPC "
-        + "request id and cannot write a response. Required transport support: deliver "
-        + "{\"id\":...,\"method\":...,\"params\":...} to the handler, and add public "
-        + "methods respond(String id, String resultJson) and respondError(String id, "
-        + "int code, String message).";
+        "Codex approval response is unavailable: no JSON-RPC request id was recorded "
+        + "for this approval. Required transport support: respond(String id, "
+        + "String resultJson) and respondError(String id, int code, String message).";
+
+    private class CodexRequestHandler implements JsonRpcTransport.RequestHandler {
+
+        public void onRequest(String id, String method, String paramsJson) {
+            String lower = method.toLowerCase(Locale.ROOT);
+            if (lower.indexOf("approval") < 0 && lower.indexOf("permission") < 0) {
+                return;
+            }
+            synchronized (requestIdsByPayload) {
+                if (requestIdsByPayload.size() < MAX_PENDING_APPROVALS) {
+                    requestIdsByPayload.put(paramsJson, id);
+                }
+            }
+        }
+    }
 
     private class CodexNotificationHandler implements NotificationHandler {
 

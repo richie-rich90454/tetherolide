@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Client for the Agent Client Protocol over stdio JSON-RPC. */
@@ -22,6 +23,7 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         new HashMap<String, HarnessSessionInfo>();
     private final ArrayList<HarnessApproval> pending = new ArrayList<HarnessApproval>();
     private final ArrayList<HarnessArtifact> artifacts = new ArrayList<HarnessArtifact>();
+    private final Map<String, String> requestIdsByPayload = new HashMap<String, String>();
     private int approvalCounter;
 
     public AcpHarnessAdapter(String executableValue, String argumentsValue) {
@@ -65,6 +67,7 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
 
     public void submit(String sessionId, String prompt, HarnessListener listener) throws Exception {
         transport.setNotificationHandler(new AcpNotificationHandler(listener, sessionId));
+        transport.setRequestHandler(new AcpRequestHandler());
         String params = "{\"sessionId\":" + McpJson.quote(sessionId)
             + ",\"prompt\":[{\"type\":\"text\",\"text\":" + McpJson.quote(prompt) + "}]}";
         String result;
@@ -117,7 +120,29 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         if (match == null) {
             throw new IOException("Unknown ACP approval: " + approvalId);
         }
-        throw new IOException(TRANSPORT_GAP);
+        String requestId;
+        synchronized (requestIdsByPayload) {
+            requestId = requestIdsByPayload.remove(match.getPayloadJson());
+        }
+        if (requestId == null) {
+            throw new IOException(TRANSPORT_GAP);
+        }
+        transport.respond(requestId, permissionResult(match.getPayloadJson(), approved));
+        synchronized (pending) {
+            pending.remove(match);
+        }
+    }
+
+    private static String permissionResult(String payload, boolean approved) {
+        if (!approved) {
+            return "{\"outcome\":{\"outcome\":\"cancelled\"}}";
+        }
+        String optionId = McpJson.field(payload, "optionId");
+        if (optionId.length() == 0) {
+            optionId = "allow";
+        }
+        return "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":"
+            + McpJson.quote(optionId) + "}}";
     }
 
     public List<HarnessArtifact> artifacts(String sessionId) throws Exception {
@@ -183,11 +208,24 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
     }
 
     private static final String TRANSPORT_GAP =
-        "ACP permission response is unavailable: JsonRpcTransport drops the JSON-RPC "
-        + "request id and cannot write a response. Required transport support: deliver "
-        + "{\"id\":...,\"method\":...,\"params\":...} to the handler, and add public "
-        + "methods respond(String id, String resultJson) and respondError(String id, "
-        + "int code, String message).";
+        "ACP permission response is unavailable: no JSON-RPC request id was recorded "
+        + "for this approval. Required transport support: respond(String id, "
+        + "String resultJson) and respondError(String id, int code, String message).";
+
+    private class AcpRequestHandler implements JsonRpcTransport.RequestHandler {
+
+        public void onRequest(String id, String method, String paramsJson) {
+            String lower = method.toLowerCase(Locale.ROOT);
+            if (lower.indexOf("permission") < 0 && lower.indexOf("approval") < 0) {
+                return;
+            }
+            synchronized (requestIdsByPayload) {
+                if (requestIdsByPayload.size() < MAX_PENDING_APPROVALS) {
+                    requestIdsByPayload.put(paramsJson, id);
+                }
+            }
+        }
+    }
 
     private class AcpNotificationHandler implements NotificationHandler {
 

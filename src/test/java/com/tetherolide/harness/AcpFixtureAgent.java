@@ -17,7 +17,11 @@ public final class AcpFixtureAgent {
         String line = reader.readLine();
         while (line != null) {
             String id = McpJson.field(line, "id");
-            if (line.indexOf("session/new") >= 0) {
+            String method = McpJson.field(line, "method");
+            if (id.length() > 0 && method.length() == 0) {
+                writer.println("{\"method\":\"fixture/response\",\"params\":{\"id\":"
+                    + McpJson.quote(id) + "}}");
+            } else if (line.indexOf("session/new") >= 0) {
                 writer.println("{\"id\":" + id + ",\"result\":{\"sessionId\":\"s-1\"}}");
             } else if (line.indexOf("session/prompt") >= 0) {
                 writer.println("{\"method\":\"session/update\",\"params\":{\"update\":"

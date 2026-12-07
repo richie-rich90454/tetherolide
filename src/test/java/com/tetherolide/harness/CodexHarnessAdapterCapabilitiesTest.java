@@ -37,14 +37,10 @@ public class CodexHarnessAdapterCapabilitiesTest {
             Assertions.assertEquals("completed",
                 adapter.inspectSession(session).getState());
 
-            try {
-                adapter.resolveApproval(session,
-                    adapter.pendingApprovals().get(0).getId(), false, "no");
-                Assertions.fail("Codex approval responses are not reachable through the transport");
-            } catch (IOException expected) {
-                Assertions.assertTrue(expected.getMessage().contains("respond("),
-                    expected.getMessage());
-            }
+            adapter.resolveApproval(session,
+                adapter.pendingApprovals().get(0).getId(), false, "no");
+            Assertions.assertTrue(adapter.pendingApprovals().isEmpty(),
+                "A resolved Codex approval must leave the pending list");
         } finally {
             adapter.terminate("thr-1");
         }

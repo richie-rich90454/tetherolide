@@ -17,7 +17,11 @@ public final class CodexFixtureAgent {
         String line = reader.readLine();
         while (line != null) {
             String id = McpJson.field(line, "id");
-            if (line.indexOf("thread/start") >= 0) {
+            String method = McpJson.field(line, "method");
+            if (id.length() > 0 && method.length() == 0) {
+                writer.println("{\"method\":\"fixture/response\",\"params\":{\"id\":"
+                    + McpJson.quote(id) + "}}");
+            } else if (line.indexOf("thread/start") >= 0) {
                 writer.println("{\"id\":" + id + ",\"result\":{\"thread\":{\"id\":\"thr-1\"}}}");
             } else if (line.indexOf("turn/start") >= 0) {
                 writer.println("{\"method\":\"item/completed\",\"params\":{\"item\":"
