@@ -2,6 +2,7 @@ package com.tetherolide.knowledge;
 
 import com.tetherolide.domain.Ids;
 import com.tetherolide.provider.Json;
+import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -28,7 +29,6 @@ public final class KnowledgeRepository {
     private static final int COUNT_CACHE_LIMIT = 64;
 
     private final Database database;
-    private final Object writeLock = new Object();
     private final Object cacheLock = new Object();
     private final LinkedHashMap<String, Integer> countCache =
             new LinkedHashMap<String, Integer>();
@@ -67,7 +67,8 @@ public final class KnowledgeRepository {
         if (validated.isEmpty()) {
             return;
         }
-        synchronized (this.writeLock) {
+        ConversationRepository.acquireWriterLock(this.database);
+        try {
             Connection connection = null;
             try {
                 connection = this.database.connection();
@@ -94,6 +95,8 @@ public final class KnowledgeRepository {
             } finally {
                 this.restoreAndClose(connection);
             }
+        } finally {
+            ConversationRepository.releaseWriterLock(this.database);
         }
     }
 
@@ -352,7 +355,8 @@ public final class KnowledgeRepository {
         if (item == null || item.getId() == null) {
             return false;
         }
-        synchronized (this.writeLock) {
+        ConversationRepository.acquireWriterLock(this.database);
+        try {
             Connection connection = null;
             IndexWriter writer = null;
             try {
@@ -382,12 +386,19 @@ public final class KnowledgeRepository {
             } catch (SQLException error) {
                 this.rollback(connection);
                 throw new IllegalStateException("Could not update knowledge item " + item.getId(), error);
+            } catch (RuntimeException error) {
+                // Why: a runtime failure mid-update must not let the finally block's
+                // auto-commit setting commit a partial update and index change.
+                this.rollback(connection);
+                throw error;
             } finally {
                 if (writer != null) {
                     writer.close();
                 }
                 this.restoreAndClose(connection);
             }
+        } finally {
+            ConversationRepository.releaseWriterLock(this.database);
         }
     }
 
@@ -395,7 +406,8 @@ public final class KnowledgeRepository {
         if (id == null) {
             return 0;
         }
-        synchronized (this.writeLock) {
+        ConversationRepository.acquireWriterLock(this.database);
+        try {
             Connection connection = null;
             int deleted = 0;
             try {
@@ -422,10 +434,15 @@ public final class KnowledgeRepository {
             } catch (SQLException error) {
                 this.rollback(connection);
                 throw new IllegalStateException("Could not delete knowledge item " + id, error);
+            } catch (RuntimeException error) {
+                this.rollback(connection);
+                throw error;
             } finally {
                 this.restoreAndClose(connection);
             }
             return deleted;
+        } finally {
+            ConversationRepository.releaseWriterLock(this.database);
         }
     }
 
@@ -466,7 +483,8 @@ public final class KnowledgeRepository {
         if (id == null) {
             return false;
         }
-        synchronized (this.writeLock) {
+        ConversationRepository.acquireWriterLock(this.database);
+        try {
             Connection connection = null;
             try {
                 connection = this.database.connection();
@@ -490,6 +508,8 @@ public final class KnowledgeRepository {
             } finally {
                 this.closeQuietly(connection);
             }
+        } finally {
+            ConversationRepository.releaseWriterLock(this.database);
         }
     }
 
@@ -791,15 +811,13 @@ public final class KnowledgeRepository {
         }
     }
 
+    /**
+     * Closes the connection after a transaction.
+     *
+     * <p>The pool has no reuse: closing is final, so auto-commit is not restored. Setting
+     * it back to true here could commit a partial transaction when a rollback failed.</p>
+     */
     private void restoreAndClose(Connection connection) {
-        if (connection == null) {
-            return;
-        }
-        try {
-            connection.setAutoCommit(true);
-        } catch (SQLException ignored) {
-            // The connection is closed regardless of the driver's state error.
-        }
         this.closeQuietly(connection);
     }
 

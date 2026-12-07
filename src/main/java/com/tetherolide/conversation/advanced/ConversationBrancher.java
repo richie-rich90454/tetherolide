@@ -1,11 +1,14 @@
 package com.tetherolide.conversation.advanced;
 
 import com.tetherolide.domain.Ids;
+import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +36,7 @@ public final class ConversationBrancher {
             throw new IllegalArgumentException("Source message id is required");
         }
         Connection connection = null;
+        ConversationRepository.acquireWriterLock(this.database);
         try {
             connection = this.database.connection();
             connection.setAutoCommit(false);
@@ -63,6 +67,7 @@ public final class ConversationBrancher {
             throw new IllegalStateException("Could not encode branch metadata", error);
         } finally {
             AdvancedJdbc.closeQuietly(connection);
+            ConversationRepository.releaseWriterLock(this.database);
         }
     }
 
@@ -137,6 +142,80 @@ public final class ConversationBrancher {
             }
             ConversationIndexer.index(connection, messageId, branchId,
                 this.text(fields.get("text")), createdAt);
+            this.copyParts(connection, sourceId, messageId);
+            this.copyAttachments(connection, sourceId, messageId);
+        }
+    }
+
+    /** Copies typed parts so a branch keeps the full message shape, not only text. */
+    private void copyParts(Connection connection, UUID sourceMessageId, UUID targetMessageId)
+            throws SQLException {
+        if (sourceMessageId == null) {
+            return;
+        }
+        ArrayList<String> partTypes = new ArrayList<String>();
+        ArrayList<String> payloads = new ArrayList<String>();
+        ArrayList<Integer> indexes = new ArrayList<Integer>();
+        PreparedStatement read = AdvancedJdbc.prepare(connection,
+                "SELECT part_index, part_type, payload_json FROM message_parts "
+                + "WHERE message_id = ? ORDER BY part_index");
+        try {
+            read.setBytes(1, AdvancedIds.toBytes(sourceMessageId));
+            ResultSet result = read.executeQuery();
+            while (result.next()) {
+                indexes.add(Integer.valueOf(result.getInt(1)));
+                partTypes.add(result.getString(2));
+                payloads.add(result.getString(3));
+            }
+        } finally {
+            read.close();
+        }
+        PreparedStatement write = AdvancedJdbc.prepare(connection,
+                "INSERT INTO message_parts (id, message_id, part_index, part_type, payload_json) "
+                + "VALUES (?, ?, ?, ?, ?)");
+        try {
+            for (int index = 0; index < indexes.size(); index++) {
+                write.setBytes(1, AdvancedIds.toBytes(Ids.newId()));
+                write.setBytes(2, AdvancedIds.toBytes(targetMessageId));
+                write.setInt(3, indexes.get(index).intValue());
+                write.setString(4, partTypes.get(index));
+                write.setString(5, payloads.get(index));
+                write.executeUpdate();
+            }
+        } finally {
+            write.close();
+        }
+    }
+
+    /** Relinks the same content-addressed attachments to the branched message. */
+    private void copyAttachments(Connection connection, UUID sourceMessageId, UUID targetMessageId)
+            throws SQLException {
+        if (sourceMessageId == null) {
+            return;
+        }
+        ArrayList<UUID> attachmentIds = new ArrayList<UUID>();
+        PreparedStatement read = AdvancedJdbc.prepare(connection,
+                "SELECT attachment_id FROM message_attachments WHERE message_id = ?");
+        try {
+            read.setBytes(1, AdvancedIds.toBytes(sourceMessageId));
+            ResultSet result = read.executeQuery();
+            while (result.next()) {
+                attachmentIds.add(AdvancedIds.fromBytes(result.getBytes(1)));
+            }
+        } finally {
+            read.close();
+        }
+        PreparedStatement write = AdvancedJdbc.prepare(connection,
+                "MERGE INTO message_attachments (message_id, attachment_id) "
+                + "KEY(message_id, attachment_id) VALUES (?, ?)");
+        try {
+            for (int index = 0; index < attachmentIds.size(); index++) {
+                write.setBytes(1, AdvancedIds.toBytes(targetMessageId));
+                write.setBytes(2, AdvancedIds.toBytes(attachmentIds.get(index)));
+                write.executeUpdate();
+            }
+        } finally {
+            write.close();
         }
     }
 

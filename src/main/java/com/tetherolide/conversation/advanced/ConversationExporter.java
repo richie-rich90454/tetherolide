@@ -3,6 +3,7 @@ package com.tetherolide.conversation.advanced;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.tetherolide.domain.Ids;
+import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.io.IOException;
 import java.io.StringWriter;
@@ -52,7 +53,7 @@ public final class ConversationExporter {
                 throw new IllegalArgumentException("Conversation not found: " + conversationId);
             }
             List<Map<String, String>> messages = ConversationRows.messages(connection, conversationId);
-            return this.toJson(conversation, messages);
+            return this.toJson(connection, conversation, messages);
         } catch (SQLException error) {
             throw new IllegalStateException("Could not export conversation " + conversationId, error);
         } catch (IOException error) {
@@ -88,6 +89,7 @@ public final class ConversationExporter {
             String metadataJson = AdvancedJson.stringify(metadata);
 
             Connection connection = null;
+            ConversationRepository.acquireWriterLock(this.database);
             try {
                 connection = this.database.connection();
                 connection.setAutoCommit(false);
@@ -103,14 +105,15 @@ public final class ConversationExporter {
                 throw new IllegalStateException("Could not import conversation", error);
             } finally {
                 AdvancedJdbc.closeQuietly(connection);
+                ConversationRepository.releaseWriterLock(this.database);
             }
         } catch (IOException error) {
             throw new IllegalArgumentException("Invalid conversation export JSON", error);
         }
     }
 
-    private String toJson(Map<String, String> conversation, List<Map<String, String>> messages)
-            throws IOException {
+    private String toJson(Connection connection, Map<String, String> conversation,
+            List<Map<String, String>> messages) throws IOException, SQLException {
         StringWriter output = new StringWriter();
         JsonGenerator generator = FACTORY.createGenerator(output);
         try {
@@ -121,7 +124,7 @@ public final class ConversationExporter {
             this.writeConversation(generator, conversation);
             generator.writeArrayFieldStart("messages");
             for (int index = 0; index < messages.size(); index++) {
-                this.writeMessage(generator, messages.get(index));
+                this.writeMessage(connection, generator, messages.get(index));
             }
             generator.writeEndArray();
             generator.writeEndObject();
@@ -146,8 +149,8 @@ public final class ConversationExporter {
         generator.writeEndObject();
     }
 
-    private void writeMessage(JsonGenerator generator, Map<String, String> fields)
-            throws IOException {
+    private void writeMessage(Connection connection, JsonGenerator generator,
+            Map<String, String> fields) throws IOException, SQLException {
         generator.writeStartObject();
         generator.writeStringField("id", this.text(fields.get("id")));
         generator.writeNumberField("sequenceNo", this.parseLong(fields.get("sequenceNo"), 0L));
@@ -158,7 +161,54 @@ public final class ConversationExporter {
                 (int) this.parseLong(fields.get("contentVersion"), 1L));
         generator.writeStringField("contentJson", this.text(fields.get("contentJson")));
         generator.writeNumberField("createdAt", this.parseLong(fields.get("createdAt"), 0L));
+        UUID messageId = Ids.parse(this.text(fields.get("id")));
+        this.writeParts(connection, generator, messageId);
+        this.writeAttachments(connection, generator, messageId);
         generator.writeEndObject();
+    }
+
+    private void writeParts(Connection connection, JsonGenerator generator, UUID messageId)
+            throws IOException, SQLException {
+        generator.writeArrayFieldStart("parts");
+        if (messageId != null) {
+            PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                    "SELECT part_index, part_type, payload_json FROM message_parts "
+                    + "WHERE message_id = ? ORDER BY part_index");
+            try {
+                statement.setBytes(1, AdvancedIds.toBytes(messageId));
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    generator.writeStartObject();
+                    generator.writeNumberField("partIndex", result.getInt(1));
+                    generator.writeStringField("partType", this.text(result.getString(2)));
+                    generator.writeStringField("payloadJson", this.text(result.getString(3)));
+                    generator.writeEndObject();
+                }
+            } finally {
+                statement.close();
+            }
+        }
+        generator.writeEndArray();
+    }
+
+    private void writeAttachments(Connection connection, JsonGenerator generator, UUID messageId)
+            throws IOException, SQLException {
+        generator.writeArrayFieldStart("attachments");
+        if (messageId != null) {
+            PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                    "SELECT attachment_id FROM message_attachments WHERE message_id = ? "
+                    + "ORDER BY attachment_id");
+            try {
+                statement.setBytes(1, AdvancedIds.toBytes(messageId));
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    generator.writeString(Ids.text(AdvancedIds.fromBytes(result.getBytes(1))));
+                }
+            } finally {
+                statement.close();
+            }
+        }
+        generator.writeEndArray();
     }
 
     private boolean exists(Connection connection, UUID id) throws SQLException {
@@ -229,6 +279,82 @@ public final class ConversationExporter {
             }
             ConversationIndexer.index(connection, messageId, conversationId,
                 this.text(fields.get("text")), createdAt);
+            this.insertParts(connection, messageId, fields.get("parts"));
+            this.insertAttachments(connection, messageId, fields.get("attachments"));
+        }
+    }
+
+    /** Copies typed message parts; older exports simply have no parts array. */
+    private void insertParts(Connection connection, UUID messageId, String partsJson)
+            throws SQLException {
+        if (partsJson == null || partsJson.length() == 0) {
+            return;
+        }
+        List<String> parts;
+        try {
+            parts = AdvancedJson.elements(partsJson);
+        } catch (IOException error) {
+            throw new SQLException("Could not read exported message parts", error);
+        }
+        PreparedStatement statement = AdvancedJdbc.prepare(connection,
+                "INSERT INTO message_parts (id, message_id, part_index, part_type, payload_json) "
+                + "VALUES (?, ?, ?, ?, ?)");
+        try {
+            for (int index = 0; index < parts.size(); index++) {
+                Map<String, String> part;
+                try {
+                    part = AdvancedJson.object(parts.get(index));
+                } catch (IOException error) {
+                    throw new SQLException("Could not read an exported message part", error);
+                }
+                statement.setBytes(1, AdvancedIds.toBytes(Ids.newId()));
+                statement.setBytes(2, AdvancedIds.toBytes(messageId));
+                statement.setInt(3, (int) this.parseLong(part.get("partIndex"), 0L));
+                statement.setString(4, this.text(part.get("partType")));
+                statement.setString(5, this.text(part.get("payloadJson")));
+                statement.executeUpdate();
+            }
+        } finally {
+            statement.close();
+        }
+    }
+
+    /** Relinks attachment ids that exist in this database; older exports have none. */
+    private void insertAttachments(Connection connection, UUID messageId, String attachmentsJson)
+            throws SQLException {
+        if (attachmentsJson == null || attachmentsJson.length() == 0) {
+            return;
+        }
+        List<String> attachmentIds;
+        try {
+            attachmentIds = AdvancedJson.elements(attachmentsJson);
+        } catch (IOException error) {
+            throw new SQLException("Could not read exported message attachments", error);
+        }
+        PreparedStatement exists = AdvancedJdbc.prepare(connection,
+                "SELECT 1 FROM attachments WHERE id = ?");
+        PreparedStatement link = AdvancedJdbc.prepare(connection,
+                "MERGE INTO message_attachments (message_id, attachment_id) "
+                + "KEY(message_id, attachment_id) VALUES (?, ?)");
+        try {
+            for (int index = 0; index < attachmentIds.size(); index++) {
+                UUID attachmentId = Ids.parse(attachmentIds.get(index));
+                if (attachmentId == null) {
+                    continue;
+                }
+                exists.setBytes(1, AdvancedIds.toBytes(attachmentId));
+                ResultSet result = exists.executeQuery();
+                boolean present = result.next();
+                result.close();
+                if (present) {
+                    link.setBytes(1, AdvancedIds.toBytes(messageId));
+                    link.setBytes(2, AdvancedIds.toBytes(attachmentId));
+                    link.executeUpdate();
+                }
+            }
+        } finally {
+            exists.close();
+            link.close();
         }
     }
 

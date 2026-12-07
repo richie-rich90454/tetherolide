@@ -19,10 +19,28 @@ import java.util.UUID;
 /** Stores conversations, messages, and their incremental inverted index. */
 public final class ConversationRepository {
 
+    /** Terms shorter than this are neither indexed nor searched, on both paths. */
+    private static final int MIN_TERM_LENGTH = 2;
+
     private final Database database;
 
     public ConversationRepository(Database database) {
         this.database = database;
+    }
+
+    /**
+     * Acquires the database's single-writer lock for code in other packages.
+     *
+     * <p>The lock is reentrant, so a caller may hold it around a block that also
+     * creates a {@link WriteTransaction}. Callers must release it in a finally block.</p>
+     */
+    public static void acquireWriterLock(Database database) {
+        database.lockWriter();
+    }
+
+    /** Releases one hold acquired by {@link #acquireWriterLock(Database)}. */
+    public static void releaseWriterLock(Database database) {
+        database.unlockWriter();
     }
 
     public void save(Conversation conversation) {
@@ -117,12 +135,16 @@ public final class ConversationRepository {
         try {
             transaction = new WriteTransaction(this.database);
             Connection connection = transaction.connection();
+            // Why: terms are shared, so collect only the ones this conversation uses
+            // before the documents (and their cascading postings) disappear.
+            List<byte[]> affectedTerms = this.termsForConversation(connection, id);
             this.executeWithId(connection,
                     "DELETE FROM message_attachments WHERE message_id IN "
                     + "(SELECT id FROM messages WHERE conversation_id = ?)", id);
             this.executeWithId(connection,
                     "DELETE FROM search_documents WHERE conversation_id = ?", id);
             this.executeWithId(connection, "DELETE FROM conversations WHERE id = ?", id);
+            this.deleteUnreferencedTerms(connection, affectedTerms);
             transaction.commit();
         } catch (SQLException error) {
             if (transaction != null) {
@@ -133,6 +155,51 @@ public final class ConversationRepository {
             if (transaction != null) {
                 transaction.close();
             }
+        }
+    }
+
+    /** Returns the distinct term ids posted by documents of one conversation. */
+    private List<byte[]> termsForConversation(Connection connection, UUID conversationId)
+            throws SQLException {
+        ArrayList<byte[]> termIds = new ArrayList<byte[]>();
+        PreparedStatement statement = JdbcSupport.prepare(connection,
+                "SELECT DISTINCT p.term_id FROM search_postings p "
+                + "JOIN search_documents d ON d.id = p.document_id "
+                + "WHERE d.conversation_id = ?");
+        try {
+            statement.setBytes(1, StorageIds.toBytes(conversationId));
+            ResultSet result = statement.executeQuery();
+            while (result.next()) {
+                termIds.add(result.getBytes(1));
+            }
+        } finally {
+            statement.close();
+        }
+        return termIds;
+    }
+
+    /**
+     * Deletes terms that no posting references any more.
+     *
+     * <p>Only the terms touched by the removed documents are examined, so the cost
+     * is proportional to the affected terms rather than to the whole dictionary.</p>
+     */
+    private void deleteUnreferencedTerms(Connection connection, List<byte[]> termIds)
+            throws SQLException {
+        if (termIds.size() == 0) {
+            return;
+        }
+        PreparedStatement statement = JdbcSupport.prepare(connection,
+                "DELETE FROM search_terms WHERE id = ? "
+                + "AND NOT EXISTS (SELECT 1 FROM search_postings WHERE term_id = ?)");
+        try {
+            for (int index = 0; index < termIds.size(); index++) {
+                statement.setBytes(1, termIds.get(index));
+                statement.setBytes(2, termIds.get(index));
+                statement.executeUpdate();
+            }
+        } finally {
+            statement.close();
         }
     }
 
@@ -487,7 +554,7 @@ public final class ConversationRepository {
                 start = index;
             } else if (!wordCharacter && start >= 0) {
                 String term = normalized.substring(start, index);
-                if (term.length() >= 2 && !unique.contains(term)) {
+                if (term.length() >= MIN_TERM_LENGTH && !unique.contains(term)) {
                     unique.add(term);
                     terms.add(term);
                 }
@@ -528,7 +595,9 @@ public final class ConversationRepository {
                 start = index;
             } else if (!wordCharacter && start >= 0) {
                 String term = normalized.substring(start, index);
-                if (term.length() > 0) {
+                // Why: the query path drops short terms, so indexing them would only
+                // create postings that can never match.
+                if (term.length() >= MIN_TERM_LENGTH) {
                     spans.add(new IndexTerm(term, position++));
                 }
                 start = -1;

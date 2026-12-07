@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Applies ordered SQL migrations from the classpath with checksum verification. */
@@ -138,7 +139,7 @@ public final class MigrationRunner {
             for (int index = 0; index < statements.size(); index++) {
                 Statement statement = JdbcSupport.statement(connection);
                 try {
-                    statement.execute(statements.get(index));
+                    statement.execute(this.idempotent(statements.get(index)));
                 } finally {
                     statement.close();
                 }
@@ -164,6 +165,57 @@ public final class MigrationRunner {
                 transaction.close();
             }
         }
+    }
+
+    /**
+     * Rewrites DDL so a migration interrupted after some statements were auto-committed
+     * by H2 can run again without failing on objects that already exist.
+     *
+     * <p>Data statements are left untouched; the checksum stored in schema_version still
+     * verifies the original script bytes.</p>
+     */
+    private String idempotent(String statement) {
+        String trimmed = statement.trim();
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        if (upper.startsWith("CREATE UNIQUE INDEX ")) {
+            return "CREATE UNIQUE INDEX IF NOT EXISTS "
+                    + trimmed.substring("CREATE UNIQUE INDEX ".length());
+        }
+        if (upper.startsWith("CREATE INDEX ")) {
+            return "CREATE INDEX IF NOT EXISTS " + trimmed.substring("CREATE INDEX ".length());
+        }
+        if (upper.startsWith("CREATE TABLE ")) {
+            return "CREATE TABLE IF NOT EXISTS " + trimmed.substring("CREATE TABLE ".length());
+        }
+        if (upper.startsWith("CREATE CACHED TABLE ")) {
+            return "CREATE CACHED TABLE IF NOT EXISTS "
+                    + trimmed.substring("CREATE CACHED TABLE ".length());
+        }
+        if (upper.startsWith("CREATE MEMORY TABLE ")) {
+            return "CREATE MEMORY TABLE IF NOT EXISTS "
+                    + trimmed.substring("CREATE MEMORY TABLE ".length());
+        }
+        if (upper.startsWith("ALTER TABLE ")) {
+            int add = upper.indexOf(" ADD ");
+            if (add < 0) {
+                return statement;
+            }
+            String after = upper.substring(add + " ADD ".length());
+            if (after.startsWith("COLUMN IF NOT EXISTS") || after.startsWith("CONSTRAINT IF NOT EXISTS")) {
+                return statement;
+            }
+            if (after.startsWith("COLUMN ")) {
+                int split = add + " ADD COLUMN ".length();
+                return trimmed.substring(0, split) + "IF NOT EXISTS " + trimmed.substring(split);
+            }
+            if (after.startsWith("CONSTRAINT ")) {
+                int split = add + " ADD CONSTRAINT ".length();
+                return trimmed.substring(0, split) + "IF NOT EXISTS " + trimmed.substring(split);
+            }
+            return trimmed.substring(0, add + " ADD ".length()) + "COLUMN IF NOT EXISTS "
+                    + trimmed.substring(add + " ADD ".length());
+        }
+        return statement;
     }
 
     private List<String> splitStatements(String sql) {

@@ -26,8 +26,9 @@ public class ConversationService {
     }
 
     public void save(Conversation conversation) {
-        repository.save(conversation);
+        // Why: the repository persists updatedAt, so it must be fresh before the write.
         conversation.setUpdatedAt(System.currentTimeMillis());
+        repository.save(conversation);
     }
 
     public List<Conversation> list(int limit, int offset) {

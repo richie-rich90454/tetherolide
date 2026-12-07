@@ -75,22 +75,9 @@ public final class AttachmentStore {
         }
 
         byte[] hash = digest.digest();
-        Attachment existing = this.findByHash(hash);
-        if (existing != null) {
-            Files.deleteIfExists(temporary);
-            return existing;
-        }
-
         String hex = HexFormat.of().formatHex(hash);
         String storageKey = hex.substring(0, 2) + "/" + hex.substring(2);
         Path target = this.attachmentsRoot.resolve(storageKey);
-        Files.createDirectories(target.getParent());
-        try {
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException error) {
-            // Some file systems cannot atomically move across directories.
-            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
-        }
 
         Attachment attachment = new Attachment();
         attachment.setSha256(hex);
@@ -99,15 +86,26 @@ public final class AttachmentStore {
         attachment.setStorageKey(storageKey);
         attachment.setFileName(fileName == null ? "" : fileName);
 
+        // Why: the writer lock covers the duplicate check, the file move, and the row
+        // insert so garbage collection can never delete a file this store just wrote.
         WriteTransaction transaction = null;
         try {
             transaction = new WriteTransaction(this.database);
             Attachment duplicate = this.findByHash(transaction.connection(), hash);
             if (duplicate != null) {
-                Files.deleteIfExists(target);
+                Files.deleteIfExists(temporary);
                 transaction.commit();
                 return duplicate;
             }
+
+            Files.createDirectories(target.getParent());
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException error) {
+                // Some file systems cannot atomically move across directories.
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+
             PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
                     "INSERT INTO attachments (id, sha256, size_bytes, media_type, storage_key, "
                     + "file_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -129,6 +127,11 @@ public final class AttachmentStore {
                 transaction.rollback();
             }
             throw new IOException("Could not record attachment metadata", error);
+        } catch (IOException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw error;
         } finally {
             if (transaction != null) {
                 transaction.close();
@@ -215,6 +218,19 @@ public final class AttachmentStore {
 
     /** Removes orphaned files and old records that no message references. */
     public void deleteUnreferenced() {
+        // Why: rows and files must be collected under one writer lock. Otherwise a
+        // concurrent store can insert a row after the keep-set snapshot and its file
+        // would still be deleted.
+        this.database.lockWriter();
+        try {
+            this.deleteUnreferencedRows();
+            this.deleteUnreferencedFiles();
+        } finally {
+            this.database.unlockWriter();
+        }
+    }
+
+    private void deleteUnreferencedRows() {
         WriteTransaction transaction = null;
         try {
             transaction = new WriteTransaction(this.database);
@@ -239,7 +255,9 @@ public final class AttachmentStore {
                 transaction.close();
             }
         }
+    }
 
+    private void deleteUnreferencedFiles() {
         HashSet<String> known = new HashSet<String>();
         List<Attachment> attachments = this.list();
         for (int index = 0; index < attachments.size(); index++) {
@@ -281,18 +299,6 @@ public final class AttachmentStore {
             input.close();
         }
         return digest.digest();
-    }
-
-    private Attachment findByHash(byte[] hash) {
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            return this.findByHash(connection, hash);
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not look up attachment hash", error);
-        } finally {
-            this.closeQuietly(connection);
-        }
     }
 
     private Attachment findByHash(Connection connection, byte[] hash) throws SQLException {

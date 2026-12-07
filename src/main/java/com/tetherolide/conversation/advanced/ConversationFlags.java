@@ -1,5 +1,6 @@
 package com.tetherolide.conversation.advanced;
 
+import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -61,6 +62,7 @@ public final class ConversationFlags {
 
     private boolean update(UUID conversationId, String sql, boolean flagValue, String title) {
         Connection connection = null;
+        ConversationRepository.acquireWriterLock(this.database);
         try {
             connection = this.database.connection();
             connection.setAutoCommit(false);
@@ -84,6 +86,7 @@ public final class ConversationFlags {
             throw new IllegalStateException("Could not update conversation " + conversationId, error);
         } finally {
             AdvancedJdbc.closeQuietly(connection);
+            ConversationRepository.releaseWriterLock(this.database);
         }
     }
 }
