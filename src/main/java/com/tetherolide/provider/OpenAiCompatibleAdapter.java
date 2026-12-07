@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 /** OpenAI Chat Completions protocol, including compatible hosted and local endpoints. */
@@ -60,8 +61,13 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
     public InferenceHandle execute(InferenceRequest request, StreamListener listener) {
         HttpInferenceHandle handle = new HttpInferenceHandle();
         ExecuteJob job = new ExecuteJob(handle, request, listener);
-        Future<?> worker = ProviderHttp.executor().submit(job);
-        handle.setWorker(worker);
+        try {
+            Future<?> worker = ProviderHttp.executor().submit(job);
+            handle.setWorker(worker);
+        } catch (RejectedExecutionException error) {
+            handle.failNow(new IOException(
+                    "Provider worker pool is full; the request was not started", error), listener);
+        }
         return handle;
     }
 
@@ -401,6 +407,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
                         .build();
                 HttpResponse<InputStream> response = ProviderHttp.send(call);
                 InputStream stream = response.body();
+                handle.setResponseStream(stream);
                 try {
                     if (response.statusCode() >= 400) {
                         throw ProviderHttp.httpError(response.statusCode());
@@ -411,6 +418,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter {
                         finishReason = decodeJson(stream, handle, listener);
                     }
                 } finally {
+                    handle.clearResponseStream(stream);
                     stream.close();
                 }
                 succeeded = true;

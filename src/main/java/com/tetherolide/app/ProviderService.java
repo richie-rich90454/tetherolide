@@ -87,7 +87,17 @@ public class ProviderService {
         account.setAuthType(descriptor.getAuthType());
         account.setCredentialRef("credential-" + Ids.text(account.getId()));
         credentials.store(account.getCredentialRef(), apiKey == null ? "" : apiKey);
-        accounts.save(account);
+        try {
+            accounts.save(account);
+        } catch (RuntimeException error) {
+            // The account row is the owner of the credential reference; do not orphan it.
+            try {
+                credentials.delete(account.getCredentialRef());
+            } catch (java.io.IOException cleanup) {
+                error.addSuppressed(cleanup);
+            }
+            throw error;
+        }
         return account;
     }
 
@@ -218,6 +228,7 @@ public class ProviderService {
         if (account == null) {
             return null;
         }
+        refreshOAuthIfExpired(account);
         String key = account.getProviderId() + "|" + account.getEndpoint();
         ProviderAdapter cached = adapters.get(key);
         if (cached != null) {
@@ -243,6 +254,33 @@ public class ProviderService {
         return adapter;
     }
 
+    /**
+     * Refreshes an expired OAuth access token before any adapter can read it.
+     * Token values are never copied into notes or logs.
+     */
+    private void refreshOAuthIfExpired(ProviderAccount account) {
+        if (!isOAuth(account.getAuthType())) {
+            return;
+        }
+        try {
+            OAuthSession session = oauthSession(account.getId());
+            synchronized (session) {
+                if (!session.isExpired()) {
+                    return;
+                }
+                OAuthConfig config = oauthConfig(account.getId());
+                session.refresh(config);
+            }
+        } catch (Exception error) {
+            lastRoutingNote = "OAuth credentials could not be refreshed; "
+                + "re-authenticate the account.";
+        }
+    }
+
+    private static boolean isOAuth(String authType) {
+        return "oauth-authorization-code-pkce".equals(authType) || "device-code".equals(authType);
+    }
+
     public int discover(UUID accountId) throws Exception {
         ProviderAccount account = accounts.find(accountId);
         if (account == null) {
@@ -251,10 +289,31 @@ public class ProviderService {
         ProviderAdapter adapter = adapter(account);
         List<ModelDescriptor> models = adapter.discoverModels(account)
             .toCompletableFuture().get(30, TimeUnit.SECONDS);
+        Map<String, ModelDescriptor> advertised = new HashMap<String, ModelDescriptor>();
+        for (int index = 0; index < models.size(); index++) {
+            advertised.put(models.get(index).getId(), models.get(index));
+        }
+        Map<String, ModelDescriptor> known = new HashMap<String, ModelDescriptor>();
+        List<ModelDescriptor> existing = accounts.models(accountId);
+        for (int index = 0; index < existing.size(); index++) {
+            ModelDescriptor model = existing.get(index);
+            known.put(model.getId(), model);
+            if (!advertised.containsKey(model.getId())
+                    && !"unavailable".equals(model.getAvailabilityStatus())) {
+                // Keep the row for history but stop presenting it as usable.
+                model.setAvailabilityStatus("unavailable");
+                accounts.saveModel(model);
+            }
+        }
         int saved = 0;
         for (int index = 0; index < models.size(); index++) {
             ModelDescriptor model = models.get(index);
             model.setAccountId(Ids.text(accountId));
+            ModelDescriptor previous = known.get(model.getId());
+            if (previous != null && "unavailable".equals(previous.getAvailabilityStatus())
+                    && model.getAvailabilityStatus().length() == 0) {
+                model.setAvailabilityStatus("available");
+            }
             accounts.saveModel(model);
             saved++;
         }

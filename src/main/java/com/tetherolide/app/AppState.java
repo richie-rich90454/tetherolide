@@ -443,6 +443,7 @@ public class AppState {
         executor.shutdown();
         modelLab.close();
         mcp.stop();
+        harnesses.close();
         plugins.stopAll();
         database.close();
     }

@@ -1,6 +1,7 @@
 package com.tetherolide.mcp;
 
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.tetherolide.mcp.http.EmptyTokenSource;
@@ -8,8 +9,11 @@ import com.tetherolide.mcp.http.HttpMcpClient;
 import com.tetherolide.mcp.http.HttpMcpConfig;
 import com.tetherolide.mcp.http.TokenSource;
 import com.tetherolide.policy.ErrorText;
+import com.tetherolide.tool.Tool;
 import com.tetherolide.tool.ToolRegistry;
+import com.tetherolide.tool.ToolResult;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,12 +29,15 @@ public final class McpManager {
     private static final int MAX_CONFIG_CHARS = 8192;
     private static final int MAX_FIELD_CHARS = 512;
     private static final int MAX_ID_CHARS = 64;
+    private static final int MAX_INPUT_SCHEMA_CHARS = 16384;
+    private static final String FALLBACK_SCHEMA = "{\"type\":\"object\"}";
 
     private final Path configPath;
     private final ToolRegistry registry;
     private final TokenSource tokenSource;
     private final ArrayList<McpConnection> connections = new ArrayList<McpConnection>();
     private final Map<String, McpConnection> byId = new HashMap<String, McpConnection>();
+    private volatile String lastError = "";
 
     public McpManager(Path configPathValue, ToolRegistry registryValue) {
         this(configPathValue, registryValue, new EmptyTokenSource());
@@ -51,8 +58,14 @@ public final class McpManager {
         return connections;
     }
 
+    /** Last configuration read problem, or an empty string when the file was usable. */
+    public String getLastError() {
+        return lastError;
+    }
+
     public int start() {
         if (!Files.exists(configPath)) {
+            lastError = "";
             return 0;
         }
         List<McpServerConfig> configs = readConfigs();
@@ -159,16 +172,46 @@ public final class McpManager {
 
     private ArrayList<McpServerConfig> readConfigs() {
         if (!Files.exists(configPath)) {
+            lastError = "";
             return new ArrayList<McpServerConfig>();
         }
         try {
             if (Files.size(configPath) > MAX_CONFIG_CHARS) {
+                lastError = "MCP configuration exceeds the size limit";
                 return new ArrayList<McpServerConfig>();
             }
             String json = new String(Files.readAllBytes(configPath), StandardCharsets.UTF_8);
+            if (json.trim().length() == 0) {
+                lastError = "MCP configuration is empty";
+                return new ArrayList<McpServerConfig>();
+            }
+            if (!isWellFormed(json)) {
+                // Keep whatever entries parsed; the error makes the loss visible.
+                lastError = "MCP configuration is malformed; only readable entries were loaded";
+            } else {
+                lastError = "";
+            }
             return new ArrayList<McpServerConfig>(McpJson.parseConfigs(json));
         } catch (IOException error) {
+            lastError = "MCP configuration could not be read: "
+                + ErrorText.safe(error.getMessage(), "read failed");
             return new ArrayList<McpServerConfig>();
+        }
+    }
+
+    private static boolean isWellFormed(String json) {
+        try {
+            JsonParser parser = new JsonFactory().createParser(json);
+            try {
+                while (parser.nextToken() != null) {
+                    // Consume the whole document so a syntax error surfaces here.
+                }
+                return true;
+            } finally {
+                parser.close();
+            }
+        } catch (IOException error) {
+            return false;
         }
     }
 
@@ -296,11 +339,13 @@ public final class McpManager {
             client.connect();
             track(config.getId(), client);
             String listing = client.request("tools/list", "{}", 15);
-            List<McpToolInfo> tools = parseTools(listing);
+            List<ParsedTool> tools = parseTools(listing);
             int registered = 0;
             for (int position = 0; position < tools.size(); position++) {
-                registry.register(new McpToolAdapter(client, tools.get(position),
-                    config.isTrusted()));
+                ParsedTool tool = tools.get(position);
+                registry.register(new SchemaTool(
+                    new McpToolAdapter(client, tool.info, config.isTrusted()),
+                    tool.inputSchema));
                 registered++;
             }
             return registered;
@@ -319,14 +364,16 @@ public final class McpManager {
             client.connect();
             client.initialize();
             track(config.getId(), client);
-            List<McpToolInfo> tools = parseTools(client.listTools());
+            List<ParsedTool> tools = parseTools(client.listTools());
             // Untrusted servers may be discovered but never expose tools.
             if (!config.isTrusted()) {
                 return 0;
             }
             int registered = 0;
             for (int position = 0; position < tools.size(); position++) {
-                registry.register(new HttpMcpToolAdapter(client, tools.get(position), true));
+                ParsedTool tool = tools.get(position);
+                registry.register(new SchemaTool(
+                    new HttpMcpToolAdapter(client, tool.info, true), tool.inputSchema));
                 registered++;
             }
             return registered;
@@ -336,12 +383,19 @@ public final class McpManager {
         }
     }
 
-    private static List<McpToolInfo> parseTools(String json) {
-        ArrayList<McpToolInfo> tools = new ArrayList<McpToolInfo>();
+    /** One parsed tool entry; schema is bounded and may be empty. */
+    static final class ParsedTool {
+
+        final McpToolInfo info = new McpToolInfo();
+        String inputSchema = "";
+    }
+
+    static List<ParsedTool> parseTools(String json) {
+        ArrayList<ParsedTool> tools = new ArrayList<ParsedTool>();
         try {
             JsonParser parser = new JsonFactory().createParser(json);
             try {
-                McpToolInfo current = null;
+                ParsedTool current = null;
                 String fieldName = "";
                 boolean inToolsArray = false;
                 int objectDepth = 0;
@@ -354,23 +408,29 @@ public final class McpManager {
                     } else if (token == JsonToken.START_OBJECT && inToolsArray) {
                         objectDepth++;
                         if (objectDepth == 1) {
-                            current = new McpToolInfo();
+                            current = new ParsedTool();
                         }
                     } else if (token == JsonToken.END_OBJECT && inToolsArray && objectDepth > 0) {
                         if (objectDepth == 1 && current != null
-                                && current.getName().length() > 0) {
+                                && current.info.getName().length() > 0) {
                             tools.add(current);
                             current = null;
                         }
                         objectDepth--;
                     } else if (token == JsonToken.FIELD_NAME) {
                         fieldName = parser.currentName();
+                        if (current != null && objectDepth == 1
+                                && "inputSchema".equals(fieldName)) {
+                            JsonToken value = parser.nextToken();
+                            current.inputSchema = readSchema(parser, value);
+                            fieldName = "";
+                        }
                     } else if (token == JsonToken.VALUE_STRING && current != null
                             && objectDepth == 1) {
                         if ("name".equals(fieldName)) {
-                            current.setName(parser.getText());
+                            current.info.setName(parser.getText());
                         } else if ("description".equals(fieldName)) {
-                            current.setDescription(parser.getText());
+                            current.info.setDescription(parser.getText());
                         }
                     }
                 }
@@ -381,5 +441,59 @@ public final class McpManager {
             return tools;
         }
         return tools;
+    }
+
+    private static String readSchema(JsonParser parser, JsonToken token) throws IOException {
+        if (token == null) {
+            return "";
+        }
+        String schema = "";
+        if (token == JsonToken.START_OBJECT || token == JsonToken.START_ARRAY) {
+            StringWriter output = new StringWriter();
+            JsonGenerator generator = new JsonFactory().createGenerator(output);
+            try {
+                generator.copyCurrentStructure(parser);
+            } finally {
+                generator.close();
+            }
+            schema = output.toString();
+        } else if (token == JsonToken.VALUE_STRING) {
+            schema = parser.getText();
+        }
+        if (schema.length() > MAX_INPUT_SCHEMA_CHARS) {
+            return "";
+        }
+        return schema;
+    }
+
+    /** Keeps McpToolAdapter intact while forwarding the advertised schema. */
+    static final class SchemaTool implements Tool {
+
+        private final Tool delegate;
+        private final String schema;
+
+        SchemaTool(Tool delegateValue, String schemaValue) {
+            this.delegate = delegateValue;
+            this.schema = schemaValue;
+        }
+
+        public String name() {
+            return delegate.name();
+        }
+
+        public String description() {
+            return delegate.description();
+        }
+
+        public String inputSchemaJson() {
+            if (schema.length() > 0 && schema.charAt(0) == '{') {
+                return schema;
+            }
+            return FALLBACK_SCHEMA;
+        }
+
+        public ToolResult execute(String argumentsJson) {
+            return delegate.execute(argumentsJson);
+        }
     }
 }

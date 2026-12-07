@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 /** Ollama native chat protocol with newline-delimited JSON streaming. */
@@ -59,8 +60,13 @@ public final class OllamaAdapter implements ProviderAdapter {
     public InferenceHandle execute(InferenceRequest request, StreamListener listener) {
         HttpInferenceHandle handle = new HttpInferenceHandle();
         ExecuteJob job = new ExecuteJob(handle, request, listener);
-        Future<?> worker = ProviderHttp.executor().submit(job);
-        handle.setWorker(worker);
+        try {
+            Future<?> worker = ProviderHttp.executor().submit(job);
+            handle.setWorker(worker);
+        } catch (RejectedExecutionException error) {
+            handle.failNow(new IOException(
+                    "Provider worker pool is full; the request was not started", error), listener);
+        }
         return handle;
     }
 
@@ -295,12 +301,14 @@ public final class OllamaAdapter implements ProviderAdapter {
                                 StandardCharsets.UTF_8));
                 HttpResponse<InputStream> response = ProviderHttp.send(builder.build());
                 InputStream stream = response.body();
+                handle.setResponseStream(stream);
                 try {
                     if (response.statusCode() >= 400) {
                         throw ProviderHttp.httpError(response.statusCode());
                     }
                     finishReason = decodeNdjson(stream, handle, listener);
                 } finally {
+                    handle.clearResponseStream(stream);
                     stream.close();
                 }
                 succeeded = true;
