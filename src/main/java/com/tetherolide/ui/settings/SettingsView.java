@@ -6,6 +6,7 @@ import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
+import com.tetherolide.ui.permissions.PermissionsSection;
 import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.update.UpdateCheckResult;
 import com.tetherolide.update.UpdateService;
@@ -50,6 +51,7 @@ public class SettingsView {
     private final Label harnessError = Ui.status("");
     private final Button saveButton = Ui.button("Save harness settings", "primary-button",
         new SaveHarnessHandler());
+    private final PermissionsSection permissionsSection;
     private final TextField updateUrlField = new TextField();
     private final Label updateUrlStatus = Ui.status("No update manifest URL is configured.");
     private final Label updateVersionLabel = Ui.muted("");
@@ -69,6 +71,7 @@ public class SettingsView {
 
     public SettingsView(AppState stateValue) {
         this.state = stateValue;
+        this.permissionsSection = new PermissionsSection(stateValue);
         ThemeManager.bind(lightTheme, state);
         ThemeManager.bindSystemFollow(systemTheme, state);
         fallback.setSelected(state.getProviders().isFallbackEnabled());
@@ -104,6 +107,9 @@ public class SettingsView {
         inner.getChildren().add(new SectionCard("Model routing",
             "Control whether unavailable models may be replaced by discovered alternatives.",
             routing()));
+        inner.getChildren().add(new SectionCard("Permissions",
+            "Review the active rules, add or remove your own, and inspect recent decisions.",
+            permissionsSection.node()));
         inner.getChildren().add(new SectionCard("Optional harnesses",
             "Paths and URLs are stored locally. Restart to register any change.", harnesses()));
         inner.getChildren().add(new SectionCard("Updates",

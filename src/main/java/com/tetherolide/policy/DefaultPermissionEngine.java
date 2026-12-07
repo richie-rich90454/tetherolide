@@ -3,8 +3,12 @@ package com.tetherolide.policy;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Risk-based policy evaluation with deny precedence and an audit trail.
@@ -29,7 +33,15 @@ public final class DefaultPermissionEngine implements PermissionEngine {
     /** In-memory audit keeps only recent entries when no durable log is configured. */
     static final int MAX_MEMORY_AUDIT = 1024;
 
+    /** Upper bound on stored rules so a misbehaving caller cannot grow policy without limit. */
+    public static final int MAX_RULES = 256;
+
+    /** Upper bound on the rules shown by the management view. */
+    public static final int MAX_VIEW_RULES = 200;
+
     private final List<PermissionRule> rules;
+    private final List<PermissionRule> defaultRules;
+    private final List<UUID> defaultRuleIds;
     private final AuditLog auditLog;
     private final List<String> memoryAudit;
 
@@ -38,7 +50,9 @@ public final class DefaultPermissionEngine implements PermissionEngine {
     }
 
     public DefaultPermissionEngine(AuditLog auditLogValue) {
-        this.rules = new ArrayList<PermissionRule>();
+        this.rules = new CopyOnWriteArrayList<PermissionRule>();
+        this.defaultRules = new ArrayList<PermissionRule>();
+        this.defaultRuleIds = new ArrayList<UUID>();
         this.auditLog = auditLogValue;
         this.memoryAudit = new ArrayList<String>();
         installDefaultRules();
@@ -50,12 +64,198 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         }
     }
 
+    /**
+     * Drops configurable rules but keeps built-in deny defaults, so no caller can
+     * remove the credential, workspace or MCP protections through this path.
+     */
     public void clearRules() {
-        this.rules.clear();
+        for (int index = this.rules.size() - 1; index >= 0; index--) {
+            PermissionRule rule = this.rules.get(index);
+            boolean protectedDeny = isDefaultRule(rule)
+                    && rule.getEffect() == PermissionOutcome.DENY;
+            if (!protectedDeny) {
+                this.rules.remove(index);
+            }
+        }
     }
 
     public List<String> auditTrail() {
-        return new ArrayList<String>(this.memoryAudit);
+        synchronized (this.memoryAudit) {
+            return new ArrayList<String>(this.memoryAudit);
+        }
+    }
+
+    /** Most recent audit entries, oldest first, bounded by {@link #MAX_MEMORY_AUDIT}. */
+    public List<String> recentAudit(int limit) {
+        if (limit <= 0) {
+            return new ArrayList<String>();
+        }
+        int wanted = Math.min(limit, MAX_MEMORY_AUDIT);
+        synchronized (this.memoryAudit) {
+            int start = Math.max(0, this.memoryAudit.size() - wanted);
+            return new ArrayList<String>(this.memoryAudit.subList(start, this.memoryAudit.size()));
+        }
+    }
+
+    /**
+     * Read-only snapshot of the active rules, deny first then by priority, bounded by
+     * {@link #MAX_VIEW_RULES}. Each element is a copy.
+     */
+    public List<PermissionRule> getActiveRules() {
+        List<PermissionRule> ordered = new ArrayList<PermissionRule>();
+        for (int index = 0; index < this.rules.size(); index++) {
+            ordered.add(this.rules.get(index).copy());
+        }
+        Collections.sort(ordered, new RuleOrder());
+        if (ordered.size() > MAX_VIEW_RULES) {
+            return new ArrayList<PermissionRule>(ordered.subList(0, MAX_VIEW_RULES));
+        }
+        return ordered;
+    }
+
+    /** Copies of the rules added at runtime, excluding every built-in default. */
+    public List<PermissionRule> getUserRules() {
+        List<PermissionRule> result = new ArrayList<PermissionRule>();
+        for (int index = 0; index < this.rules.size(); index++) {
+            PermissionRule rule = this.rules.get(index);
+            if (!isDefaultRule(rule)) {
+                result.add(rule.copy());
+            }
+        }
+        return result;
+    }
+
+    /** True for a rule installed by the engine; built-in rules are never removable. */
+    public boolean isBuiltInRule(PermissionRule rule) {
+        return rule != null && isDefaultRule(rule);
+    }
+
+    /**
+     * Validates and adds a user rule. Returns null on success or a readable problem.
+     * Built-in deny protections are unaffected because they are evaluated before any rule.
+     */
+    public String addUserRule(PermissionRule rule) {
+        String problem = validateRule(rule);
+        if (problem != null) {
+            return problem;
+        }
+        if (this.rules.size() >= MAX_RULES) {
+            return "The rule limit of " + MAX_RULES + " is reached; remove a rule first.";
+        }
+        this.rules.add(rule.copy());
+        return null;
+    }
+
+    /**
+     * Removes a user rule. Returns null on success or a readable problem. Built-in rules,
+     * including every deny default, are refused.
+     */
+    public String removeUserRule(UUID id) {
+        PermissionRule target = findRule(id);
+        if (target == null) {
+            return "That rule is no longer present.";
+        }
+        if (isDefaultRule(target)) {
+            return "Built-in rules cannot be removed; use Reset to defaults instead.";
+        }
+        this.rules.remove(target);
+        return null;
+    }
+
+    /** Restores the built-in rules and drops every user rule. */
+    public void resetToDefaults() {
+        this.rules.clear();
+        for (int index = 0; index < this.defaultRules.size(); index++) {
+            this.rules.add(this.defaultRules.get(index).copy());
+        }
+    }
+
+    /** Replaces all user rules with valid copies of the supplied ones; returns how many were kept. */
+    public int replaceUserRules(List<PermissionRule> userRules) {
+        removeUserRules();
+        if (userRules == null) {
+            return 0;
+        }
+        int added = 0;
+        for (int index = 0; index < userRules.size(); index++) {
+            PermissionRule rule = userRules.get(index);
+            if (validateRule(rule) == null && this.rules.size() < MAX_RULES) {
+                this.rules.add(rule.copy());
+                added++;
+            }
+        }
+        return added;
+    }
+
+    private void removeUserRules() {
+        for (int index = this.rules.size() - 1; index >= 0; index--) {
+            if (!isDefaultRule(this.rules.get(index))) {
+                this.rules.remove(index);
+            }
+        }
+    }
+
+    private PermissionRule findRule(UUID id) {
+        if (id == null) {
+            return null;
+        }
+        for (int index = 0; index < this.rules.size(); index++) {
+            PermissionRule rule = this.rules.get(index);
+            if (id.equals(rule.getId())) {
+                return rule;
+            }
+        }
+        return null;
+    }
+
+    private boolean isDefaultRule(PermissionRule rule) {
+        return rule != null && this.defaultRuleIds.contains(rule.getId());
+    }
+
+    /** Returns the first problem with a rule, or null when it is safe to store. */
+    public String validateRule(PermissionRule rule) {
+        if (rule == null) {
+            return "A rule is required.";
+        }
+        if (rule.getEffect() == null) {
+            return "Choose an effect: allow, ask or deny.";
+        }
+        if (!hasExplicitDimension(rule)) {
+            return "Set at least one tool, operation, path, command, file type or MCP field.";
+        }
+        if (rule.getPriority() < -1000 || rule.getPriority() > 1000) {
+            return "Priority must be between -1000 and 1000.";
+        }
+        if (!validBounds(rule)) {
+            return "Resource limits must be -1 (unset) or a non-negative number.";
+        }
+        String path = text(rule.getPathPattern());
+        if (path.indexOf("..") >= 0) {
+            return "Path patterns cannot contain '..'.";
+        }
+        if (rule.getEffect() != PermissionOutcome.DENY && mentionsCredential(path)) {
+            return "Only deny rules may target credential paths.";
+        }
+        return null;
+    }
+
+    private boolean hasExplicitDimension(PermissionRule rule) {
+        if (lengthIfExplicit(rule.getWorkspace()) > 0 || lengthIfExplicit(rule.getProject()) > 0
+                || lengthIfExplicit(rule.getTool()) > 0 || lengthIfExplicit(rule.getOperation()) > 0
+                || lengthIfExplicit(rule.getPathPattern()) > 0
+                || lengthIfExplicit(rule.getFileType()) > 0
+                || lengthIfExplicit(rule.getCommandPattern()) > 0
+                || lengthIfExplicit(rule.getMcpServer()) > 0
+                || lengthIfExplicit(rule.getMcpTool()) > 0) {
+            return true;
+        }
+        return hasResourceBounds(rule);
+    }
+
+    private boolean validBounds(PermissionRule rule) {
+        return rule.getMaxEstimatedTokens() >= PermissionRule.NO_LIMIT
+                && rule.getMaxEstimatedBytes() >= PermissionRule.NO_LIMIT
+                && rule.getMaxProcessCount() >= PermissionRule.NO_PROCESS_LIMIT;
     }
 
     public PermissionDecision evaluate(PermissionRequest request) {
@@ -78,6 +278,17 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         String command = text(request.getCommand());
         String network = text(request.getNetworkDestination());
 
+        PermissionDecision denial = boundaryDenial(request, tool, operation, path, command, network);
+        if (denial != null) {
+            return denial;
+        }
+        PermissionDecision decision = ruleDecision(request, tool, operation, path, command);
+        decision = applyResourceLimit(request, tool, operation, path, command, decision);
+        return applyUntrustedContent(request, operation, decision);
+    }
+
+    private PermissionDecision boundaryDenial(PermissionRequest request, String tool,
+            String operation, String path, String command, String network) {
         if (mentionsCredential(path) || mentionsCredential(command)
                 || mentionsCredential(network) || mentionsCredential(tool)
                 || mentionsCredential(text(request.getProject()))
@@ -96,7 +307,11 @@ public final class DefaultPermissionEngine implements PermissionEngine {
             return new PermissionDecision(PermissionOutcome.DENY,
                     "deny: untrusted MCP tool has no explicit allow rule");
         }
+        return null;
+    }
 
+    private PermissionDecision ruleDecision(PermissionRequest request, String tool,
+            String operation, String path, String command) {
         RuleMatch match = bestMatch(request, tool, operation, path, command);
         PermissionOutcome outcome;
         String reason;
@@ -124,7 +339,13 @@ public final class DefaultPermissionEngine implements PermissionEngine {
             outcome = PermissionOutcome.ASK;
             reason = "ask: command contains shell metacharacters or suspicious arguments";
         }
+        return new PermissionDecision(outcome, reason);
+    }
 
+    private PermissionDecision applyResourceLimit(PermissionRequest request, String tool,
+            String operation, String path, String command, PermissionDecision decision) {
+        PermissionOutcome outcome = decision.getOutcome();
+        String reason = decision.getReason();
         PermissionRule resourceRule = resourceLimitRule(request, tool, operation, path, command);
         if (resourceRule != null) {
             if (resourceRule.getEffect() == PermissionOutcome.DENY) {
@@ -137,27 +358,35 @@ public final class DefaultPermissionEngine implements PermissionEngine {
                 reason = resourceReason("ask", resourceRule, request);
             }
         }
+        return new PermissionDecision(outcome, reason);
+    }
 
-        if (request.isUntrustedContent() && outcome != PermissionOutcome.DENY
+    private PermissionDecision applyUntrustedContent(PermissionRequest request, String operation,
+            PermissionDecision decision) {
+        if (request.isUntrustedContent() && decision.getOutcome() != PermissionOutcome.DENY
                 && isRiskyAfterUntrustedContent(request, operation)) {
             // Defense in depth only: this reduces blast radius, it does not detect injection.
-            outcome = PermissionOutcome.ASK;
-            reason = "ask: destructive, network or exec operation follows untrusted content";
+            return new PermissionDecision(PermissionOutcome.ASK,
+                    "ask: destructive, network or exec operation follows untrusted content");
         }
-        return new PermissionDecision(outcome, reason);
+        return decision;
     }
 
     public void record(PermissionRequest request, PermissionDecision decision) {
         if (request == null || decision == null) {
             return;
         }
-        if (this.auditLog != null) {
-            this.auditLog.append(request, decision);
-        } else {
-            this.memoryAudit.add(AuditLog.eventText(request, decision));
-            if (this.memoryAudit.size() > MAX_MEMORY_AUDIT) {
+        // The bounded memory copy feeds the in-app viewer even when a durable log exists.
+        String entry = "time=" + decision.getDecidedAt() + " "
+                + AuditLog.eventText(request, decision);
+        synchronized (this.memoryAudit) {
+            this.memoryAudit.add(entry);
+            while (this.memoryAudit.size() > MAX_MEMORY_AUDIT) {
                 this.memoryAudit.remove(0);
             }
+        }
+        if (this.auditLog != null) {
+            this.auditLog.append(request, decision);
         }
     }
 
@@ -207,14 +436,20 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         rule.setMaxEstimatedTokens(DEFAULT_MAX_ESTIMATED_TOKENS);
         rule.setMaxEstimatedBytes(DEFAULT_MAX_ESTIMATED_BYTES);
         rule.setMaxProcessCount(DEFAULT_MAX_PROCESS_COUNT);
-        this.rules.add(rule);
+        addDefaultRule(rule);
     }
 
     private void addDefault(PermissionOutcome effect, String operation) {
         PermissionRule rule = new PermissionRule();
         rule.setEffect(effect);
         rule.setOperation(operation);
+        addDefaultRule(rule);
+    }
+
+    private void addDefaultRule(PermissionRule rule) {
         this.rules.add(rule);
+        this.defaultRules.add(rule);
+        this.defaultRuleIds.add(rule.getId());
     }
 
     private void addFileTypeDefault(PermissionOutcome effect, String fileType) {
@@ -223,7 +458,7 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         rule.setFileType(fileType);
         // File-type defaults outrank the plain operation defaults, but not deny precedence.
         rule.setPriority(10);
-        this.rules.add(rule);
+        addDefaultRule(rule);
     }
 
     private RuleMatch bestMatch(PermissionRequest request, String tool, String operation,
@@ -535,6 +770,32 @@ public final class DefaultPermissionEngine implements PermissionEngine {
 
     private String text(String value) {
         return value == null ? "" : value;
+    }
+
+    /** Deny first, then higher priority, then a stable id order. */
+    private static final class RuleOrder implements Comparator<PermissionRule> {
+
+        public int compare(PermissionRule first, PermissionRule second) {
+            int effect = effectRank(first) - effectRank(second);
+            if (effect != 0) {
+                return effect;
+            }
+            int priority = second.getPriority() - first.getPriority();
+            if (priority != 0) {
+                return priority;
+            }
+            return String.valueOf(first.getId()).compareTo(String.valueOf(second.getId()));
+        }
+
+        private int effectRank(PermissionRule rule) {
+            if (rule.getEffect() == PermissionOutcome.DENY) {
+                return 0;
+            }
+            if (rule.getEffect() == PermissionOutcome.ASK) {
+                return 1;
+            }
+            return 2;
+        }
     }
 
     private static final class RuleMatch {

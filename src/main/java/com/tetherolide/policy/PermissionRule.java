@@ -11,6 +11,11 @@ public class PermissionRule {
     /** No process-count bound is declared. */
     public static final int NO_PROCESS_LIMIT = -1;
 
+    /** Number of fields written by {@link #encode()}. */
+    private static final int ENCODED_FIELDS = 15;
+
+    private static final char FIELD_SEPARATOR = '\t';
+
     private UUID id;
     private PermissionOutcome effect;
     private String workspace;
@@ -172,5 +177,143 @@ public class PermissionRule {
 
     public void setEnabled(boolean value) {
         this.enabled = value;
+    }
+
+    /** An independent copy, so callers cannot mutate the engine's live rule. */
+    public PermissionRule copy() {
+        PermissionRule copy = new PermissionRule();
+        copy.id = this.id;
+        copy.effect = this.effect;
+        copy.workspace = this.workspace;
+        copy.project = this.project;
+        copy.tool = this.tool;
+        copy.operation = this.operation;
+        copy.pathPattern = this.pathPattern;
+        copy.fileType = this.fileType;
+        copy.commandPattern = this.commandPattern;
+        copy.mcpServer = this.mcpServer;
+        copy.mcpTool = this.mcpTool;
+        copy.maxEstimatedTokens = this.maxEstimatedTokens;
+        copy.maxEstimatedBytes = this.maxEstimatedBytes;
+        copy.maxProcessCount = this.maxProcessCount;
+        copy.priority = this.priority;
+        copy.enabled = this.enabled;
+        return copy;
+    }
+
+    /** One tab-separated line; stored in settings and read back by {@link #decode(String)}. */
+    public String encode() {
+        StringBuilder text = new StringBuilder();
+        appendField(text, effect == null ? "" : effect.name());
+        appendField(text, workspace);
+        appendField(text, project);
+        appendField(text, tool);
+        appendField(text, operation);
+        appendField(text, pathPattern);
+        appendField(text, fileType);
+        appendField(text, commandPattern);
+        appendField(text, mcpServer);
+        appendField(text, mcpTool);
+        appendField(text, String.valueOf(maxEstimatedTokens));
+        appendField(text, String.valueOf(maxEstimatedBytes));
+        appendField(text, String.valueOf(maxProcessCount));
+        appendField(text, String.valueOf(priority));
+        appendField(text, String.valueOf(enabled));
+        return text.toString();
+    }
+
+    /** Returns the decoded rule, or null when the text is missing or malformed. */
+    public static PermissionRule decode(String text) {
+        if (text == null || text.length() == 0) {
+            return null;
+        }
+        String[] fields = text.split(String.valueOf(FIELD_SEPARATOR), -1);
+        if (fields.length != ENCODED_FIELDS) {
+            return null;
+        }
+        try {
+            PermissionRule rule = new PermissionRule();
+            rule.effect = effectOf(unescape(fields[0]));
+            if (rule.effect == null) {
+                return null;
+            }
+            rule.workspace = unescape(fields[1]);
+            rule.project = unescape(fields[2]);
+            rule.tool = unescape(fields[3]);
+            rule.operation = unescape(fields[4]);
+            rule.pathPattern = unescape(fields[5]);
+            rule.fileType = unescape(fields[6]);
+            rule.commandPattern = unescape(fields[7]);
+            rule.mcpServer = unescape(fields[8]);
+            rule.mcpTool = unescape(fields[9]);
+            rule.maxEstimatedTokens = Long.parseLong(fields[10]);
+            rule.maxEstimatedBytes = Long.parseLong(fields[11]);
+            rule.maxProcessCount = Integer.parseInt(fields[12]);
+            rule.priority = Integer.parseInt(fields[13]);
+            rule.enabled = Boolean.parseBoolean(fields[14]);
+            return rule;
+        } catch (NumberFormatException error) {
+            return null;
+        }
+    }
+
+    private static PermissionOutcome effectOf(String name) {
+        PermissionOutcome[] values = PermissionOutcome.values();
+        for (int index = 0; index < values.length; index++) {
+            if (values[index].name().equals(name)) {
+                return values[index];
+            }
+        }
+        return null;
+    }
+
+    private static void appendField(StringBuilder text, String value) {
+        if (text.length() > 0) {
+            text.append(FIELD_SEPARATOR);
+        }
+        text.append(escape(value));
+    }
+
+    private static String escape(String value) {
+        String source = value == null ? "" : value;
+        StringBuilder text = new StringBuilder(source.length());
+        for (int index = 0; index < source.length(); index++) {
+            char current = source.charAt(index);
+            if (current == '\\') {
+                text.append("\\\\");
+            } else if (current == FIELD_SEPARATOR) {
+                text.append("\\t");
+            } else if (current == '\n') {
+                text.append("\\n");
+            } else if (current == '\r') {
+                text.append("\\r");
+            } else {
+                text.append(current);
+            }
+        }
+        return text.toString();
+    }
+
+    private static String unescape(String value) {
+        StringBuilder text = new StringBuilder(value.length());
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            if (current != '\\' || index + 1 >= value.length()) {
+                text.append(current);
+                continue;
+            }
+            index++;
+            char escaped = value.charAt(index);
+            if (escaped == 't') {
+                text.append(FIELD_SEPARATOR);
+            } else if (escaped == 'n') {
+                text.append('\n');
+            } else if (escaped == 'r') {
+                text.append('\r');
+            } else {
+                text.append(escaped);
+            }
+        }
+        return text.toString();
     }
 }
