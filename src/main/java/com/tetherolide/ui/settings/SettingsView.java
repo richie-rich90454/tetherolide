@@ -37,6 +37,7 @@ public class SettingsView {
     private final ScrollPane root = new ScrollPane();
     private final AppState state;
     private final CheckBox lightTheme = new CheckBox("Use light theme");
+    private final CheckBox systemTheme = new CheckBox("Follow the operating system theme");
     private final CheckBox fallback = new CheckBox("Allow transparent model fallback");
     private final TextField codexField = new TextField();
     private final TextField openCodeField = new TextField();
@@ -53,6 +54,7 @@ public class SettingsView {
     public SettingsView(AppState stateValue) {
         this.state = stateValue;
         ThemeManager.bind(lightTheme, state);
+        ThemeManager.bindSystemFollow(systemTheme, state);
         fallback.setSelected(state.getProviders().isFallbackEnabled());
         fallback.setOnAction(new FallbackHandler());
         codexField.getStyleClass().add("text-field");
@@ -93,6 +95,9 @@ public class SettingsView {
     private VBox appearance() {
         VBox box = new VBox(8);
         box.getChildren().add(lightTheme);
+        box.getChildren().add(systemTheme);
+        box.getChildren().add(Ui.muted(
+            "Following the system theme re-resolves at startup; an explicit choice overrides it."));
         return box;
     }
 

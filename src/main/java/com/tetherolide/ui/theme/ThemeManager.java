@@ -30,30 +30,49 @@ public final class ThemeManager {
         if (scene == null || state == null) {
             return;
         }
-        scene.getStylesheets().setAll(BASE);
-        if ("light".equals(state.getTheme())) {
-            scene.getStylesheets().add(LIGHT);
+        applyStylesheets(scene, effectiveTheme(state));
+    }
+
+    /** Resolves "system" through the detected OS preference; explicit choices win. */
+    public static String effectiveTheme(AppState state) {
+        if (state == null) {
+            return "dark";
         }
+        String stored = state.getTheme();
+        if ("light".equals(stored) || "dark".equals(stored)) {
+            return stored;
+        }
+        return SystemTheme.isLight() ? "light" : "dark";
     }
 
     public static void setTheme(Scene scene, AppState state, String theme) {
         if (state == null) {
             return;
         }
-        String normalized = "light".equals(theme) ? "light" : "dark";
-        state.setTheme(normalized);
-        if (scene != null) {
-            scene.getStylesheets().setAll(BASE);
-            if ("light".equals(normalized)) {
-                scene.getStylesheets().add(LIGHT);
-            }
+        String normalized;
+        if ("system".equals(theme)) {
+            normalized = "system";
+        } else {
+            normalized = "light".equals(theme) ? "light" : "dark";
         }
-        synchronizeThemeControls(state, normalized);
+        state.setTheme(normalized);
+        String effective = effectiveTheme(state);
+        if (scene != null) {
+            applyStylesheets(scene, effective);
+        }
+        synchronizeThemeControls(state, effective);
     }
 
     public static void toggle(Scene scene, AppState state) {
         boolean light = scene != null && scene.getStylesheets().contains(LIGHT);
         setTheme(scene, state, light ? "dark" : "light");
+    }
+
+    private static void applyStylesheets(Scene scene, String theme) {
+        scene.getStylesheets().setAll(BASE);
+        if ("light".equals(theme)) {
+            scene.getStylesheets().add(LIGHT);
+        }
     }
 
     public static void bind(CheckBox control, AppState state) {
@@ -64,10 +83,23 @@ public final class ThemeManager {
         if (!control.getStyleClass().contains(THEME_CONTROL_CLASS)) {
             control.getStyleClass().add(THEME_CONTROL_CLASS);
         }
-        control.setSelected("light".equals(state.getTheme()));
+        control.setSelected("light".equals(effectiveTheme(state)));
         control.setOnAction(new EventHandler<ActionEvent>() {
             public void handle(ActionEvent event) {
                 setTheme(control.getScene(), state, control.isSelected() ? "light" : "dark");
+            }
+        });
+    }
+
+    /** Binds a control that opts into the operating system's light or dark preference. */
+    public static void bindSystemFollow(CheckBox control, AppState state) {
+        if (control == null || state == null) {
+            return;
+        }
+        control.setSelected("system".equals(state.getTheme()));
+        control.setOnAction(new EventHandler<ActionEvent>() {
+            public void handle(ActionEvent event) {
+                setTheme(control.getScene(), state, control.isSelected() ? "system" : "dark");
             }
         });
     }
@@ -116,7 +148,7 @@ public final class ThemeManager {
         if (state == null) {
             return false;
         }
-        boolean light = "light".equals(state.getTheme());
+        boolean light = "light".equals(effectiveTheme(state));
         boolean found = false;
         synchronized (THEME_CONTROLS) {
             List<WeakReference<CheckBox>> controls = THEME_CONTROLS.get(state);
@@ -148,7 +180,7 @@ public final class ThemeManager {
             return;
         }
         Parent pane = dialog.getDialogPane();
-        if ("light".equals(state.getTheme())) {
+        if ("light".equals(effectiveTheme(state))) {
             pane.getStylesheets().add(LIGHT);
         }
     }

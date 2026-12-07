@@ -19,6 +19,8 @@ public class TetherolideApp extends Application {
 
     public void init() {
         try {
+            // init() runs off the JavaFX thread, so bounded OS detection is safe here.
+            com.tetherolide.ui.theme.SystemTheme.warm();
             Path data = AppState.defaultDataDirectory();
             if (getParameters() != null && getParameters().getNamed().containsKey("data-dir")) {
                 data = java.nio.file.Paths.get(getParameters().getNamed().get("data-dir"));
