@@ -11,9 +11,20 @@ public final class HarnessRegistry {
     private static final long CLOSE_TIMEOUT_MILLIS = 5000L;
 
     private final Map<String, HarnessAdapter> adapters = new HashMap<String, HarnessAdapter>();
+    private HarnessPermissionGate permissionGate;
+    private HarnessResourceMonitor resourceMonitor;
 
     public HarnessRegistry(String codexExecutable, String openCodeUrl,
                            String claudeExecutable, String acpExecutable) {
+        this(codexExecutable, openCodeUrl, claudeExecutable, acpExecutable, null, null);
+    }
+
+    public HarnessRegistry(String codexExecutable, String openCodeUrl,
+                           String claudeExecutable, String acpExecutable,
+                           HarnessPermissionGate permissionGateValue,
+                           HarnessResourceMonitor resourceMonitorValue) {
+        this.permissionGate = permissionGateValue;
+        this.resourceMonitor = resourceMonitorValue;
         if (codexExecutable != null && codexExecutable.length() > 0) {
             register(new CodexHarnessAdapter(codexExecutable));
         }
@@ -30,6 +41,31 @@ public final class HarnessRegistry {
 
     public void register(HarnessAdapter adapter) {
         adapters.put(adapter.descriptor().getId(), adapter);
+        applyPolicy(adapter);
+    }
+
+    /** Applies a permission gate and resource monitor to every registered adapter. */
+    public void configurePolicy(HarnessPermissionGate gate, HarnessResourceMonitor monitor) {
+        this.permissionGate = gate;
+        this.resourceMonitor = monitor;
+        java.util.Iterator<Map.Entry<String, HarnessAdapter>> iterator =
+            adapters.entrySet().iterator();
+        while (iterator.hasNext()) {
+            applyPolicy(iterator.next().getValue());
+        }
+    }
+
+    private void applyPolicy(HarnessAdapter adapter) {
+        if (!(adapter instanceof HarnessPolicyAware)) {
+            return;
+        }
+        HarnessPolicyAware aware = (HarnessPolicyAware) adapter;
+        if (this.permissionGate != null) {
+            aware.setPermissionGate(this.permissionGate);
+        }
+        if (this.resourceMonitor != null) {
+            aware.setResourceMonitor(this.resourceMonitor);
+        }
     }
 
     public HarnessAdapter find(String id) {

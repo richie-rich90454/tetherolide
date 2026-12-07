@@ -21,7 +21,7 @@ import java.util.Map;
 
 /** Client for the documented OpenCode server HTTP API. */
 public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarness,
-        ApprovalHarness, ArtifactHarness {
+        ApprovalHarness, ArtifactHarness, HarnessPolicyAware {
 
     private static final int MAX_STREAM_EVENTS = 1000;
     private static final long STREAM_TIMEOUT_MILLIS = 60000L;
@@ -33,6 +33,7 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
     private final Map<String, HarnessSessionInfo> sessionInfo =
         new HashMap<String, HarnessSessionInfo>();
     private final ArrayList<HarnessApproval> pending = new ArrayList<HarnessApproval>();
+    private final HarnessGuard guard = new HarnessGuard("opencode");
     private String providerId = "";
     private String modelId = "";
     private int approvalCounter;
@@ -41,6 +42,14 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
         this.baseUrl = baseUrlValue.endsWith("/")
             ? baseUrlValue.substring(0, baseUrlValue.length() - 1) : baseUrlValue;
         this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    }
+
+    public void setPermissionGate(HarnessPermissionGate gate) {
+        guard.setPermissionGate(gate);
+    }
+
+    public void setResourceMonitor(HarnessResourceMonitor monitor) {
+        guard.setResourceMonitor(monitor);
     }
 
     public HarnessDescriptor descriptor() {
@@ -75,11 +84,17 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
     }
 
     public void submit(String sessionId, String prompt, HarnessListener listener) throws Exception {
-        post("/api/session/" + sessionId + "/prompt", promptBody(prompt));
-        post("/api/experimental/session/" + sessionId + "/wait", "{}");
-        String messages = get("/api/session/" + sessionId + "/message");
-        listener.onEvent("messages", messages);
-        listener.onComplete("end_turn");
+        guard.start(sessionId, new HarnessBudgetControl(this, listener));
+        try {
+            post("/api/session/" + sessionId + "/prompt", promptBody(prompt));
+            post("/api/experimental/session/" + sessionId + "/wait", "{}");
+            String messages = get("/api/session/" + sessionId + "/message");
+            guard.recordEvent(sessionId, messages);
+            listener.onEvent("messages", messages);
+            listener.onComplete("end_turn");
+        } finally {
+            guard.stop(sessionId);
+        }
     }
 
     /**
@@ -88,31 +103,36 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
      */
     public void submitStreaming(String sessionId, String prompt, HarnessListener listener)
             throws Exception {
-        HttpRequest request = HttpRequest.newBuilder()
-            .uri(URI.create(baseUrl + "/api/event"))
-            .timeout(Duration.ofSeconds(70))
-            .header("Accept", "text/event-stream")
-            .GET().build();
-        HttpResponse<InputStream> response = client.send(request,
-            HttpResponse.BodyHandlers.ofInputStream());
-        if (response.statusCode() >= 400) {
-            response.body().close();
-            throw new IllegalStateException("OpenCode HTTP " + response.statusCode());
-        }
-        SseReader reader = new SseReader(response.body(), sessionId, listener);
-        Thread thread = new Thread(reader, "opencode-sse-reader");
-        thread.setDaemon(true);
-        thread.start();
+        guard.start(sessionId, new HarnessBudgetControl(this, listener));
         try {
-            post("/api/session/" + sessionId + "/prompt", promptBody(prompt));
-        } catch (Exception error) {
-            reader.stop();
-            throw error;
-        }
-        thread.join(STREAM_TIMEOUT_MILLIS);
-        if (thread.isAlive()) {
-            reader.stop();
-            listener.onError("OpenCode event stream timed out");
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/api/event"))
+                .timeout(Duration.ofSeconds(70))
+                .header("Accept", "text/event-stream")
+                .GET().build();
+            HttpResponse<InputStream> response = client.send(request,
+                HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() >= 400) {
+                response.body().close();
+                throw new IllegalStateException("OpenCode HTTP " + response.statusCode());
+            }
+            SseReader reader = new SseReader(response.body(), sessionId, listener);
+            Thread thread = new Thread(reader, "opencode-sse-reader");
+            thread.setDaemon(true);
+            thread.start();
+            try {
+                post("/api/session/" + sessionId + "/prompt", promptBody(prompt));
+            } catch (Exception error) {
+                reader.stop();
+                throw error;
+            }
+            thread.join(STREAM_TIMEOUT_MILLIS);
+            if (thread.isAlive()) {
+                reader.stop();
+                listener.onError("OpenCode event stream timed out");
+            }
+        } finally {
+            guard.stop(sessionId);
         }
     }
 
@@ -249,6 +269,11 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
         }
     }
 
+    private String workspaceOf(String sessionId) {
+        HarnessSessionInfo info = sessionInfo.get(sessionId);
+        return info == null || info.getWorkspace() == null ? "" : info.getWorkspace();
+    }
+
     private void recordApproval(HarnessEvent event, String sessionId) {
         String id = event.getRequestId();
         synchronized (pending) {
@@ -374,11 +399,24 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
         }
 
         private void handle(String payload) {
+            guard.recordEvent(sessionId, payload);
             if (!matchesSession(payload)) {
                 return;
             }
             String type = McpJson.field(payload, "type");
             HarnessEvent event = HarnessEvent.from(type.length() == 0 ? "event" : type, payload);
+            HarnessPermissionDecision decision = guard.check(event, sessionId,
+                workspaceOf(sessionId), false);
+            boolean refuse = decision.isDenied()
+                || (decision.isAsk() && !event.isApproval());
+            if (refuse) {
+                listener.onEvent("event", payload);
+                if (listener instanceof TypedHarnessListener) {
+                    ((TypedHarnessListener) listener).onTypedEvent(event);
+                }
+                refusePermission(event, decision, listener);
+                return;
+            }
             if (event.isApproval()) {
                 recordApproval(event, sessionId);
             }
@@ -390,6 +428,28 @@ public class OpenCodeHarnessAdapter implements HarnessAdapter, InspectableHarnes
                 running = false;
                 listener.onComplete("idle");
             }
+        }
+
+        /** Rejects an upstream permission request or stops the stream on a denial. */
+        private void refusePermission(HarnessEvent event, HarnessPermissionDecision decision,
+                HarnessListener listener) {
+            String approvalId = event.getRequestId();
+            if (event.isApproval() && approvalId.length() > 0) {
+                String reason = decision.getReason();
+                if (reason.length() > 512) {
+                    reason = reason.substring(0, 512);
+                }
+                String body = "{\"response\":\"reject\",\"reason\":"
+                    + McpJson.quote(reason) + "}";
+                try {
+                    post("/api/session/" + sessionId + "/permissions/" + approvalId, body);
+                } catch (Exception error) {
+                    // The refusal is still reported; the upstream may have closed already.
+                }
+            } else {
+                running = false;
+            }
+            listener.onError("Harness permission refused: " + decision.getReason());
         }
 
         private boolean matchesSession(String payload) {

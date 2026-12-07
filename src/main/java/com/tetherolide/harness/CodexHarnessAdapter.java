@@ -10,7 +10,7 @@ import java.util.Map;
 
 /** Version-pinned client for the experimental Codex App Server JSON-RPC interface. */
 public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
-        ApprovalHarness, ArtifactHarness {
+        ApprovalHarness, ArtifactHarness, HarnessPolicyAware {
 
     public static final String PINNED_INTERFACE = "codex-app-server-1";
 
@@ -24,6 +24,7 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
     private final ArrayList<HarnessApproval> pending = new ArrayList<HarnessApproval>();
     private final ArrayList<HarnessArtifact> artifacts = new ArrayList<HarnessArtifact>();
     private final Map<String, String> requestIdsByPayload = new HashMap<String, String>();
+    private final HarnessGuard guard = new HarnessGuard("codex");
     private int approvalCounter;
 
     public CodexHarnessAdapter(String executableValue) {
@@ -33,6 +34,14 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
     public CodexHarnessAdapter(String executableValue, String argumentsValue) {
         this.executable = executableValue;
         this.transport = new JsonRpcTransport(executable, argumentsValue, "");
+    }
+
+    public void setPermissionGate(HarnessPermissionGate gate) {
+        guard.setPermissionGate(gate);
+    }
+
+    public void setResourceMonitor(HarnessResourceMonitor monitor) {
+        guard.setResourceMonitor(monitor);
     }
 
     public HarnessDescriptor descriptor() {
@@ -77,11 +86,14 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
         transport.setRequestHandler(new CodexRequestHandler());
         String params = "{\"threadId\":" + McpJson.quote(sessionId) + ",\"cwd\":\"\",\"input\":[{\"type\":\"text\",\"text\":"
             + McpJson.quote(prompt) + "}]}";
+        guard.start(sessionId, new HarnessBudgetControl(this, listener));
         try {
             transport.request("turn/start", params, 900);
         } catch (IOException error) {
             listener.onError(error.getMessage() == null ? "Codex request failed" : error.getMessage());
             throw error;
+        } finally {
+            guard.stop(sessionId);
         }
     }
 
@@ -158,17 +170,40 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
         }
     }
 
-    private void record(HarnessEvent event, String sessionId) {
+    private void record(HarnessEvent event, String sessionId, boolean allowApproval) {
         HarnessSessionInfo info = sessionInfo.get(sessionId);
         if (info != null) {
             info.setLastEvent(event.getMethod());
         }
-        if (event.isApproval()) {
+        if (allowApproval && event.isApproval()) {
             recordApproval(event, sessionId);
         }
         if (event.getMethod().equals("item/completed")) {
             recordItem(event, sessionId);
         }
+    }
+
+    private String workspaceOf(String sessionId) {
+        HarnessSessionInfo info = sessionInfo.get(sessionId);
+        return info == null || info.getWorkspace() == null ? "" : info.getWorkspace();
+    }
+
+    /** Refuses an action and answers the upstream request with a denial. */
+    private void refusePermission(HarnessPermissionDecision decision, String sessionId,
+            String paramsJson, HarnessListener listener) {
+        String requestId;
+        synchronized (requestIdsByPayload) {
+            requestId = requestIdsByPayload.remove(paramsJson);
+        }
+        if (requestId != null) {
+            try {
+                transport.respond(requestId, approvalResult(false, decision.getReason()));
+            } catch (IOException error) {
+                updateState(sessionId, "error");
+            }
+        }
+        updateState(sessionId, "denied");
+        listener.onError("Harness permission refused: " + decision.getReason());
     }
 
     private void recordApproval(HarnessEvent event, String sessionId) {
@@ -239,10 +274,20 @@ public class CodexHarnessAdapter implements HarnessAdapter, InspectableHarness,
 
         public void onNotification(String method, String paramsJson) {
             HarnessEvent event = HarnessEvent.from(method, paramsJson);
-            record(event, sessionId);
+            guard.recordEvent(sessionId, paramsJson);
+            guard.recordCpu(sessionId, transport.processCpuMillis());
+            HarnessPermissionDecision decision = guard.check(event, sessionId,
+                workspaceOf(sessionId), false);
+            boolean refuse = decision.isDenied()
+                || (decision.isAsk() && !event.isApproval());
+            record(event, sessionId, !refuse);
             listener.onEvent(method, paramsJson);
             if (listener instanceof TypedHarnessListener) {
                 ((TypedHarnessListener) listener).onTypedEvent(event);
+            }
+            if (refuse) {
+                refusePermission(decision, sessionId, paramsJson, listener);
+                return;
             }
             if (event.isError()) {
                 String text = event.getText();

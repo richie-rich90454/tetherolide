@@ -10,7 +10,7 @@ import java.util.Map;
 
 /** Client for the Agent Client Protocol over stdio JSON-RPC. */
 public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
-        ApprovalHarness, ArtifactHarness {
+        ApprovalHarness, ArtifactHarness, HarnessPolicyAware {
 
     private static final int MAX_PENDING_APPROVALS = 32;
     private static final int MAX_ARTIFACTS = 64;
@@ -24,6 +24,7 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
     private final ArrayList<HarnessApproval> pending = new ArrayList<HarnessApproval>();
     private final ArrayList<HarnessArtifact> artifacts = new ArrayList<HarnessArtifact>();
     private final Map<String, String> requestIdsByPayload = new HashMap<String, String>();
+    private final HarnessGuard guard = new HarnessGuard("acp");
     private int approvalCounter;
     private volatile String lastError = "";
 
@@ -31,6 +32,14 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         this.executable = executableValue;
         this.arguments = argumentsValue;
         this.transport = new JsonRpcTransport(executable, arguments, "");
+    }
+
+    public void setPermissionGate(HarnessPermissionGate gate) {
+        guard.setPermissionGate(gate);
+    }
+
+    public void setResourceMonitor(HarnessResourceMonitor monitor) {
+        guard.setResourceMonitor(monitor);
     }
 
     public HarnessDescriptor descriptor() {
@@ -71,24 +80,29 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         transport.setRequestHandler(new AcpRequestHandler());
         String params = "{\"sessionId\":" + McpJson.quote(sessionId)
             + ",\"prompt\":[{\"type\":\"text\",\"text\":" + McpJson.quote(prompt) + "}]}";
-        String result;
+        guard.start(sessionId, new HarnessBudgetControl(this, listener));
         try {
-            result = transport.request("session/prompt", params, 600);
-        } catch (IOException error) {
-            String detail = error.getMessage() == null ? "ACP request failed" : error.getMessage();
-            AcpEvent acp = AcpEvent.fromTransportError(detail);
-            HarnessEvent event = new HarnessEvent(HarnessEvent.KIND_ERROR, "session/prompt",
-                "{}", "", "", acp.getErrorMessage(), acp);
-            failPendingWork(sessionId, acp.getErrorMessage());
-            if (listener instanceof TypedHarnessListener) {
-                ((TypedHarnessListener) listener).onTypedEvent(event);
+            String result;
+            try {
+                result = transport.request("session/prompt", params, 600);
+            } catch (IOException error) {
+                String detail = error.getMessage() == null ? "ACP request failed" : error.getMessage();
+                AcpEvent acp = AcpEvent.fromTransportError(detail);
+                HarnessEvent event = new HarnessEvent(HarnessEvent.KIND_ERROR, "session/prompt",
+                    "{}", "", "", acp.getErrorMessage(), acp);
+                failPendingWork(sessionId, acp.getErrorMessage());
+                if (listener instanceof TypedHarnessListener) {
+                    ((TypedHarnessListener) listener).onTypedEvent(event);
+                }
+                listener.onError(acp.getErrorMessage());
+                throw error;
             }
-            listener.onError(acp.getErrorMessage());
-            throw error;
+            String stopReason = McpJson.field(result, "stopReason");
+            updateState(sessionId, stopReason.length() == 0 ? "end_turn" : stopReason);
+            listener.onComplete(stopReason.length() == 0 ? "end_turn" : stopReason);
+        } finally {
+            guard.stop(sessionId);
         }
-        String stopReason = McpJson.field(result, "stopReason");
-        updateState(sessionId, stopReason.length() == 0 ? "end_turn" : stopReason);
-        listener.onComplete(stopReason.length() == 0 ? "end_turn" : stopReason);
     }
 
     public void cancel(String sessionId) throws Exception {
@@ -189,18 +203,41 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         return lastError;
     }
 
-    private void record(HarnessEvent event, String sessionId) {
+    private void record(HarnessEvent event, String sessionId, boolean allowApproval) {
         HarnessSessionInfo info = sessionInfo.get(sessionId);
         if (info != null) {
             info.setLastEvent(event.getMethod());
         }
-        if (event.isApproval()) {
+        if (allowApproval && event.isApproval()) {
             recordApproval(event, sessionId);
         }
         if (event.getKind().equals(HarnessEvent.KIND_TOOL)
                 || event.getKind().equals(HarnessEvent.KIND_RESULT)) {
             recordArtifact(event);
         }
+    }
+
+    private String workspaceOf(String sessionId) {
+        HarnessSessionInfo info = sessionInfo.get(sessionId);
+        return info == null || info.getWorkspace() == null ? "" : info.getWorkspace();
+    }
+
+    /** Refuses an action and reports the decision back through the response path. */
+    private void refusePermission(HarnessPermissionDecision decision, String sessionId,
+            String paramsJson, HarnessListener listener) {
+        String requestId;
+        synchronized (requestIdsByPayload) {
+            requestId = requestIdsByPayload.remove(paramsJson);
+        }
+        if (requestId != null) {
+            try {
+                transport.respond(requestId, "{\"outcome\":{\"outcome\":\"cancelled\"}}");
+            } catch (IOException error) {
+                updateState(sessionId, "error");
+            }
+        }
+        updateState(sessionId, "denied");
+        listener.onError("Harness permission refused: " + decision.getReason());
     }
 
     private void recordApproval(HarnessEvent event, String sessionId) {
@@ -271,10 +308,20 @@ public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
         public void onNotification(String method, String paramsJson) {
             AcpEvent acp = AcpEvent.fromNotification(method, paramsJson);
             HarnessEvent event = buildEvent(method, paramsJson, acp);
-            record(event, sessionId);
+            guard.recordEvent(sessionId, paramsJson);
+            guard.recordCpu(sessionId, transport.processCpuMillis());
+            HarnessPermissionDecision decision = guard.check(event, sessionId,
+                workspaceOf(sessionId), false);
+            boolean refuse = decision.isDenied()
+                || (decision.isAsk() && !event.isApproval());
+            record(event, sessionId, !refuse);
             listener.onEvent(method, paramsJson);
             if (listener instanceof TypedHarnessListener) {
                 ((TypedHarnessListener) listener).onTypedEvent(event);
+            }
+            if (refuse) {
+                refusePermission(decision, sessionId, paramsJson, listener);
+                return;
             }
             if (event.isError()) {
                 String message = acp.getErrorMessage();

@@ -6,26 +6,39 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 
 /** Headless CLI adapter for Claude Code with bounded output and explicit arguments. */
-public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
+public class ClaudeCodeHarnessAdapter implements HarnessAdapter, HarnessPolicyAware {
 
     private static final int MAX_OUTPUT_CHARACTERS = 262144;
+    private static final int MAX_GATED_COMMAND_CHARS = 4096;
     private static final long TIMEOUT_SECONDS = 600L;
+    private static final long POLL_MILLIS = 200L;
     private final String executable;
     private final Map<String, Process> active = new ConcurrentHashMap<String, Process>();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
+    private final HarnessGuard guard = new HarnessGuard("claude-code");
 
     public ClaudeCodeHarnessAdapter(String executableValue) {
         this.executable = executableValue;
+    }
+
+    public void setPermissionGate(HarnessPermissionGate gate) {
+        guard.setPermissionGate(gate);
+    }
+
+    public void setResourceMonitor(HarnessResourceMonitor monitor) {
+        guard.setResourceMonitor(monitor);
     }
 
     public HarnessDescriptor descriptor() {
@@ -49,6 +62,18 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
     }
 
     public void submit(String sessionId, String prompt, HarnessListener listener) throws Exception {
+        HarnessPermissionRequest request = new HarnessPermissionRequest();
+        request.setHarnessId("claude-code");
+        request.setSessionId(sessionId);
+        request.setWorkspace(sessionId);
+        request.setTool(executable);
+        request.setOperation("execute");
+        request.setCommand(gatedCommand(prompt));
+        HarnessPermissionDecision decision = guard.checkRequest(request);
+        if (!decision.isAllowed()) {
+            listener.onError("Harness permission refused: " + decision.getReason());
+            return;
+        }
         ArrayList<String> command = new ArrayList<String>();
         command.add(executable);
         command.add("-p");
@@ -64,6 +89,7 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
             stopProcess(process);
             throw new IllegalStateException("Claude Code session is already running");
         }
+        guard.start(sessionId, new HarnessBudgetControl(this, listener));
         final StringBuilder output = new StringBuilder();
         final AtomicReference<IOException> outputFailure = new AtomicReference<IOException>();
         Thread outputReader = new Thread(new Runnable() {
@@ -77,6 +103,7 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
                                 output.append(line).append('\n');
                             }
                         }
+                        guard.recordEvent(sessionId, line);
                         listener.onEvent("stdout", line);
                         line = reader.readLine();
                     }
@@ -88,7 +115,12 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
         outputReader.setDaemon(true);
         try {
             outputReader.start();
-            boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            boolean finished = false;
+            long deadline = System.currentTimeMillis() + TIMEOUT_SECONDS * 1000L;
+            while (!finished && System.currentTimeMillis() < deadline) {
+                finished = process.waitFor(POLL_MILLIS, TimeUnit.MILLISECONDS);
+                guard.recordCpu(sessionId, processCpuMillis(process));
+            }
             if (!finished) {
                 stopProcess(process);
                 outputReader.join(1000L);
@@ -125,12 +157,24 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
                 listener.onComplete(output.toString());
             }
         } finally {
+            guard.stop(sessionId);
             active.remove(sessionId, process);
             cancelled.remove(sessionId);
             if (process.isAlive()) {
                 stopProcess(process);
             }
         }
+    }
+
+    private String gatedCommand(String prompt) {
+        String text = executable + " " + (prompt == null ? "" : prompt);
+        return text.length() > MAX_GATED_COMMAND_CHARS
+            ? text.substring(0, MAX_GATED_COMMAND_CHARS) : text;
+    }
+
+    private static long processCpuMillis(Process process) {
+        Optional<Duration> cpu = process.toHandle().info().totalCpuDuration();
+        return cpu.isPresent() ? cpu.get().toMillis() : 0L;
     }
 
     public void cancel(String sessionId) throws Exception {

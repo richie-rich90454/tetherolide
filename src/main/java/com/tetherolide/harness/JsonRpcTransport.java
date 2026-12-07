@@ -78,6 +78,20 @@ public class JsonRpcTransport {
         return connected;
     }
 
+    /** Cumulative CPU time of the child process, or zero when unavailable. */
+    public long processCpuMillis() {
+        Process current = process;
+        if (current == null) {
+            return 0L;
+        }
+        java.util.Optional<java.time.Duration> cpu =
+            current.toHandle().info().totalCpuDuration();
+        if (!cpu.isPresent()) {
+            return 0L;
+        }
+        return cpu.get().toMillis();
+    }
+
     /** Bounded tail of the child's stderr, oldest characters dropped first. */
     public String stderrTail() {
         synchronized (stderrBuffer) {
