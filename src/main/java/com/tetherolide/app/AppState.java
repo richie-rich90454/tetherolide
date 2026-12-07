@@ -32,19 +32,11 @@ import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
 import com.tetherolide.storage.ProjectRepository;
 import com.tetherolide.storage.SettingRepository;
-import com.tetherolide.tool.DeleteFileTool;
-import com.tetherolide.tool.GitTool;
-import com.tetherolide.tool.ListDirectoryTool;
-import com.tetherolide.tool.MoveFileTool;
-import com.tetherolide.tool.ReadFileTool;
-import com.tetherolide.tool.ReplaceInFileTool;
-import com.tetherolide.tool.SearchFilesTool;
+import com.tetherolide.tool.NativeTools;
 import com.tetherolide.tool.SimpleToolRegistry;
-import com.tetherolide.tool.TerminalTool;
 import com.tetherolide.tool.Tool;
 import com.tetherolide.tool.ToolBase;
 import com.tetherolide.tool.ToolRegistry;
-import com.tetherolide.tool.WriteFileTool;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -151,15 +143,7 @@ public class AppState {
 
     private SimpleToolRegistry buildTools(Path root) {
         SimpleToolRegistry registry = new SimpleToolRegistry();
-        registry.register(new ReadFileTool(root));
-        registry.register(new WriteFileTool(root));
-        registry.register(new ReplaceInFileTool(root));
-        registry.register(new MoveFileTool(root));
-        registry.register(new DeleteFileTool(root));
-        registry.register(new ListDirectoryTool(root));
-        registry.register(new SearchFilesTool(root));
-        registry.register(new TerminalTool(root));
-        registry.register(new GitTool(root));
+        NativeTools.registerAll(registry, root);
         return registry;
     }
 
