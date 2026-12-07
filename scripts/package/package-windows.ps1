@@ -104,6 +104,17 @@ if ($LASTEXITCODE -ne 0) {
 $imageDir = Join-Path $out "Tetherolide"
 Remove-GeneratedDirectory $imageDir
 $javaOptions = @("--java-options", "-Dfile.encoding=UTF-8")
+# Bounded memory profile measured by scripts/benchmark/gui-memory.ps1:
+# Serial GC keeps GC native memory near zero, and the software Prism pipeline
+# keeps warm-idle RSS near the 180 MiB budget instead of roughly 330 MiB.
+$javaOptions += @("--java-options", "-Xms32m")
+$javaOptions += @("--java-options", "-Xmx192m")
+$javaOptions += @("--java-options", "-XX:+UseSerialGC")
+$javaOptions += @("--java-options", "-XX:MaxMetaspaceSize=96m")
+$javaOptions += @("--java-options", "-XX:ReservedCodeCacheSize=64m")
+$javaOptions += @("--java-options", "-XX:ActiveProcessorCount=2")
+$javaOptions += @("--java-options", "-Xss512k")
+$javaOptions += @("--java-options", "-Dprism.order=sw")
 if ($jlinkFeature -ge 24) {
     $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")
 }

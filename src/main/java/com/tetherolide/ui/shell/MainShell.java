@@ -45,6 +45,7 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -75,11 +76,15 @@ public final class MainShell {
     private final ScrollPane navigationViewport = new ScrollPane(navigation);
     private final MenuButton moreMenu = new MenuButton("More");
     private final MenuBar menuBar = new MenuBar();
-    private final Map<String, Parent> cache = new HashMap<String, Parent>();
+    // Access order keeps the most recently shown workspace at the end.
+    private final LinkedHashMap<String, Parent> cache =
+        new LinkedHashMap<String, Parent>(8, 0.75f, true);
     private final Map<String, ToggleButton> primaryButtons =
         new HashMap<String, ToggleButton>();
     private final List<FocusDisposer> focusDisposers = new ArrayList<FocusDisposer>();
     private static final int ANIMATION_MILLIS = 180;
+    // Bounded so long sessions cannot retain every workspace forever.
+    private static final int MAX_CACHED_VIEWS = 3;
     private HBox headerBar;
     private ChatView chatView;
     private UsageView usageView;
@@ -270,10 +275,42 @@ public final class MainShell {
             cache.put(name, view);
         }
         content.getChildren().setAll(view);
+        evictOldViews(name);
         if ("Usage".equals(name) && usageView != null) {
             usageView.refresh();
         }
         animate(view);
+    }
+
+    /** Drops the least recently shown workspaces beyond the cache bound. */
+    private void evictOldViews(String currentName) {
+        while (cache.size() > MAX_CACHED_VIEWS) {
+            String oldest = null;
+            for (String key : cache.keySet()) {
+                oldest = key;
+                break;
+            }
+            if (oldest == null || oldest.equals(currentName)) {
+                return;
+            }
+            cache.remove(oldest);
+            release(oldest);
+        }
+    }
+
+    /** Clears the extra references that would otherwise keep an evicted view alive. */
+    private void release(String name) {
+        if ("Chat".equals(name)) {
+            chatView = null;
+        } else if ("Usage".equals(name)) {
+            usageView = null;
+        }
+    }
+
+    private void clearViews() {
+        cache.clear();
+        chatView = null;
+        usageView = null;
     }
 
     private int indexOf(String name) {
@@ -549,6 +586,8 @@ public final class MainShell {
                     focusDisposers.get(index).dispose();
                 }
                 focusDisposers.clear();
+                content.getChildren().clear();
+                clearViews();
             }
         }
     }
