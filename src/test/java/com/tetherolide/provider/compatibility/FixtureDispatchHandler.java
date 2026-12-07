@@ -12,6 +12,8 @@ final class FixtureDispatchHandler implements HttpHandler {
     private final MessagesHandler messages = new MessagesHandler();
     private final OllamaTagsHandler tags = new OllamaTagsHandler();
     private final OllamaChatHandler ollamaChat = new OllamaChatHandler();
+    private final ResponsesSseHandler responses = new ResponsesSseHandler();
+    private final GeminiSseHandler gemini = new GeminiSseHandler();
     private volatile boolean failNextChat;
 
     public void handle(HttpExchange exchange) throws IOException {
@@ -40,6 +42,25 @@ final class FixtureDispatchHandler implements HttpHandler {
                 FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
             } else {
                 messages.handle(exchange);
+            }
+            return;
+        }
+        if ("POST".equals(method) && path.endsWith("/responses")) {
+            if (consumeFailure()) {
+                FixtureResponses.drain(exchange);
+                FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
+            } else {
+                responses.handle(exchange);
+            }
+            return;
+        }
+        if ("POST".equals(method) && (path.indexOf(":streamGenerateContent") >= 0
+                || path.indexOf(":generateContent") >= 0)) {
+            if (consumeFailure()) {
+                FixtureResponses.drain(exchange);
+                FixtureResponses.send(exchange, 500, "{\"error\":\"fixture failure\"}");
+            } else {
+                gemini.handle(exchange);
             }
             return;
         }

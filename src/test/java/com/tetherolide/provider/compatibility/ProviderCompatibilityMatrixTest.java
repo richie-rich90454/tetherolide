@@ -60,6 +60,7 @@ class ProviderCompatibilityMatrixTest {
                 && listener.complete && listener.error == null && handle.isDone()
                 && "Hello".equals(listener.text(InferenceChunk.DELTA))
                 && listener.has(InferenceChunk.USAGE) && listener.has(InferenceChunk.DONE);
+
         server.failNextChat();
         CompatibilityStreamListener failed = new CompatibilityStreamListener();
         adapter.execute(inferenceRequest(account), failed);
