@@ -106,6 +106,22 @@ public class TetherolideApp extends Application {
     }
 
     public static void main(String[] args) {
+        // The packaged launcher selects the low-memory software pipeline; a user can
+        // override it before the toolkit starts.
+        String render = System.getenv("TETHEROLIDE_RENDER");
+        if (render != null && supportedRender(render)) {
+            System.setProperty("prism.order", render);
+        }
         launch(args);
+    }
+
+    private static boolean supportedRender(String value) {
+        String[] supported = {"sw", "d3d", "es2", "metal", "vk"};
+        for (int index = 0; index < supported.length; index++) {
+            if (supported[index].equals(value)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

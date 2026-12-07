@@ -113,6 +113,16 @@ $imageName = if ($IsMacOS) { "Tetherolide.app" } else { "Tetherolide" }
 $imageDir = Join-Path $out $imageName
 Remove-GeneratedDirectory $imageDir
 $javaOptions = @("--java-options", "-Dfile.encoding=UTF-8")
+# Keep launcher memory bounds in parity with the Windows app image; the render
+# pipeline can be overridden at runtime with TETHEROLIDE_RENDER.
+$javaOptions += @("--java-options", "-Xms32m")
+$javaOptions += @("--java-options", "-Xmx192m")
+$javaOptions += @("--java-options", "-XX:+UseSerialGC")
+$javaOptions += @("--java-options", "-XX:MaxMetaspaceSize=96m")
+$javaOptions += @("--java-options", "-XX:ReservedCodeCacheSize=64m")
+$javaOptions += @("--java-options", "-XX:ActiveProcessorCount=2")
+$javaOptions += @("--java-options", "-Xss512k")
+$javaOptions += @("--java-options", "-Dprism.order=sw")
 if ($jlinkFeature -ge 24) {
     $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")
 }
