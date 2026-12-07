@@ -119,13 +119,27 @@ public final class AnthropicAdapter implements ProviderAdapter {
             }
             generator.writeArrayFieldStart("messages");
             List<RequestMessage> messages = request.getMessages();
-            for (int index = 0; index < messages.size(); index++) {
-                RequestMessage message = messages.get(index);
-                if ("tool".equals(message.getRole())) {
-                    index = writeToolResults(generator, messages, index);
-                } else {
-                    writeMessage(generator, message);
+            // The Messages API requires alternating roles, so consecutive messages
+            // with the same role are merged into one turn.
+            int index = 0;
+            while (index < messages.size()) {
+                String role = anthropicRole(messages.get(index).getRole());
+                int end = index + 1;
+                while (end < messages.size()
+                        && anthropicRole(messages.get(end).getRole()).equals(role)) {
+                    end++;
                 }
+                if (hasBlocks(messages, index, end)) {
+                    generator.writeStartObject();
+                    generator.writeStringField("role", role);
+                    generator.writeArrayFieldStart("content");
+                    for (int cursor = index; cursor < end; cursor++) {
+                        writeBlocks(generator, messages.get(cursor));
+                    }
+                    generator.writeEndArray();
+                    generator.writeEndObject();
+                }
+                index = end;
             }
             generator.writeEndArray();
             String tools = request.getToolsJson();
@@ -150,43 +164,25 @@ public final class AnthropicAdapter implements ProviderAdapter {
         return "user";
     }
 
-    private void writeMessage(JsonGenerator generator, RequestMessage message)
-            throws IOException {
-        generator.writeStartObject();
-        generator.writeStringField("role", anthropicRole(message.getRole()));
-        if (message.getToolCalls().size() > 0) {
-            generator.writeArrayFieldStart("content");
+    private boolean hasBlocks(List<RequestMessage> messages, int start, int end) {
+        for (int index = start; index < end; index++) {
+            RequestMessage message = messages.get(index);
+            if ("tool".equals(message.getRole())) {
+                return true;
+            }
+            if (message.getToolCalls().size() > 0) {
+                return true;
+            }
             if (message.getContent() != null && message.getContent().length() > 0) {
-                generator.writeStartObject();
-                generator.writeStringField("type", "text");
-                generator.writeStringField("text", message.getContent());
-                generator.writeEndObject();
+                return true;
             }
-            for (int index = 0; index < message.getToolCalls().size(); index++) {
-                ToolCall call = message.getToolCalls().get(index);
-                generator.writeStartObject();
-                generator.writeStringField("type", "tool_use");
-                generator.writeStringField("id", call.getId());
-                generator.writeStringField("name", call.getName());
-                generator.writeFieldName("input");
-                generator.writeRawValue(call.getArguments());
-                generator.writeEndObject();
-            }
-            generator.writeEndArray();
-        } else {
-            generator.writeStringField("content", message.getContent());
         }
-        generator.writeEndObject();
+        return false;
     }
 
-    private int writeToolResults(JsonGenerator generator, List<RequestMessage> messages,
-            int start) throws IOException {
-        generator.writeStartObject();
-        generator.writeStringField("role", "user");
-        generator.writeArrayFieldStart("content");
-        int index = start;
-        while (index < messages.size() && "tool".equals(messages.get(index).getRole())) {
-            RequestMessage message = messages.get(index);
+    private void writeBlocks(JsonGenerator generator, RequestMessage message)
+            throws IOException {
+        if ("tool".equals(message.getRole())) {
             generator.writeStartObject();
             generator.writeStringField("type", "tool_result");
             generator.writeStringField("tool_use_id", message.getToolCallId());
@@ -195,11 +191,24 @@ public final class AnthropicAdapter implements ProviderAdapter {
                 generator.writeBooleanField("is_error", true);
             }
             generator.writeEndObject();
-            index++;
+            return;
         }
-        generator.writeEndArray();
-        generator.writeEndObject();
-        return index - 1;
+        if (message.getContent() != null && message.getContent().length() > 0) {
+            generator.writeStartObject();
+            generator.writeStringField("type", "text");
+            generator.writeStringField("text", message.getContent());
+            generator.writeEndObject();
+        }
+        for (int index = 0; index < message.getToolCalls().size(); index++) {
+            ToolCall call = message.getToolCalls().get(index);
+            generator.writeStartObject();
+            generator.writeStringField("type", "tool_use");
+            generator.writeStringField("id", call.getId());
+            generator.writeStringField("name", call.getName());
+            generator.writeFieldName("input");
+            generator.writeRawValue(call.getArguments());
+            generator.writeEndObject();
+        }
     }
 
     private String decodeSse(InputStream stream, HttpInferenceHandle handle,

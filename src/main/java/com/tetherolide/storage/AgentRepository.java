@@ -221,6 +221,14 @@ public final class AgentRepository implements AgentStore {
             transaction = new WriteTransaction(this.database);
             Connection connection = transaction.connection();
 
+            String idempotencyKey = checkpoint.getIdempotencyKey();
+            if (idempotencyKey != null && idempotencyKey.length() > 0
+                    && mergeCheckpoint(connection, checkpoint, idempotencyKey)) {
+                updateRunCheckpoint(connection, checkpoint);
+                transaction.commit();
+                return;
+            }
+
             long nextSequence = 1;
             PreparedStatement lookup = JdbcSupport.prepare(connection,
                     "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM agent_checkpoints WHERE run_id = ?");
@@ -250,16 +258,7 @@ public final class AgentRepository implements AgentStore {
                 insert.close();
             }
 
-            PreparedStatement update = JdbcSupport.prepare(connection,
-                    "UPDATE agent_runs SET checkpoint_id = ?, updated_at = ? WHERE id = ?");
-            try {
-                update.setBytes(1, StorageIds.toBytes(checkpoint.getId()));
-                update.setLong(2, checkpoint.getCreatedAt());
-                update.setBytes(3, StorageIds.toBytes(checkpoint.getRunId()));
-                update.executeUpdate();
-            } finally {
-                update.close();
-            }
+            updateRunCheckpoint(connection, checkpoint);
             transaction.commit();
         } catch (SQLException error) {
             if (transaction != null) {
@@ -302,6 +301,60 @@ public final class AgentRepository implements AgentStore {
             throw new IllegalStateException("Could not read latest checkpoint for " + runId, error);
         } finally {
             this.closeQuietly(connection);
+        }
+    }
+
+    /**
+     * Reuses an existing checkpoint row with the same idempotency key instead of
+     * inserting a new sequence. Returns true when a row was merged.
+     */
+    private boolean mergeCheckpoint(Connection connection, Checkpoint checkpoint,
+                                    String idempotencyKey) throws SQLException {
+        UUID existingId = null;
+        long existingSequence = 0;
+        PreparedStatement lookup = JdbcSupport.prepare(connection,
+                "SELECT id, sequence_no FROM agent_checkpoints WHERE run_id = ? "
+                + "AND idempotency_key = ? ORDER BY sequence_no DESC LIMIT 1");
+        try {
+            lookup.setBytes(1, StorageIds.toBytes(checkpoint.getRunId()));
+            lookup.setString(2, idempotencyKey);
+            ResultSet result = lookup.executeQuery();
+            if (result.next()) {
+                existingId = StorageIds.fromBytes(result.getBytes("id"));
+                existingSequence = result.getLong("sequence_no");
+            }
+        } finally {
+            lookup.close();
+        }
+        if (existingId == null) {
+            return false;
+        }
+        checkpoint.setId(existingId);
+        checkpoint.setSequence(existingSequence);
+        PreparedStatement update = JdbcSupport.prepare(connection,
+                "UPDATE agent_checkpoints SET state_json = ?, created_at = ? WHERE id = ?");
+        try {
+            update.setString(1, checkpoint.getStateJson());
+            update.setLong(2, checkpoint.getCreatedAt());
+            update.setBytes(3, StorageIds.toBytes(existingId));
+            update.executeUpdate();
+        } finally {
+            update.close();
+        }
+        return true;
+    }
+
+    private void updateRunCheckpoint(Connection connection, Checkpoint checkpoint)
+            throws SQLException {
+        PreparedStatement update = JdbcSupport.prepare(connection,
+                "UPDATE agent_runs SET checkpoint_id = ?, updated_at = ? WHERE id = ?");
+        try {
+            update.setBytes(1, StorageIds.toBytes(checkpoint.getId()));
+            update.setLong(2, checkpoint.getCreatedAt());
+            update.setBytes(3, StorageIds.toBytes(checkpoint.getRunId()));
+            update.executeUpdate();
+        } finally {
+            update.close();
         }
     }
 

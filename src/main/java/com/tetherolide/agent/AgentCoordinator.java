@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -35,7 +36,6 @@ public class AgentCoordinator {
     }
 
     public UUID submit(AgentRequest request, AgentListener listener) {
-        AgentExecutionTask task = new AgentExecutionTask(request, store, listener, metrics);
         AgentRun run = new AgentRun();
         run.setParentRunId(request.getParentRunId());
         run.setWorkspace(request.getWorkspace());
@@ -50,8 +50,15 @@ public class AgentCoordinator {
             listener.onError("Too many active agent runs; maximum is " + MAX_CONCURRENT);
             return run.getId();
         }
+        // The task owns the run created above; it must never create a second one.
+        AgentExecutionTask task = new AgentExecutionTask(request, store, listener, metrics, run);
         active.put(run.getId().toString(), task);
-        executor.execute(new AgentRunWrapper(task, run.getId(), active));
+        try {
+            executor.execute(new AgentRunWrapper(task, run.getId(), active));
+        } catch (RejectedExecutionException error) {
+            active.remove(run.getId().toString());
+            listener.onError("Agent queue is full; the run was not started");
+        }
         return run.getId();
     }
 

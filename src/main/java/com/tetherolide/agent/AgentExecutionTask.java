@@ -52,6 +52,7 @@ public class AgentExecutionTask implements Runnable {
     private final AgentStore store;
     private final AgentListener listener;
     private final CacheMetrics metrics;
+    private final AgentRun initialRun;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile InferenceHandle handle;
     private volatile AgentRun run;
@@ -61,13 +62,28 @@ public class AgentExecutionTask implements Runnable {
     private AgentBudget budget;
     private String activeStepId;
     private final HashSet<String> completedStepIds = new HashSet<String>();
+    private final HashSet<String> rebuiltKeys = new HashSet<String>();
+    private final java.util.LinkedHashMap<String, String> executedResults =
+        new java.util.LinkedHashMap<String, String>();
+    private final ArrayList<ChatMessage> resumedHistory = new ArrayList<ChatMessage>();
 
     public AgentExecutionTask(AgentRequest requestValue, AgentStore storeValue,
                               AgentListener listenerValue, CacheMetrics metricsValue) {
+        this(requestValue, storeValue, listenerValue, metricsValue, null);
+    }
+
+    /**
+     * Uses a run that was already created and saved by the caller. Passing it here
+     * stops the task from creating a second run for the same request.
+     */
+    public AgentExecutionTask(AgentRequest requestValue, AgentStore storeValue,
+                              AgentListener listenerValue, CacheMetrics metricsValue,
+                              AgentRun existingRun) {
         this.request = requestValue;
         this.store = storeValue;
         this.listener = listenerValue;
         this.metrics = metricsValue;
+        this.initialRun = existingRun;
     }
 
     public void cancel() {
@@ -96,7 +112,7 @@ public class AgentExecutionTask implements Runnable {
             budget = new AgentBudget();
         }
         this.budget = budget;
-        run = request.getResumeRun();
+        run = initialRun != null ? initialRun : request.getResumeRun();
         if (run == null) {
             run = new AgentRun();
             run.setParentRunId(request.getParentRunId());
@@ -123,6 +139,8 @@ public class AgentExecutionTask implements Runnable {
         first.setRole("user");
         first.setText(request.getTask() == null ? "" : request.getTask());
         messages.add(first);
+        // Replay the persisted conversation so a resumed model keeps its working context.
+        messages.addAll(resumedHistory);
 
         int iteration = 0;
         int executedIterations = 0;
@@ -220,6 +238,7 @@ public class AgentExecutionTask implements Runnable {
                 assistant.setRole("assistant");
                 assistant.setText(answer);
                 messages.add(assistant);
+                emitEvent("assistant", "{\"text\":" + quote(answer) + "}");
                 listener.onOutput(answer);
             }
 
@@ -232,7 +251,7 @@ public class AgentExecutionTask implements Runnable {
             if (calls.isEmpty()) {
                 // No tool call means the model is done; close the active step first.
                 if (activeStepId != null) {
-                    completeActiveStep();
+                    completeActiveStep(true);
                 }
                 if (!moveTo(AgentState.COMPLETED)) {
                     return;
@@ -244,6 +263,7 @@ public class AgentExecutionTask implements Runnable {
             }
             ArrayList<ToolInvocation> delegations = new ArrayList<ToolInvocation>();
             ArrayList<String> delegationKeys = new ArrayList<String>();
+            boolean toolsSucceeded = true;
             for (int index = 0; index < calls.size(); index++) {
                 ToolInvocation call = calls.get(index);
                 toolCalls++;
@@ -256,6 +276,16 @@ public class AgentExecutionTask implements Runnable {
                     + call.getArguments());
                 if (executedKeys.contains(key)) {
                     emitEvent("skipped_duplicate", "{\"key\":\"" + key + "\"}");
+                    // Give the model the stored result so it does not retry the same call.
+                    if (!rebuiltKeys.contains(key)) {
+                        String stored = executedResults.get(key);
+                        if (stored != null) {
+                            ChatMessage replay = new ChatMessage();
+                            replay.setRole("tool");
+                            replay.setText(stored);
+                            messages.add(replay);
+                        }
+                    }
                     continue;
                 }
                 executedKeys.add(key);
@@ -264,11 +294,17 @@ public class AgentExecutionTask implements Runnable {
                     delegationKeys.add(key);
                     continue;
                 }
-                String result = authorizeAndExecute(call, request.getWorkspace());
-                addToolMessage(messages, call.getName(), result, key);
+                ToolOutcome outcome = authorizeAndExecute(call, request.getWorkspace());
+                addToolMessage(messages, call.getName(), outcome.text, key);
+                if (!outcome.ok) {
+                    toolsSucceeded = false;
+                }
             }
             if (delegations.size() > 0) {
-                SubagentResult aggregate = delegateBatch(delegations, budget);
+                // Children may only spend what this run still has left.
+                AgentBudget remaining = remainingBudget(budget, executedIterations, toolCalls,
+                    deadline);
+                SubagentResult aggregate = delegateBatch(delegations, remaining);
                 String result = formatAggregate(aggregate);
                 for (int index = 0; index < delegationKeys.size(); index++) {
                     addToolMessage(messages, DELEGATE_TOOL, result, delegationKeys.get(index));
@@ -286,34 +322,36 @@ public class AgentExecutionTask implements Runnable {
             }
             saveCheckpoint(iteration, "tool");
             emitEvent("checkpoint", "{\"iteration\":" + iteration + "}");
-            completeActiveStep();
+            completeActiveStep(toolsSucceeded);
         }
         fail("Iteration budget exhausted");
     }
 
-    private String authorizeAndExecute(ToolInvocation call, String workspace) {
+    private ToolOutcome authorizeAndExecute(ToolInvocation call, String workspace) {
         String denial = authorize(call, workspace);
         if (denial != null) {
-            return denial;
+            return new ToolOutcome(denial, false);
         }
         Tool tool = request.getTools() == null ? null : request.getTools().find(call.getName());
         if (tool == null) {
-            return "unknown tool: " + call.getName();
+            return new ToolOutcome("unknown tool: " + call.getName(), false);
         }
         ToolResult result;
         try {
             result = tool.execute(call.getArguments());
         } catch (RuntimeException error) {
-            return "error: " + ErrorText.safe(error.getMessage(), "tool failed");
+            return new ToolOutcome("error: " + ErrorText.safe(error.getMessage(), "tool failed"),
+                false);
         }
         if (!result.isOk()) {
-            return "error: " + ErrorText.safe(result.getError(), "tool failed");
+            return new ToolOutcome("error: " + ErrorText.safe(result.getError(), "tool failed"),
+                false);
         }
         String output = result.getOutput();
         if (output.length() > 32768) {
             output = output.substring(0, 32768) + "\n[output truncated]";
         }
-        return output;
+        return new ToolOutcome(output, true);
     }
 
     // Returns null when allowed, otherwise the denial text to report to the model.
@@ -436,15 +474,27 @@ public class AgentExecutionTask implements Runnable {
 
     private AgentBudget parseBudget(String arguments, AgentBudget parentBudget) {
         AgentBudget result = new AgentBudget();
-        result.setMaxIterations(intField(arguments, "max_iterations",
-            parentBudget.getMaxIterations()));
-        result.setTimeoutSeconds(intField(arguments, "timeout_seconds",
-            parentBudget.getTimeoutSeconds()));
-        result.setMaxOutputTokens(intField(arguments, "max_output_tokens",
-            parentBudget.getMaxOutputTokens()));
-        result.setMaxToolCalls(intField(arguments, "max_tool_calls",
-            parentBudget.getMaxToolCalls()));
+        result.setMaxIterations(Math.min(intField(arguments, "max_iterations",
+            parentBudget.getMaxIterations()), parentBudget.getMaxIterations()));
+        result.setTimeoutSeconds(Math.min(intField(arguments, "timeout_seconds",
+            parentBudget.getTimeoutSeconds()), parentBudget.getTimeoutSeconds()));
+        result.setMaxOutputTokens(Math.min(intField(arguments, "max_output_tokens",
+            parentBudget.getMaxOutputTokens()), parentBudget.getMaxOutputTokens()));
+        result.setMaxToolCalls(Math.min(intField(arguments, "max_tool_calls",
+            parentBudget.getMaxToolCalls()), parentBudget.getMaxToolCalls()));
         return result;
+    }
+
+    /** The budget left after the iterations and tool calls already spent. */
+    private AgentBudget remainingBudget(AgentBudget total, int iterationsUsed, int toolCallsUsed,
+                                        long deadline) {
+        AgentBudget remaining = new AgentBudget();
+        remaining.setMaxIterations(total.getMaxIterations() - iterationsUsed);
+        long secondsLeft = (deadline - System.currentTimeMillis()) / 1000L;
+        remaining.setTimeoutSeconds((int) Math.max(0L, secondsLeft));
+        remaining.setMaxOutputTokens(total.getMaxOutputTokens());
+        remaining.setMaxToolCalls(total.getMaxToolCalls() - toolCallsUsed);
+        return remaining;
     }
 
     private int intField(String arguments, String key, int fallback) {
@@ -583,6 +633,7 @@ public class AgentExecutionTask implements Runnable {
 
     private boolean moveTo(AgentState current, AgentState next) {
         if (!current.canTransitionTo(next)) {
+            // fail() sets FAILED directly, so an invalid transition can never recurse.
             fail("Invalid state transition " + current.name() + " -> " + next.name());
             return false;
         }
@@ -620,6 +671,29 @@ public class AgentExecutionTask implements Runnable {
         for (int index = 0; index < events.size(); index++) {
             AgentEvent event = events.get(index);
             String payload = event.getPayloadJson();
+            String type = event.getEventType();
+            // Rebuild the model's working context from the persisted event log.
+            if ("assistant".equals(type)) {
+                String text = AgentJson.field(payload, "text");
+                if (text.length() > 0) {
+                    ChatMessage assistant = new ChatMessage();
+                    assistant.setRole("assistant");
+                    assistant.setText(text);
+                    resumedHistory.add(assistant);
+                }
+            } else if ("tool_result".equals(type)) {
+                String storedKey = AgentJson.field(payload, "key");
+                if (storedKey.length() > 0) {
+                    String stored = AgentJson.field(payload, "tool") + ": "
+                        + AgentJson.field(payload, "result");
+                    executedResults.put(storedKey, stored);
+                    rebuiltKeys.add(storedKey);
+                    ChatMessage toolMessage = new ChatMessage();
+                    toolMessage.setRole("tool");
+                    toolMessage.setText(stored);
+                    resumedHistory.add(toolMessage);
+                }
+            }
             int position = payload.indexOf("\"key\":\"");
             if (position >= 0) {
                 int start = position + 7;
@@ -628,7 +702,7 @@ public class AgentExecutionTask implements Runnable {
                     keys.add(payload.substring(start, end));
                 }
             }
-            if ("plan_step_completed".equals(event.getEventType())) {
+            if ("plan_step_completed".equals(type)) {
                 String id = AgentJson.field(payload, "id");
                 if (id.length() > 0) {
                     completedStepIds.add(id);
@@ -638,12 +712,24 @@ public class AgentExecutionTask implements Runnable {
         if (plan == null) {
             return keys;
         }
+        boolean changed = false;
         List<PlanStep> steps = plan.getSteps();
         for (int index = 0; index < steps.size(); index++) {
             PlanStep step = steps.get(index);
             if (PlanStep.STATUS_COMPLETED.equals(step.getStatus())) {
                 completedStepIds.add(step.getId());
+            } else if (PlanStep.STATUS_ACTIVE.equals(step.getStatus())) {
+                // A step left ACTIVE by a crash would otherwise block its dependents forever.
+                if (completedStepIds.contains(step.getId())) {
+                    step.setStatus(PlanStep.STATUS_COMPLETED);
+                } else {
+                    step.setStatus(PlanStep.STATUS_PENDING);
+                }
+                changed = true;
             }
+        }
+        if (changed) {
+            persistPlan();
         }
         return keys;
     }
@@ -712,8 +798,12 @@ public class AgentExecutionTask implements Runnable {
         return true;
     }
 
-    private void completeActiveStep() {
+    private void completeActiveStep(boolean succeeded) {
         if (activeStepId == null || plan == null) {
+            return;
+        }
+        if (!succeeded) {
+            failActiveStep();
             return;
         }
         List<PlanStep> steps = plan.getSteps();
@@ -725,6 +815,25 @@ public class AgentExecutionTask implements Runnable {
             step.setStatus(PlanStep.STATUS_COMPLETED);
             completedStepIds.add(activeStepId);
             emitEvent("plan_step_completed", stepPayload(step, index));
+            persistPlan();
+            break;
+        }
+        activeStepId = null;
+    }
+
+    /**
+     * A denied, unknown or failed tool call must not satisfy a plan step. The step is
+     * recorded as failed and returned to pending so the next turn can retry it.
+     */
+    private void failActiveStep() {
+        List<PlanStep> steps = plan.getSteps();
+        for (int index = 0; index < steps.size(); index++) {
+            PlanStep step = steps.get(index);
+            if (!activeStepId.equals(step.getId())) {
+                continue;
+            }
+            step.setStatus(PlanStep.STATUS_PENDING);
+            emitEvent("plan_step_failed", stepPayload(step, index));
             persistPlan();
             break;
         }
@@ -750,7 +859,15 @@ public class AgentExecutionTask implements Runnable {
         if (manager != null) {
             manager.cancelAll();
         }
-        if (run != null && moveTo(AgentState.FAILED)) {
+        // Direct, guarded transition: FAILED is reachable from every live state, and
+        // this path must never re-enter moveTo().
+        if (run != null && run.getState() != AgentState.FAILED
+                && run.getState() != AgentState.CANCELLED
+                && run.getState() != AgentState.COMPLETED) {
+            run.setState(AgentState.FAILED);
+            run.setUpdatedAt(System.currentTimeMillis());
+            store.saveRun(run);
+            listener.onState(run);
             emitEvent("failed", "{\"message\":" + quote(message) + "}");
         }
         listener.onError(message);
@@ -797,6 +914,18 @@ public class AgentExecutionTask implements Runnable {
             return text.toString();
         } catch (Exception error) {
             return Integer.toString(value.hashCode());
+        }
+    }
+
+    /** Tool output plus whether the call actually succeeded. */
+    private static final class ToolOutcome {
+
+        private final String text;
+        private final boolean ok;
+
+        ToolOutcome(String textValue, boolean okValue) {
+            this.text = textValue;
+            this.ok = okValue;
         }
     }
 

@@ -20,6 +20,11 @@ public enum AgentState {
         if (this == next) {
             return false;
         }
+        // A live run can always be failed or cancelled, so failure handling never
+        // depends on the exact state it started from. Terminal states stay terminal.
+        if (next == FAILED || next == CANCELLED) {
+            return this != COMPLETED && this != FAILED && this != CANCELLED;
+        }
         if (this == COMPLETED || this == FAILED || this == CANCELLED) {
             return false;
         }
@@ -38,7 +43,9 @@ public enum AgentState {
                 || next == FAILED || next == PAUSED || next == CANCELLED;
         }
         if (this == WAITING_FOR_APPROVAL) {
-            return next == EXECUTING || next == COMPLETED || next == PAUSED || next == CANCELLED;
+            // A denied approval returns the loop to the model instead of trapping it.
+            return next == WAITING_FOR_MODEL || next == EXECUTING || next == COMPLETED
+                || next == PAUSED;
         }
         if (this == EXECUTING) {
             return next == WAITING_FOR_MODEL || next == WAITING_FOR_APPROVAL
