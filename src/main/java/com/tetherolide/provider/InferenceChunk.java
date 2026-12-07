@@ -1,5 +1,6 @@
 package com.tetherolide.provider;
 
+import com.tetherolide.domain.StructuredPart;
 import com.tetherolide.domain.TokenUsage;
 
 /** Incremental provider output normalized across protocols. */
@@ -27,6 +28,8 @@ public class InferenceChunk {
     private String structuredJson;
     private String schemaId;
     private boolean structuredTruncated;
+    private String providerJson;
+    private int metadataSchemaVersion;
 
     public InferenceChunk() {
         this.type = DELTA;
@@ -36,6 +39,8 @@ public class InferenceChunk {
         this.structuredJson = "";
         this.schemaId = "";
         this.structuredTruncated = false;
+        this.providerJson = "";
+        this.metadataSchemaVersion = 0;
     }
 
     public String getType() {
@@ -107,6 +112,27 @@ public class InferenceChunk {
     /** True when the last fragment was cut to the per-chunk ceiling. */
     public boolean isStructuredTruncated() {
         return structuredTruncated;
+    }
+
+    /**
+     * Raw provider payload kept next to the normalized fields; bounded like a
+     * persisted structured part so an unknown provider field cannot grow memory.
+     */
+    public String getProviderJson() {
+        return providerJson;
+    }
+
+    public void setProviderJson(String value) {
+        this.providerJson = truncate(value, StructuredPart.MAX_PROVIDER_CHARS);
+    }
+
+    /** Version of the shape stored in {@link #getProviderJson()}; 0 means unknown. */
+    public int getMetadataSchemaVersion() {
+        return metadataSchemaVersion;
+    }
+
+    public void setMetadataSchemaVersion(int value) {
+        this.metadataSchemaVersion = value < 0 ? 0 : value;
     }
 
     static String truncate(String value, int max) {

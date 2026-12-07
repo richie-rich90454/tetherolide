@@ -36,6 +36,9 @@ import java.util.function.Supplier;
  */
 public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHealthCheck {
 
+    private static final String[] FUNCTION_CALL_FIELDS = {"type", "item_id", "output_index",
+            "delta", "item", "id", "call_id", "name", "arguments"};
+
     private final ProviderDescriptor descriptor;
     private final CredentialStore credentials;
     private final String responsesPath;
@@ -285,6 +288,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
         HashMap<String, ToolCallAccumulator> tools = new HashMap<String, ToolCallAccumulator>();
         ArrayList<String> toolOrder = new ArrayList<String>();
         HashMap<String, Boolean> emitted = new HashMap<String, Boolean>();
+        StructuredTextStream structuredText = new StructuredTextStream(StructuredOutput.TEXT_SCHEMA);
         String finish = "";
         SseEvent event;
         while ((event = reader.nextEvent()) != null) {
@@ -317,6 +321,10 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                     chunk.setType(InferenceChunk.DELTA);
                     chunk.setText(delta);
                     emit(chunk, handle, listener);
+                    InferenceChunk structured = structuredText.next(delta);
+                    if (structured != null) {
+                        emit(structured, handle, listener);
+                    }
                 }
             } else if ("response.output_item.added".equals(type)) {
                 Map<String, String> item = objectOrNull(root.get("item"));
@@ -329,6 +337,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                     accumulator.appendJson(item.get("arguments"));
                     tools.put(key, accumulator);
                     toolOrder.add(key);
+                    emitArguments(item.get("arguments"), item, handle, listener);
                 }
             } else if ("response.function_call_arguments.delta".equals(type)) {
                 String key = first(root.get("item_id"), root.get("output_index"));
@@ -339,7 +348,9 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                     tools.put(key, accumulator);
                     toolOrder.add(key);
                 }
-                accumulator.appendJson(root.get("delta"));
+                String fragment = root.get("delta");
+                accumulator.appendJson(fragment);
+                emitArguments(fragment, root, handle, listener);
             } else if ("response.function_call_arguments.done".equals(type)) {
                 String key = first(root.get("item_id"), root.get("output_index"));
                 ToolCallAccumulator accumulator = tools.get(key);
@@ -427,6 +438,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                     accumulator.setIdentity(first(item.get("call_id"), item.get("id")),
                             item.get("name"));
                     accumulator.appendJson(item.get("arguments"));
+                    emitArguments(item.get("arguments"), item, handle, listener);
                     emitToolCall(accumulator, handle, listener);
                 }
             }
@@ -438,6 +450,16 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
     private String itemKey(Map<String, String> root, Map<String, String> item) {
         return first(root.get("item_id"), item.get("id"), item.get("call_id"),
                 root.get("output_index"));
+    }
+
+    /** Emits a structured fragment for tool arguments without re-parsing them. */
+    private void emitArguments(String arguments, Map<String, String> source,
+                               HttpInferenceHandle handle, StreamListener listener) {
+        if (arguments == null || arguments.length() == 0) {
+            return;
+        }
+        emit(StructuredOutput.delta(StructuredOutput.TOOL_ARGUMENTS_SCHEMA, arguments,
+                source, FUNCTION_CALL_FIELDS), handle, listener);
     }
 
     private void emitToolCall(ToolCallAccumulator accumulator, HttpInferenceHandle handle,
@@ -649,6 +671,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
                 succeeded = true;
             } catch (Throwable error) {
                 if (!handle.isCancellationRequested()) {
+                    handle.markFailed(error);
                     listener.onError(error);
                 }
             } finally {

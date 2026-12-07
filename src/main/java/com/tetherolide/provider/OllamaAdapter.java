@@ -29,6 +29,7 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
 
     private static final String TAGS_PATH = "/api/tags";
     private static final String CHAT_PATH = "/api/chat";
+    private static final String[] FUNCTION_FIELDS = {"name", "arguments"};
 
     private final ProviderDescriptor descriptor;
     private final CredentialStore credentials;
@@ -182,6 +183,7 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
     private String decodeNdjson(InputStream stream, HttpInferenceHandle handle,
                                 StreamListener listener) throws IOException {
         BoundedLineReader lines = new BoundedLineReader(stream);
+        StructuredTextStream structuredText = new StructuredTextStream(StructuredOutput.TEXT_SCHEMA);
         String finish = "";
         String line;
         while ((line = lines.readLine()) != null) {
@@ -201,6 +203,10 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
                     chunk.setType(InferenceChunk.DELTA);
                     chunk.setText(content);
                     emit(chunk, handle, listener);
+                    InferenceChunk structured = structuredText.next(content);
+                    if (structured != null) {
+                        emit(structured, handle, listener);
+                    }
                 }
                 String toolCalls = fields.get("tool_calls");
                 if (toolCalls != null && toolCalls.startsWith("[")) {
@@ -213,6 +219,12 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
                             HashMap<String, String> normalized = new HashMap<String, String>();
                             normalized.put("name", functionFields.get("name"));
                             normalized.put("arguments", functionFields.get("arguments"));
+                            String arguments = functionFields.get("arguments");
+                            if (arguments != null && arguments.length() > 0) {
+                                emit(StructuredOutput.delta(
+                                        StructuredOutput.TOOL_ARGUMENTS_SCHEMA, arguments,
+                                        functionFields, FUNCTION_FIELDS), handle, listener);
+                            }
                             InferenceChunk chunk = new InferenceChunk();
                             chunk.setType(InferenceChunk.TOOL_CALL);
                             chunk.setToolCallJson(Json.stringify(normalized));
@@ -366,6 +378,7 @@ public final class OllamaAdapter implements ProviderAdapter, ProviderHealthCheck
                 succeeded = true;
             } catch (Throwable error) {
                 if (!handle.isCancellationRequested()) {
+                    handle.markFailed(error);
                     listener.onError(error);
                 }
             } finally {

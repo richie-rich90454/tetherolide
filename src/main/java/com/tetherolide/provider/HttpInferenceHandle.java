@@ -1,11 +1,18 @@
 package com.tetherolide.provider;
 
+import com.tetherolide.domain.InferenceLifecycle;
+import com.tetherolide.domain.InferenceLifecycleTracker;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.Future;
 
-/** Cancels the worker future and exposes a flag the parsing loops check. */
+/**
+ * Cancels the worker future, exposes a flag the parsing loops check, and tracks the
+ * request lifecycle so a caller can tell created, running and terminal states apart.
+ */
 public final class HttpInferenceHandle implements InferenceHandle {
+
+    private final InferenceLifecycleTracker tracker = new InferenceLifecycleTracker();
 
     private volatile Future<?> worker;
     private volatile InputStream responseStream;
@@ -19,6 +26,8 @@ public final class HttpInferenceHandle implements InferenceHandle {
         this.worker = value;
         if (cancelled) {
             value.cancel(true);
+        } else {
+            tracker.transitionTo(InferenceLifecycle.RUNNING, "request started");
         }
     }
 
@@ -45,6 +54,7 @@ public final class HttpInferenceHandle implements InferenceHandle {
     /** Marks the request finished and reports a failure that happened before it started. */
     void failNow(Throwable error, StreamListener listener) {
         done = true;
+        tracker.transitionTo(InferenceLifecycle.FAILED, describe(error));
         listener.onError(error);
     }
 
@@ -53,6 +63,8 @@ public final class HttpInferenceHandle implements InferenceHandle {
         InputStream stream;
         synchronized (this) {
             cancelled = true;
+            // Idempotent: a second cancel is rejected by the tracker and keeps the reason.
+            tracker.transitionTo(InferenceLifecycle.CANCELLED, "cancelled by caller");
             current = worker;
             stream = responseStream;
         }
@@ -88,5 +100,24 @@ public final class HttpInferenceHandle implements InferenceHandle {
 
     void markDone() {
         done = true;
+        tracker.transitionTo(InferenceLifecycle.COMPLETED, "response finished");
+    }
+
+    /** Records a terminal failure; ignored once the request already ended. */
+    void markFailed(Throwable error) {
+        tracker.transitionTo(InferenceLifecycle.FAILED, describe(error));
+    }
+
+    public InferenceLifecycle lifecycle() {
+        return tracker.getState();
+    }
+
+    public String lifecycleReason() {
+        return tracker.getReason();
+    }
+
+    private static String describe(Throwable error) {
+        // Why: provider messages can echo a prompt or a credential, so only the type leaks.
+        return error == null ? "failed" : "failed: " + error.getClass().getSimpleName();
     }
 }

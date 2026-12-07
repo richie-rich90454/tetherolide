@@ -27,15 +27,27 @@ final class ToolCallAccumulator {
         }
     }
 
-    void applyOpenAiFragment(Map<String, String> fragment) throws IOException {
+    /**
+     * Applies one OpenAI tool call fragment and returns the argument fragment it
+     * appended, so the caller can feed the same bytes to the structured stream
+     * without parsing them a second time.
+     */
+    String applyOpenAiFragment(Map<String, String> fragment) throws IOException {
         setIndex(fragment.get("index"));
         setIdentity(fragment.get("id"), null);
+        String appended = "";
         String function = fragment.get("function");
         if (function != null && function.startsWith("{")) {
             Map<String, String> fields = Json.object(function);
             setIdentity(null, fields.get("name"));
-            appendJson(fields.get("arguments"));
+            appended = fields.get("arguments");
+            appendJson(appended);
         }
+        return appended == null ? "" : appended;
+    }
+
+    String getName() {
+        return name;
     }
 
     void appendJson(String fragment) {

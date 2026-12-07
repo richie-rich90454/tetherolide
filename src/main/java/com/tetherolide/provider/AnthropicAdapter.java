@@ -29,6 +29,8 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
     private static final String VERSION = "2023-06-01";
     private static final String MODELS_PATH = "/v1/models";
     private static final String MESSAGES_PATH = "/v1/messages";
+    private static final String[] DELTA_FIELDS = {"type", "text", "partial_json"};
+    private static final String[] TOOL_USE_FIELDS = {"type", "id", "name", "input"};
 
     private final ProviderDescriptor descriptor;
     private final CredentialStore credentials;
@@ -277,6 +279,7 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
         SseEventReader reader = new SseEventReader(stream);
         HashMap<String, ToolCallAccumulator> tools = new HashMap<String, ToolCallAccumulator>();
         ArrayList<String> toolOrder = new ArrayList<String>();
+        StructuredTextStream structuredText = new StructuredTextStream(StructuredOutput.TEXT_SCHEMA);
         String finish = "";
         SseEvent event;
         while ((event = reader.nextEvent()) != null) {
@@ -324,6 +327,10 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                             chunk.setType(InferenceChunk.DELTA);
                             chunk.setText(text);
                             emit(chunk, handle, listener);
+                            InferenceChunk structured = structuredText.next(text);
+                            if (structured != null) {
+                                emit(structured, handle, listener);
+                            }
                         }
                     } else if ("input_json_delta".equals(deltaType)) {
                         String callKey = key(root.get("index"));
@@ -335,7 +342,12 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                             toolOrder.add(callKey);
                         }
                         // Partial JSON fragments must stay escaped until the call is complete.
-                        accumulator.appendJson(deltaFields.get("partial_json"));
+                        String partial = deltaFields.get("partial_json");
+                        accumulator.appendJson(partial);
+                        if (partial != null && partial.length() > 0) {
+                            emit(StructuredOutput.delta(StructuredOutput.TOOL_ARGUMENTS_SCHEMA,
+                                    partial, deltaFields, DELTA_FIELDS), handle, listener);
+                        }
                     }
                 }
             } else if ("message_delta".equals(type)) {
@@ -376,6 +388,8 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                 ProviderHttp.limitedText(stream, 32 * 1024 * 1024));
         String content = root.get("content");
         if (content != null && content.startsWith("[")) {
+            StructuredTextStream structuredText =
+                    new StructuredTextStream(StructuredOutput.TEXT_SCHEMA);
             List<String> blocks = Json.elements(content);
             for (int index = 0; index < blocks.size(); index++) {
                 Map<String, String> block = Json.object(blocks.get(index));
@@ -386,6 +400,10 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                         chunk.setType(InferenceChunk.DELTA);
                         chunk.setText(text);
                         emit(chunk, handle, listener);
+                        InferenceChunk structured = structuredText.next(text);
+                        if (structured != null) {
+                            emit(structured, handle, listener);
+                        }
                     }
                 } else if ("tool_use".equals(block.get("type"))) {
                     ToolCallAccumulator accumulator = new ToolCallAccumulator();
@@ -393,7 +411,10 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                     accumulator.setIdentity(block.get("id"), block.get("name"));
                     String input = block.get("input");
                     if (input != null && input.startsWith("{")) {
-                        accumulator.appendJson(Json.stringify(Json.object(input)));
+                        String normalizedInput = Json.stringify(Json.object(input));
+                        accumulator.appendJson(normalizedInput);
+                        emit(StructuredOutput.delta(StructuredOutput.TOOL_ARGUMENTS_SCHEMA,
+                                normalizedInput, block, TOOL_USE_FIELDS), handle, listener);
                     }
                     InferenceChunk chunk = new InferenceChunk();
                     chunk.setType(InferenceChunk.TOOL_CALL);
@@ -565,6 +586,7 @@ public final class AnthropicAdapter implements ProviderAdapter, ProviderHealthCh
                 succeeded = true;
             } catch (Throwable error) {
                 if (!handle.isCancellationRequested()) {
+                    handle.markFailed(error);
                     listener.onError(error);
                 }
             } finally {

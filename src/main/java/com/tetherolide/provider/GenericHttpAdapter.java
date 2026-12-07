@@ -117,8 +117,9 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
         if (!"json".equals(responseType) && !"sse".equals(responseType)) {
             return "generic-http profile must set responseType to json or sse";
         }
-        if (field("text").length() == 0 && field("textDelta").length() == 0) {
-            return "generic-http profile is missing a text or textDelta field mapping";
+        if (field("text").length() == 0 && field("textDelta").length() == 0
+                && field("structured").length() == 0) {
+            return "generic-http profile is missing a text, textDelta or structured field mapping";
         }
         if (field("toolCall").length() > 0
                 && (field("toolCallName").length() == 0
@@ -131,6 +132,22 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
     private String field(String name) {
         String value = fields.get(name);
         return value == null ? "" : value;
+    }
+
+    /** First path segment of every configured mapping, used to spot unknown fields. */
+    private String[] mappedTopLevelFields() {
+        ArrayList<String> names = new ArrayList<String>();
+        for (String path : fields.values()) {
+            if (path == null || path.length() == 0) {
+                continue;
+            }
+            int dot = path.indexOf('.');
+            String head = dot < 0 ? path : path.substring(0, dot);
+            if (!names.contains(head)) {
+                names.add(head);
+            }
+        }
+        return names.toArray(new String[names.size()]);
     }
 
     public ProviderDescriptor descriptor() {
@@ -502,6 +519,18 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
             if (field("toolCall").length() > 0) {
                 matched = consumeTools(payload) || matched;
             }
+            String structured = JsonPath.resolve(payload, field("structured"));
+            if (structured.length() > 0) {
+                String schemaId = field("structuredSchema");
+                if (schemaId.length() == 0) {
+                    schemaId = StructuredOutput.TEXT_SCHEMA;
+                }
+                InferenceChunk chunk = StructuredOutput.delta(schemaId, structured);
+                StructuredOutput.preserveUnknown(chunk, Json.object(payload),
+                        mappedTopLevelFields());
+                emit(chunk);
+                matched = true;
+            }
             matched = consumeUsage(payload) || matched;
             String reason = JsonPath.resolve(payload, field("finish"));
             if (reason.length() > 0) {
@@ -545,6 +574,9 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
                 }
                 accumulator.setIdentity(id, name);
                 accumulator.appendJson(arguments);
+                if (arguments.length() > 0) {
+                    emit(StructuredOutput.delta(StructuredOutput.TOOL_ARGUMENTS_SCHEMA, arguments));
+                }
             }
             return calls.size() > 0;
         }
@@ -694,6 +726,7 @@ public final class GenericHttpAdapter implements ProviderAdapter, ProviderHealth
                 succeeded = true;
             } catch (Throwable error) {
                 if (!handle.isCancellationRequested()) {
+                    handle.markFailed(error);
                     listener.onError(error);
                 }
             } finally {

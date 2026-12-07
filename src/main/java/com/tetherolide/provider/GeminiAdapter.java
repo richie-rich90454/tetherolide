@@ -39,6 +39,8 @@ import java.util.function.Supplier;
  */
 public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck {
 
+    private static final String[] FUNCTION_CALL_FIELDS = {"name", "args"};
+
     private final ProviderDescriptor descriptor;
     private final CredentialStore credentials;
     private final String apiVersion;
@@ -440,6 +442,7 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
                              StreamListener listener) throws IOException {
         SseEventReader reader = new SseEventReader(stream);
         HashSet<String> emittedCalls = new HashSet<String>();
+        StructuredTextStream structuredText = new StructuredTextStream(StructuredOutput.TEXT_SCHEMA);
         String finish = "";
         SseEvent event;
         while ((event = reader.nextEvent()) != null) {
@@ -452,7 +455,7 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
             }
             Map<String, String> root = Json.object(data);
             checkError(root);
-            String reason = decodePayload(root, handle, listener, emittedCalls, true);
+            String reason = decodePayload(root, handle, listener, emittedCalls, true, structuredText);
             if (reason.length() > 0) {
                 finish = reason;
             }
@@ -465,7 +468,8 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
         Map<String, String> root = Json.object(
                 ProviderHttp.limitedText(stream, 32 * 1024 * 1024));
         checkError(root);
-        return decodePayload(root, handle, listener, new HashSet<String>(), false);
+        return decodePayload(root, handle, listener, new HashSet<String>(), false,
+                new StructuredTextStream(StructuredOutput.TEXT_SCHEMA));
     }
 
     private void checkError(Map<String, String> root) throws IOException {
@@ -489,7 +493,8 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
 
     private String decodePayload(Map<String, String> root, HttpInferenceHandle handle,
                                  StreamListener listener, HashSet<String> emittedCalls,
-                                 boolean streaming) throws IOException {
+                                 boolean streaming, StructuredTextStream structuredText)
+            throws IOException {
         emitUsage(root.get("usageMetadata"), handle, listener);
         String finish = "";
         String candidates = root.get("candidates");
@@ -512,6 +517,10 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
                             chunk.setType(InferenceChunk.DELTA);
                             chunk.setText(text);
                             emit(chunk, handle, listener);
+                            InferenceChunk structured = structuredText.next(text);
+                            if (structured != null) {
+                                emit(structured, handle, listener);
+                            }
                         }
                         String call = part.get("functionCall");
                         if (call != null && call.startsWith("{")) {
@@ -544,6 +553,9 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
         normalized.put("id", "");
         normalized.put("name", name == null ? "" : name);
         normalized.put("arguments", arguments);
+        InferenceChunk structured = StructuredOutput.delta(StructuredOutput.TOOL_ARGUMENTS_SCHEMA,
+                arguments, call, FUNCTION_CALL_FIELDS);
+        emit(structured, handle, listener);
         InferenceChunk chunk = new InferenceChunk();
         chunk.setType(InferenceChunk.TOOL_CALL);
         chunk.setToolCallJson(Json.stringify(normalized));
@@ -711,6 +723,7 @@ public final class GeminiAdapter implements ProviderAdapter, ProviderHealthCheck
                 succeeded = true;
             } catch (Throwable error) {
                 if (!handle.isCancellationRequested()) {
+                    handle.markFailed(error);
                     listener.onError(error);
                 }
             } finally {

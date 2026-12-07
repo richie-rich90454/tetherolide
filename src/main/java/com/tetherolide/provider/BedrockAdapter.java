@@ -667,6 +667,7 @@ public final class BedrockAdapter implements ProviderAdapter {
                 succeeded = true;
             } catch (Throwable error) {
                 if (!handle.isCancellationRequested()) {
+                    handle.markFailed(error);
                     listener.onError(error);
                 }
             } finally {

@@ -27,6 +27,9 @@ import java.util.function.Supplier;
 /** OpenAI Chat Completions protocol, including compatible hosted and local endpoints. */
 public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderHealthCheck {
 
+    private static final String[] TOOL_FRAGMENT_FIELDS = {"index", "id", "type", "function"};
+    private static final String[] MESSAGE_FIELDS = {"role", "content", "tool_calls"};
+
     private final ProviderDescriptor descriptor;
     private final CredentialStore credentials;
     private final String chatPath;
@@ -278,6 +281,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
         SseEventReader reader = new SseEventReader(stream);
         HashMap<String, ToolCallAccumulator> tools = new HashMap<String, ToolCallAccumulator>();
         ArrayList<String> toolOrder = new ArrayList<String>();
+        StructuredTextStream structuredText = new StructuredTextStream(StructuredOutput.TEXT_SCHEMA);
         String finish = "";
         SseEvent event;
         while ((event = reader.nextEvent()) != null) {
@@ -304,7 +308,8 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                     Map<String, String> choice = Json.object(entries.get(index));
                     String delta = choice.get("delta");
                     if (delta != null && delta.length() > 0) {
-                        emitDelta(Json.object(delta), tools, toolOrder, handle, listener);
+                        emitDelta(Json.object(delta), tools, toolOrder, structuredText, handle,
+                                listener);
                     }
                     String reason = choice.get("finish_reason");
                     if (reason != null && reason.length() > 0) {
@@ -319,14 +324,19 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
     }
 
     private void emitDelta(Map<String, String> delta, HashMap<String, ToolCallAccumulator> tools,
-                           ArrayList<String> toolOrder, HttpInferenceHandle handle,
-                           StreamListener listener) throws IOException {
+                           ArrayList<String> toolOrder, StructuredTextStream structuredText,
+                           HttpInferenceHandle handle, StreamListener listener)
+            throws IOException {
         String content = delta.get("content");
         if (content != null && content.length() > 0) {
             InferenceChunk chunk = new InferenceChunk();
             chunk.setType(InferenceChunk.DELTA);
             chunk.setText(content);
             emit(chunk, handle, listener);
+            InferenceChunk structured = structuredText.next(content);
+            if (structured != null) {
+                emit(structured, handle, listener);
+            }
         }
         String toolCalls = delta.get("tool_calls");
         if (toolCalls != null && toolCalls.startsWith("[")) {
@@ -345,7 +355,11 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                     toolOrder.add(key);
                 }
                 // Arguments arrive as escaped JSON fragments; keep them raw until complete.
-                accumulator.applyOpenAiFragment(fragment);
+                String appended = accumulator.applyOpenAiFragment(fragment);
+                if (appended.length() > 0) {
+                    emit(StructuredOutput.delta(StructuredOutput.TOOL_ARGUMENTS_SCHEMA, appended,
+                            fragment, TOOL_FRAGMENT_FIELDS), handle, listener);
+                }
             }
         }
     }
@@ -373,6 +387,10 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                         chunk.setType(InferenceChunk.DELTA);
                         chunk.setText(content);
                         emit(chunk, handle, listener);
+                        if (StructuredOutput.opensJson(content)) {
+                            emit(StructuredOutput.delta(StructuredOutput.TEXT_SCHEMA, content,
+                                    fields, MESSAGE_FIELDS), handle, listener);
+                        }
                     }
                     String toolCalls = fields.get("tool_calls");
                     if (toolCalls != null && toolCalls.startsWith("[")) {
@@ -387,6 +405,12 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                                 Map<String, String> fields2 = Json.object(function);
                                 accumulator.setIdentity(null, fields2.get("name"));
                                 accumulator.appendJson(fields2.get("arguments"));
+                                String arguments = fields2.get("arguments");
+                                if (arguments != null && arguments.length() > 0) {
+                                    emit(StructuredOutput.delta(
+                                            StructuredOutput.TOOL_ARGUMENTS_SCHEMA, arguments,
+                                            call, TOOL_FRAGMENT_FIELDS), handle, listener);
+                                }
                             }
                             InferenceChunk chunk = new InferenceChunk();
                             chunk.setType(InferenceChunk.TOOL_CALL);
@@ -564,6 +588,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
                 succeeded = true;
             } catch (Throwable error) {
                 if (!handle.isCancellationRequested()) {
+                    handle.markFailed(error);
                     listener.onError(error);
                 }
             } finally {
