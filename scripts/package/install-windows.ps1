@@ -7,7 +7,14 @@ param(
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA "Programs"),
     [string]$Version,
     [switch]$Uninstall,
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+    # Skips the HKCU file association and the Start menu/desktop shortcuts so a
+    # throwaway install can be verified without touching the real user profile.
+    [switch]$SkipShellIntegration,
+    # Data directory used by -PurgeData; defaults to the OS application-data location.
+    [string]$DataDirectory,
+    # Only valid with -Uninstall: removes the data directory after the app files.
+    [switch]$PurgeData
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,6 +35,18 @@ if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE "Desktop" }
 $desktopShortcut = Join-Path $desktop "$name.lnk"
 $family = Join-Path $root $name
 $uninstaller = Join-Path $family "uninstall.ps1"
+
+if (-not $DataDirectory) {
+    if ($env:APPDATA) {
+        $DataDirectory = Join-Path $env:APPDATA $name
+    } else {
+        $DataDirectory = Join-Path $env:USERPROFILE "AppData\Roaming\$name"
+    }
+}
+$dataRoot = [IO.Path]::GetFullPath($DataDirectory)
+if ($PurgeData -and -not $Uninstall) {
+    throw "-PurgeData is only valid together with -Uninstall."
+}
 
 # .tethel holds an exported conversation JSON document (see ConversationExporter).
 $associationExtension = ".tethel"
@@ -84,11 +103,19 @@ function New-AppShortcut([string]$shortcutPath) {
 if ($VerifyOnly) {
     $state = Get-State
     if ($Uninstall) {
-        $ok = -not ($state.Exe -or $state.Installed -or $state.Shortcut -or
-            $state.DesktopShortcut -or $state.Association -or $state.Uninstaller)
+        $ok = if ($SkipShellIntegration) {
+            -not ($state.Exe -or $state.Installed -or $state.Uninstaller)
+        } else {
+            -not ($state.Exe -or $state.Installed -or $state.Shortcut -or
+                $state.DesktopShortcut -or $state.Association -or $state.Uninstaller)
+        }
     } else {
-        $ok = $state.Exe -and $state.Installed -and $state.Shortcut -and
-            $state.DesktopShortcut -and $state.Association -and $state.Uninstaller
+        $shell = if ($SkipShellIntegration) {
+            $true
+        } else {
+            $state.Shortcut -and $state.DesktopShortcut -and $state.Association
+        }
+        $ok = $state.Exe -and $state.Installed -and $state.Uninstaller -and $shell
     }
     Write-Host ("VerifyOnly uninstall={0} exe={1} dir={2} startMenu={3} desktop={4} association={5} uninstaller={6}" -f `
         $Uninstall.IsPresent, $state.Exe, $state.Installed, $state.Shortcut,
@@ -100,23 +127,35 @@ if ($VerifyOnly) {
 
 if ($Uninstall) {
     if (Test-Path -LiteralPath $installed) { Remove-Item -LiteralPath $installed -Recurse -Force }
-    if (Test-Path -LiteralPath $startMenuShortcut) { Remove-Item -LiteralPath $startMenuShortcut -Force }
-    if (Test-Path -LiteralPath $desktopShortcut) { Remove-Item -LiteralPath $desktopShortcut -Force }
-    if (Test-Path -LiteralPath $uninstaller) { Remove-Item -LiteralPath $uninstaller -Force }
-    # Only remove the extension key when it still points at this install's progid.
-    if (Test-Path -LiteralPath $extensionKey) {
-        $extensionValue = (Get-ItemProperty -LiteralPath $extensionKey -ErrorAction SilentlyContinue).'(default)'
-        if ($extensionValue -eq $progId) { Remove-Item -LiteralPath $extensionKey -Recurse -Force }
+    if (-not $SkipShellIntegration) {
+        if (Test-Path -LiteralPath $startMenuShortcut) { Remove-Item -LiteralPath $startMenuShortcut -Force }
+        if (Test-Path -LiteralPath $desktopShortcut) { Remove-Item -LiteralPath $desktopShortcut -Force }
+        # Only remove the extension key when it still points at this install's progid.
+        if (Test-Path -LiteralPath $extensionKey) {
+            $extensionValue = (Get-ItemProperty -LiteralPath $extensionKey -ErrorAction SilentlyContinue).'(default)'
+            if ($extensionValue -eq $progId) { Remove-Item -LiteralPath $extensionKey -Recurse -Force }
+        }
+        if (Test-Path -LiteralPath $progIdKey) { Remove-Item -LiteralPath $progIdKey -Recurse -Force }
     }
-    if (Test-Path -LiteralPath $progIdKey) { Remove-Item -LiteralPath $progIdKey -Recurse -Force }
+    if (Test-Path -LiteralPath $uninstaller) { Remove-Item -LiteralPath $uninstaller -Force }
     if ((Test-Path -LiteralPath $family) -and @(Get-ChildItem -LiteralPath $family -Force).Count -eq 0) {
         Remove-Item -LiteralPath $family -Force
+    }
+    $dataPreserved = Test-Path -LiteralPath $dataRoot
+    if ($PurgeData) {
+        $volumeRoot = [IO.Path]::GetPathRoot($dataRoot)
+        if ($dataRoot.TrimEnd('\') -eq $volumeRoot.TrimEnd('\')) {
+            throw "Refusing to purge a volume root: $dataRoot"
+        }
+        if ($dataPreserved) { Remove-Item -LiteralPath $dataRoot -Recurse -Force }
+        $dataPreserved = $false
     }
     $state = Get-State
     Write-Host "Uninstalled $name $Version from $root"
     Write-Host ("exe={0} dir={1} startMenu={2} desktop={3} association={4} uninstaller={5}" -f `
         $state.Exe, $state.Installed, $state.Shortcut, $state.DesktopShortcut,
         $state.Association, $state.Uninstaller)
+    Write-Host ("Data directory: {0} (exists={1})" -f $dataRoot, $dataPreserved)
     exit 0
 }
 
@@ -127,28 +166,35 @@ New-Item -ItemType Directory -Force -Path $family | Out-Null
 Copy-Item -LiteralPath $source -Destination $installed -Recurse -Force
 
 $mainScript = Join-Path $PSScriptRoot "install-windows.ps1"
+$skipArgument = if ($SkipShellIntegration) { " -SkipShellIntegration" } else { "" }
 $script = @"
 param([switch]`$VerifyOnly)
-& '$mainScript' -AppImageDirectory '$source' -InstallRoot '$root' -Version '$Version' -Uninstall -VerifyOnly:`$VerifyOnly
+& '$mainScript' -AppImageDirectory '$source' -InstallRoot '$root' -Version '$Version' -Uninstall$skipArgument -VerifyOnly:`$VerifyOnly
 "@
 $script | Out-File -FilePath $uninstaller -Encoding utf8
 
-# Idempotent: every write overwrites the previous value.
-New-Item -Path $extensionKey -Force | Out-Null
-New-Item -Path $commandKey -Force | Out-Null
-Set-ItemProperty -LiteralPath $extensionKey -Name "(default)" -Value $progId
-Set-ItemProperty -LiteralPath $progIdKey -Name "(default)" -Value "Tetherolide conversation"
-Set-ItemProperty -LiteralPath $commandKey -Name "(default)" -Value $associationCommand
+if (-not $SkipShellIntegration) {
+    # Idempotent: every write overwrites the previous value.
+    New-Item -Path $extensionKey -Force | Out-Null
+    New-Item -Path $commandKey -Force | Out-Null
+    Set-ItemProperty -LiteralPath $extensionKey -Name "(default)" -Value $progId
+    Set-ItemProperty -LiteralPath $progIdKey -Name "(default)" -Value "Tetherolide conversation"
+    Set-ItemProperty -LiteralPath $commandKey -Name "(default)" -Value $associationCommand
 
-New-AppShortcut $startMenuShortcut
-New-AppShortcut $desktopShortcut
+    New-AppShortcut $startMenuShortcut
+    New-AppShortcut $desktopShortcut
+}
 
 $state = Get-State
 Write-Host "Installed $name $Version to $installed"
 Write-Host ("exe={0} dir={1} startMenu={2} desktop={3} association={4} uninstaller={5}" -f `
     $state.Exe, $state.Installed, $state.Shortcut, $state.DesktopShortcut,
     $state.Association, $state.Uninstaller)
-Write-Host "Start menu: $startMenuShortcut"
-Write-Host "Desktop:    $desktopShortcut"
-Write-Host "Association: $associationExtension -> $progId"
+if ($SkipShellIntegration) {
+    Write-Host "Shell integration: skipped (no shortcuts or file association written)"
+} else {
+    Write-Host "Start menu: $startMenuShortcut"
+    Write-Host "Desktop:    $desktopShortcut"
+    Write-Host "Association: $associationExtension -> $progId"
+}
 Write-Host "Uninstaller: $uninstaller"
