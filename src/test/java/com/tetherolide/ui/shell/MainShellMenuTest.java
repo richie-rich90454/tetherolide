@@ -34,12 +34,10 @@ class MainShellMenuTest {
     }
 
     @Test
-    void deadViewFieldIsGoneButTheTestedFooterHookRemains() throws IOException {
+    void deadViewFieldAndFooterHookAreGone() throws IOException {
         String source = read("src/main/java/com/tetherolide/ui/shell/MainShell.java");
         assertFalse(source.contains("currentView"));
-        // UsageRefreshWiringTest still asserts this hook exists; removing it is a
-        // separate cleanup that must update that test in the same change.
-        assertTrue(source.contains("public void refreshFooter()"));
+        assertFalse(source.contains("refreshFooter"));
     }
 
     private static String read(String path) throws IOException {

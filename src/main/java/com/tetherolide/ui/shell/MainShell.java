@@ -274,12 +274,6 @@ public final class MainShell {
             usageView.refresh();
         }
         animate(view);
-        refreshFooter();
-    }
-
-    public void refreshFooter() {
-        // The shared header is reserved for navigation; operational counters belong in
-        // their respective workspaces rather than appearing on every screen.
     }
 
     private int indexOf(String name) {

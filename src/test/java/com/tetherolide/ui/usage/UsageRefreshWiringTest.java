@@ -25,7 +25,7 @@ public final class UsageRefreshWiringTest {
         String shell = read("src/main/java/com/tetherolide/ui/shell/MainShell.java");
         Assertions.assertTrue(shell.contains("usageView = new UsageView(state)"));
         Assertions.assertTrue(shell.contains("usageView.refresh()"));
-        Assertions.assertTrue(shell.contains("public void refreshFooter()"));
+        Assertions.assertFalse(shell.contains("refreshFooter"));
         Assertions.assertFalse(shell.contains("state.getAgents().activeCount()"));
         Assertions.assertFalse(shell.contains("state.getProviders().models("));
         Assertions.assertFalse(shell.contains("sessionChip"));
