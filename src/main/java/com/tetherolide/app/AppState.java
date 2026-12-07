@@ -117,11 +117,17 @@ public class AppState {
             settings.get("harness.opencode.url", ""),
             settings.get("harness.claude.executable", ""),
             settings.get("harness.acp.executable", ""));
+        // External harnesses are separate trust domains; Tetherolide still enforces its policy.
+        harnesses.configurePolicy(
+            new com.tetherolide.harness.EngineHarnessPermissionGate(permissions),
+            new com.tetherolide.harness.HarnessResourceMonitor(null));
         this.agents = new AgentCoordinator(agentStore, cacheMetrics);
         // Mark state and record events only; startup must never wait on a model call.
         this.agents.recoverInterruptedRuns(new RecoveryNoticeHandler());
         this.conversations = new ConversationService(conversationRepository);
         this.diagnostics = new Diagnostics(database, agents, cacheMetrics);
+        com.tetherolide.diagnostics.CrashReporter.installUncaughtHandler(
+            new com.tetherolide.diagnostics.CrashReporter(dataDirectory));
         this.knowledge = new KnowledgeService(new KnowledgeRepository(database));
         this.search = new SearchService(database);
         this.modelLab = new ModelLabService(providers);
