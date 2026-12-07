@@ -6,6 +6,9 @@ package com.tetherolide.domain;
  */
 public class MessagePart {
 
+    /** Current shape of the provider metadata stored alongside a part. */
+    public static final int CURRENT_METADATA_SCHEMA_VERSION = 1;
+
     public static final String TEXT = "text";
     public static final String MARKDOWN = "markdown";
     public static final String IMAGE = "image";
@@ -28,6 +31,7 @@ public class MessagePart {
     private long byteSize;
     private String providerJson;
     private String payloadJson;
+    private int metadataSchemaVersion;
 
     public MessagePart() {
         this.index = 0;
@@ -40,6 +44,7 @@ public class MessagePart {
         this.byteSize = 0L;
         this.providerJson = "";
         this.payloadJson = "";
+        this.metadataSchemaVersion = 0;
     }
 
     public MessagePart(String typeValue, String textValue) {
@@ -126,6 +131,18 @@ public class MessagePart {
 
     public void setPayloadJson(String value) {
         this.payloadJson = value;
+    }
+
+    /**
+     * Version of the provider metadata kept in {@link #getProviderJson()}; 0 means
+     * unknown. The value is only ever a non-negative version number.
+     */
+    public int getMetadataSchemaVersion() {
+        return metadataSchemaVersion;
+    }
+
+    public void setMetadataSchemaVersion(int value) {
+        this.metadataSchemaVersion = value < 0 ? 0 : value;
     }
 
     public boolean isTextual() {
