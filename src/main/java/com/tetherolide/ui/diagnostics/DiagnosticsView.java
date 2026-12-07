@@ -31,7 +31,7 @@ import javafx.util.Duration;
 public class DiagnosticsView {
 
     private static final String[] STAT_NAMES = {
-        "Heap used / maximum", "Process RSS", "Threads", "Active agents",
+        "Heap used / maximum", "Process RSS", "Native memory", "Threads", "Active agents",
         "Database health", "Cache hit rate", "Uptime"
     };
 
@@ -43,13 +43,15 @@ public class DiagnosticsView {
     private final ScrollPane root = new ScrollPane();
     private final Label heapValue = new Label("—");
     private final Label rssValue = new Label("—");
+    private final Label nativeMemoryValue = new Label("—");
     private final Label threadValue = new Label("—");
     private final Label agentValue = new Label("—");
     private final Label databaseValue = new Label("—");
     private final Label cacheValue = new Label("—");
     private final Label uptimeValue = new Label("—");
     private final Label[] statValues = {
-        heapValue, rssValue, threadValue, agentValue, databaseValue, cacheValue, uptimeValue
+        heapValue, rssValue, nativeMemoryValue, threadValue, agentValue, databaseValue,
+        cacheValue, uptimeValue
     };
     private final Label providerValue = new Label("—");
     private final Label modelValue = new Label("—");
@@ -61,6 +63,11 @@ public class DiagnosticsView {
     private final Label schemaValue = new Label("—");
     private final Label cachedValue = new Label("—");
     private final Label directoryValue = new Label("—");
+    private final Label agentStateValue = new Label("Unknown");
+    private final Label pluginStatusValue = new Label("Unknown");
+    private final Label searchValue = new Label("Unknown");
+    private final Label providerHealthValue = new Label("Unknown");
+    private final VBox providerHealthList = new VBox(4);
     private final Label errorCountValue = new Label("—");
     private final Label lastErrorValue = new Label("—");
     private final VBox errorList = new VBox(4);
@@ -144,7 +151,12 @@ public class DiagnosticsView {
             row("Plugins registered", pluginValue),
             row("Schema versions", schemaValue),
             row("Cached tokens", cachedValue),
-            row("Data directory", directoryValue));
+            row("Data directory", directoryValue),
+            row("Agent runs", agentStateValue),
+            row("Plugin status", pluginStatusValue),
+            row("Search index", searchValue),
+            row("Provider health", providerHealthValue),
+            providerHealthList);
     }
 
     private VBox errorContent() {
@@ -194,6 +206,14 @@ public class DiagnosticsView {
             rssValue.setText(reason.length() == 0 ? "Unavailable"
                 : "Unavailable (" + reason + ")");
         }
+        long nativeBytes = snapshot.getNativeMemoryBytes();
+        if (nativeBytes > 0L) {
+            nativeMemoryValue.setText(formatBytes(nativeBytes) + " (approx)");
+        } else {
+            String reason = snapshot.getNativeMemoryStatus();
+            nativeMemoryValue.setText(reason.length() == 0 ? "Unknown"
+                : "Unknown (" + reason + ")");
+        }
         threadValue.setText(Integer.toString(snapshot.getThreadCount()));
         agentValue.setText(Integer.toString(snapshot.getActiveAgents()));
         databaseValue.setText(snapshot.isDatabaseHealthy() ? "Healthy" : "Unavailable");
@@ -208,10 +228,50 @@ public class DiagnosticsView {
         schemaValue.setText(Integer.toString(snapshot.getSchemaVersionCount()));
         cachedValue.setText(Long.toString(snapshot.getCachedTokens()));
         directoryValue.setText(state.getDataDirectory().toString());
+        agentStateValue.setText("queued " + countText(snapshot.getAgentQueuedCount())
+            + " / running " + countText(snapshot.getAgentRunningCount())
+            + " / waiting " + countText(snapshot.getAgentWaitingCount())
+            + " / failed " + countText(snapshot.getAgentFailedCount()));
+        pluginStatusValue.setText("registered " + countText(snapshot.getPluginRegisteredCount())
+            + " / started " + countText(snapshot.getPluginStartedCount())
+            + " / failed " + countText(snapshot.getPluginFailedCount()));
+        searchValue.setText(searchText(snapshot));
+        applyProviderHealth(snapshot);
         errorCountValue.setText(Integer.toString(snapshot.getErrorCount()));
         String lastError = snapshot.getLastError();
         lastErrorValue.setText(lastError.length() == 0 ? "None" : lastError);
         applyErrors(errors);
+    }
+
+    private String countText(int value) {
+        return value < 0 ? "Unknown" : Integer.toString(value);
+    }
+
+    private String searchText(DiagnosticsSnapshot snapshot) {
+        String status = snapshot.getSearchIndexStatus();
+        if (status.length() == 0) {
+            return "Unknown";
+        }
+        long documents = snapshot.getSearchDocumentCount();
+        if (documents < 0L) {
+            return status;
+        }
+        return status + " (" + documents + " documents)";
+    }
+
+    private void applyProviderHealth(DiagnosticsSnapshot snapshot) {
+        providerHealthList.getChildren().clear();
+        List<String> lines = snapshot.getProviderHealthLines();
+        if (lines.isEmpty()) {
+            String status = snapshot.getProviderHealthStatus();
+            providerHealthValue.setText("unavailable".equals(status)
+                ? "Unknown (no provider source)" : "No provider accounts");
+            return;
+        }
+        providerHealthValue.setText(lines.size() + " account(s)");
+        for (int index = 0; index < lines.size(); index++) {
+            providerHealthList.getChildren().add(Ui.muted(lines.get(index)));
+        }
     }
 
     private void applyErrors(List<String> errors) {
