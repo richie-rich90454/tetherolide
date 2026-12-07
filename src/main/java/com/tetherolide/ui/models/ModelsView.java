@@ -12,6 +12,7 @@ import com.tetherolide.lab.ModelLabService;
 import com.tetherolide.lab.PromptPreset;
 import com.tetherolide.lab.PromptPresetStore;
 import com.tetherolide.lab.SideResult;
+import com.tetherolide.storage.AccountRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
@@ -75,6 +76,10 @@ public class ModelsView {
     private final ObservableList<String> rightOptions = FXCollections.observableArrayList();
     private final ComboBox<String> leftChoice = new ComboBox<String>(leftOptions);
     private final ComboBox<String> rightChoice = new ComboBox<String>(rightOptions);
+    private final ComboBox<String> manualAccountChoice = new ComboBox<String>(accountNames);
+    private final TextField manualModelId = new TextField();
+    private final TextField manualDisplayName = new TextField();
+    private final Label manualStatus = Ui.status("");
     private final Map<String, ModelDescriptor> byLabel = new HashMap<String, ModelDescriptor>();
     private final TextArea prompt = new TextArea();
     private final TextField presetName = new TextField();
@@ -88,14 +93,17 @@ public class ModelsView {
         new UiThreadFactory("models"), new ThreadPoolExecutor.AbortPolicy());
     private final Button compareButton;
     private final Button savePresetButton;
+    private final Button addManualButton;
 
     public ModelsView(AppState stateValue) {
         this.state = stateValue;
         this.compareButton = Ui.button("Compare", "primary-button", new CompareHandler());
         this.savePresetButton = Ui.button("Save preset", "subtle-button", new SavePresetHandler());
+        this.addManualButton = Ui.button("Add model", "primary-button", new AddManualModelHandler());
 
         FocusSupport.install(compareButton, "Compare the selected models");
         FocusSupport.install(savePresetButton, "Save the current prompt as a preset");
+        FocusSupport.install(addManualButton, "Add a manually entered model to the catalog");
         filter.getStyleClass().add("text-field");
         filter.setPromptText("Filter model identifiers");
         filter.textProperty().addListener(new FilterListener());
@@ -128,6 +136,15 @@ public class ModelsView {
         status.getStyleClass().add("label-muted");
         status.setWrapText(true);
 
+        manualAccountChoice.getStyleClass().add("combo-box");
+        manualAccountChoice.setPromptText("Provider account");
+        manualModelId.getStyleClass().add("text-field");
+        manualModelId.setPromptText("Model identifier");
+        manualDisplayName.getStyleClass().add("text-field");
+        manualDisplayName.setPromptText("Display name");
+        manualStatus.getStyleClass().add("label-muted");
+        manualStatus.setWrapText(true);
+
         resultArea.getChildren().add(resultEmpty);
         submit(new LoadCatalogTask());
         submit(new LoadPresetsTask());
@@ -138,6 +155,8 @@ public class ModelsView {
         VBox.setVgrow(listArea, Priority.ALWAYS);
         SectionCard catalog = new SectionCard("Discovered models",
             "Grouped by provider account; filter by identifier", catalogContent);
+        SectionCard manual = new SectionCard("Manual model entry",
+            "Always available when a provider does not expose discovery", manualContent());
         SectionCard details = new SectionCard("Model details",
             "Capabilities reported by discovery", detailArea);
         SectionCard compare = new SectionCard("Live comparison",
@@ -153,6 +172,7 @@ public class ModelsView {
         page.getChildren().add(new PageHeader("Models",
             "Inspect discovered models and compare their capabilities and responses.", null));
         page.getChildren().add(catalog);
+        page.getChildren().add(manual);
         page.getChildren().add(details);
         page.getChildren().add(compare);
         page.getChildren().add(results);
@@ -182,6 +202,46 @@ public class ModelsView {
         return new VBox(12, choices, promptBox, presetBox, actions, comparisonArea);
     }
 
+    private VBox manualContent() {
+        HBox row = new HBox(8, manualAccountChoice, manualModelId, manualDisplayName, addManualButton);
+        HBox.setHgrow(manualModelId, Priority.ALWAYS);
+        HBox.setHgrow(manualDisplayName, Priority.ALWAYS);
+        return new VBox(8, row, manualStatus);
+    }
+
+    /**
+     * Returns a user-facing problem with a manual entry, or null when it is valid.
+     * Package-private so it can be tested without starting JavaFX.
+     */
+    static String manualEntryProblem(ProviderAccount account, String modelId, String displayName) {
+        if (account == null) {
+            return "Choose a provider account first.";
+        }
+        String trimmedId = modelId == null ? "" : modelId.trim();
+        if (trimmedId.length() == 0) {
+            return "Enter a model identifier.";
+        }
+        if (trimmedId.length() > 512) {
+            return "Model identifier must be 512 characters or fewer.";
+        }
+        String trimmedName = displayName == null ? "" : displayName.trim();
+        if (trimmedName.length() == 0) {
+            return "Enter a display name.";
+        }
+        if (trimmedName.length() > 512) {
+            return "Display name must be 512 characters or fewer.";
+        }
+        return null;
+    }
+
+    private ProviderAccount selectedManualAccount() {
+        int index = manualAccountChoice.getSelectionModel().getSelectedIndex();
+        if (index < 0 || index >= accounts.size()) {
+            return null;
+        }
+        return accounts.get(index);
+    }
+
     private List<ModelDescriptor> modelsFor(ProviderAccount account) {
         ArrayList<ModelDescriptor> found = modelsByAccount.get(account.getId().toString());
         if (found == null) {
@@ -193,6 +253,7 @@ public class ModelsView {
     private void refresh() {
         String firstAccount = leftAccountChoice.getValue();
         String secondAccount = rightAccountChoice.getValue();
+        String manualAccount = manualAccountChoice.getValue();
         byLabel.clear();
         accountNames.clear();
         for (int index = 0; index < accounts.size(); index++) {
@@ -200,6 +261,7 @@ public class ModelsView {
         }
         restoreAccount(leftAccountChoice, firstAccount);
         restoreAccount(rightAccountChoice, secondAccount);
+        restoreAccount(manualAccountChoice, manualAccount);
         updateModelOptions(FIRST, leftChoice, leftOptions);
         updateModelOptions(SECOND, rightChoice, rightOptions);
         rebuildCatalog();
@@ -337,6 +399,16 @@ public class ModelsView {
         detailArea.getChildren().add(value("Provider", text(model.getProviderId())));
         detailArea.getChildren().add(value("Context window",
             Long.toString(model.getContextWindow())));
+        detailArea.getChildren().add(value("Input modalities", text(model.getInputModalities())));
+        detailArea.getChildren().add(value("Output modalities", text(model.getOutputModalities())));
+        detailArea.getChildren().add(value("Tokenizer", text(model.getTokenizerId())));
+        detailArea.getChildren().add(value("Cache behavior", text(model.getCacheBehavior())));
+        detailArea.getChildren().add(value("Input price / million",
+            text(model.getInputPricePerMillion())));
+        detailArea.getChildren().add(value("Output price / million",
+            text(model.getOutputPricePerMillion())));
+        detailArea.getChildren().add(value("Pricing currency", text(model.getPricingCurrency())));
+        detailArea.getChildren().add(value("Availability", text(model.getAvailabilityStatus())));
         detailArea.getChildren().add(value("Streaming", reported(capabilities.isStreaming(),
             capabilities.isStreamingKnown())));
         detailArea.getChildren().add(value("Tools", reported(capabilities.isTools(),
@@ -349,6 +421,12 @@ public class ModelsView {
             capabilities.isVisionKnown())));
         detailArea.getChildren().add(value("Prompt caching",
             reported(capabilities.isPromptCaching(), capabilities.isPromptCachingKnown())));
+        detailArea.getChildren().add(value("Audio", reported(capabilities.isAudio(),
+            capabilities.isAudioKnown())));
+        detailArea.getChildren().add(value("Video", reported(capabilities.isVideo(),
+            capabilities.isVideoKnown())));
+        detailArea.getChildren().add(value("Document", reported(capabilities.isDocument(),
+            capabilities.isDocumentKnown())));
         Label metadata = Ui.muted("Metadata: " + text(model.getMetadataJson()));
         metadata.setWrapText(true);
         detailArea.getChildren().add(metadata);
@@ -391,6 +469,19 @@ public class ModelsView {
         addDifference(differences, "Prompt caching",
             reported(leftCaps.isPromptCaching(), leftCaps.isPromptCachingKnown()),
             reported(rightCaps.isPromptCaching(), rightCaps.isPromptCachingKnown()));
+        addDifference(differences, "Audio", reported(leftCaps.isAudio(), leftCaps.isAudioKnown()),
+            reported(rightCaps.isAudio(), rightCaps.isAudioKnown()));
+        addDifference(differences, "Video", reported(leftCaps.isVideo(), leftCaps.isVideoKnown()),
+            reported(rightCaps.isVideo(), rightCaps.isVideoKnown()));
+        addDifference(differences, "Document",
+            reported(leftCaps.isDocument(), leftCaps.isDocumentKnown()),
+            reported(rightCaps.isDocument(), rightCaps.isDocumentKnown()));
+        addDifference(differences, "Input modalities", text(left.getInputModalities()),
+            text(right.getInputModalities()));
+        addDifference(differences, "Output modalities", text(left.getOutputModalities()),
+            text(right.getOutputModalities()));
+        addDifference(differences, "Input price / million", text(left.getInputPricePerMillion()),
+            text(right.getInputPricePerMillion()));
         if (differences.size() == 0) {
             comparisonArea.getChildren().add(
                 Ui.muted("No reported differences between these models."));
@@ -640,6 +731,74 @@ public class ModelsView {
         public void handle(ActionEvent event) {
             resultArea.getChildren().setAll(resultEmpty);
             Ui.setStatus(status, "Results cleared.");
+        }
+    }
+
+    private class AddManualModelHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            ProviderAccount account = selectedManualAccount();
+            String problem = manualEntryProblem(account, manualModelId.getText(),
+                manualDisplayName.getText());
+            if (problem != null) {
+                Ui.setStatusError(manualStatus, problem);
+                return;
+            }
+            ModelDescriptor model = new ModelDescriptor();
+            model.setAccountId(account.getId().toString());
+            model.setProviderId(account.getProviderId());
+            model.setId(manualModelId.getText().trim());
+            model.setDisplayName(manualDisplayName.getText().trim());
+            model.setCapabilities(new ModelCapabilities());
+            addManualButton.setDisable(true);
+            Ui.setStatus(manualStatus, "Saving model...");
+            if (!submit(new SaveManualModelTask(model))) {
+                addManualButton.setDisable(false);
+            }
+        }
+    }
+
+    private class SaveManualModelTask implements Runnable {
+
+        private final ModelDescriptor model;
+
+        SaveManualModelTask(ModelDescriptor modelValue) {
+            this.model = modelValue;
+        }
+
+        public void run() {
+            // The repository write is disk I/O, so it never runs on the JavaFX thread.
+            try {
+                AccountRepository repository = new AccountRepository(state.getDatabase());
+                repository.saveModel(this.model);
+                Platform.runLater(new ManualModelSaved(this.model.getId(), null));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new ManualModelSaved(this.model.getId(),
+                    message == null ? error.toString() : message));
+            }
+        }
+    }
+
+    private class ManualModelSaved implements Runnable {
+
+        private final String modelId;
+        private final String message;
+
+        ManualModelSaved(String modelIdValue, String messageValue) {
+            this.modelId = modelIdValue;
+            this.message = messageValue;
+        }
+
+        public void run() {
+            addManualButton.setDisable(false);
+            if (this.message != null) {
+                Ui.setStatusError(manualStatus, "Could not save model: " + this.message);
+                return;
+            }
+            manualModelId.clear();
+            manualDisplayName.clear();
+            Ui.setStatusSuccess(manualStatus, "Saved model: " + this.modelId);
+            submit(new LoadCatalogTask());
         }
     }
 

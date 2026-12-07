@@ -15,6 +15,12 @@ public class ModelCapabilities {
     private boolean visionKnown;
     private boolean promptCaching;
     private boolean promptCachingKnown;
+    private boolean audio;
+    private boolean audioKnown;
+    private boolean video;
+    private boolean videoKnown;
+    private boolean document;
+    private boolean documentKnown;
     private String unknownFieldsJson;
 
     public ModelCapabilities() {
@@ -121,6 +127,57 @@ public class ModelCapabilities {
 
     public void setPromptCachingKnown(boolean value) {
         this.promptCachingKnown = value;
+    }
+
+    public boolean isAudio() {
+        return audio;
+    }
+
+    public void setAudio(boolean value) {
+        this.audio = value;
+        this.audioKnown = true;
+    }
+
+    public boolean isAudioKnown() {
+        return audioKnown;
+    }
+
+    public void setAudioKnown(boolean value) {
+        this.audioKnown = value;
+    }
+
+    public boolean isVideo() {
+        return video;
+    }
+
+    public void setVideo(boolean value) {
+        this.video = value;
+        this.videoKnown = true;
+    }
+
+    public boolean isVideoKnown() {
+        return videoKnown;
+    }
+
+    public void setVideoKnown(boolean value) {
+        this.videoKnown = value;
+    }
+
+    public boolean isDocument() {
+        return document;
+    }
+
+    public void setDocument(boolean value) {
+        this.document = value;
+        this.documentKnown = true;
+    }
+
+    public boolean isDocumentKnown() {
+        return documentKnown;
+    }
+
+    public void setDocumentKnown(boolean value) {
+        this.documentKnown = value;
     }
 
     public String getUnknownFieldsJson() {

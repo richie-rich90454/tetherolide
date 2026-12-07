@@ -156,8 +156,13 @@ public final class AccountRepository {
                     "MERGE INTO model_catalog (account_id, id, provider_id, display_name, context_window, "
                     + "streaming, tools, structured_output, reasoning, vision, prompt_caching, "
                     + "streaming_known, tools_known, structured_output_known, reasoning_known, "
-                    + "vision_known, prompt_caching_known, unknown_fields_json, metadata_json) "
-                    + "KEY(account_id, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ");
+                    + "vision_known, prompt_caching_known, unknown_fields_json, metadata_json, "
+                    + "audio, video, document, audio_known, video_known, document_known, "
+                    + "input_modalities, output_modalities, tokenizer_id, cache_behavior, "
+                    + "input_price_per_million, output_price_per_million, pricing_currency, "
+                    + "availability_status, metadata_schema_version) "
+                    + "KEY(account_id, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                    + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ");
             try {
                 ModelCapabilities capabilities = model.getCapabilities();
                 if (capabilities == null) {
@@ -182,6 +187,21 @@ public final class AccountRepository {
                 statement.setBoolean(17, capabilities.isPromptCachingKnown());
                 statement.setString(18, capabilities.getUnknownFieldsJson());
                 statement.setString(19, model.getMetadataJson());
+                statement.setBoolean(20, capabilities.isAudio());
+                statement.setBoolean(21, capabilities.isVideo());
+                statement.setBoolean(22, capabilities.isDocument());
+                statement.setBoolean(23, capabilities.isAudioKnown());
+                statement.setBoolean(24, capabilities.isVideoKnown());
+                statement.setBoolean(25, capabilities.isDocumentKnown());
+                statement.setString(26, model.getInputModalities());
+                statement.setString(27, model.getOutputModalities());
+                statement.setString(28, model.getTokenizerId());
+                statement.setString(29, model.getCacheBehavior());
+                statement.setString(30, model.getInputPricePerMillion());
+                statement.setString(31, model.getOutputPricePerMillion());
+                statement.setString(32, model.getPricingCurrency());
+                statement.setString(33, model.getAvailabilityStatus());
+                statement.setInt(34, model.getMetadataSchemaVersion());
                 statement.executeUpdate();
             } finally {
                 statement.close();
@@ -211,7 +231,11 @@ public final class AccountRepository {
                     "SELECT id, provider_id, display_name, context_window, streaming, tools, "
                     + "structured_output, reasoning, vision, prompt_caching, streaming_known, "
                     + "tools_known, structured_output_known, reasoning_known, vision_known, "
-                    + "prompt_caching_known, unknown_fields_json, metadata_json "
+                    + "prompt_caching_known, unknown_fields_json, metadata_json, "
+                    + "audio, video, document, audio_known, video_known, document_known, "
+                    + "input_modalities, output_modalities, tokenizer_id, cache_behavior, "
+                    + "input_price_per_million, output_price_per_million, pricing_currency, "
+                    + "availability_status, metadata_schema_version "
                     + "FROM model_catalog WHERE account_id = ? ORDER BY id");
             try {
                 statement.setString(1, Ids.text(accountId));
@@ -258,6 +282,12 @@ public final class AccountRepository {
         capabilities.setReasoningKnown(result.getBoolean("reasoning_known"));
         capabilities.setVisionKnown(result.getBoolean("vision_known"));
         capabilities.setPromptCachingKnown(result.getBoolean("prompt_caching_known"));
+        capabilities.setAudio(result.getBoolean("audio"));
+        capabilities.setVideo(result.getBoolean("video"));
+        capabilities.setDocument(result.getBoolean("document"));
+        capabilities.setAudioKnown(result.getBoolean("audio_known"));
+        capabilities.setVideoKnown(result.getBoolean("video_known"));
+        capabilities.setDocumentKnown(result.getBoolean("document_known"));
         capabilities.setUnknownFieldsJson(result.getString("unknown_fields_json"));
 
         ModelDescriptor model = new ModelDescriptor();
@@ -268,6 +298,15 @@ public final class AccountRepository {
         model.setContextWindow(result.getLong("context_window"));
         model.setCapabilities(capabilities);
         model.setMetadataJson(result.getString("metadata_json"));
+        model.setInputModalities(result.getString("input_modalities"));
+        model.setOutputModalities(result.getString("output_modalities"));
+        model.setTokenizerId(result.getString("tokenizer_id"));
+        model.setCacheBehavior(result.getString("cache_behavior"));
+        model.setInputPricePerMillion(result.getString("input_price_per_million"));
+        model.setOutputPricePerMillion(result.getString("output_price_per_million"));
+        model.setPricingCurrency(result.getString("pricing_currency"));
+        model.setAvailabilityStatus(result.getString("availability_status"));
+        model.setMetadataSchemaVersion(result.getInt("metadata_schema_version"));
         return model;
     }
 

@@ -42,6 +42,16 @@ final class ModelFactory {
             model.setMetadataJson(raw);
             model.setCapabilities(capabilities(fields));
             model.setContextWindow(contextWindow(fields));
+            model.setInputModalities(inputModalities(fields));
+            model.setOutputModalities(outputModalities(fields));
+            applyModalityCapabilities(model);
+            model.setTokenizerId(first(fields.get("tokenizer_id"), fields.get("tokenizer")));
+            model.setCacheBehavior(cacheBehavior(fields));
+            pricing(model, fields);
+            model.setAvailabilityStatus(first(fields.get("availability_status"), fields.get("availability"),
+                    fields.get("status")));
+            model.setMetadataSchemaVersion((int) Json.number(
+                    first(fields.get("metadata_schema_version"), fields.get("schema_version")), 0));
             models.add(model);
         }
         return models;
@@ -86,7 +96,152 @@ final class ModelFactory {
         if (caching.length() > 0) {
             capabilities.setPromptCaching(Json.bool(caching));
         }
+        String audio = first(reported.get("audio"), reported.get("audio_input"));
+        if (audio.length() > 0) {
+            capabilities.setAudio(Json.bool(audio));
+        }
+        String video = first(reported.get("video"), reported.get("video_input"));
+        if (video.length() > 0) {
+            capabilities.setVideo(Json.bool(video));
+        }
+        String document = first(reported.get("document"), reported.get("document_input"));
+        if (document.length() > 0) {
+            capabilities.setDocument(Json.bool(document));
+        }
         return capabilities;
+    }
+
+    private static String inputModalities(Map<String, String> fields) throws IOException {
+        return modalities(fields, "input");
+    }
+
+    private static String outputModalities(Map<String, String> fields) throws IOException {
+        return modalities(fields, "output");
+    }
+
+    private static String modalities(Map<String, String> fields, String direction) throws IOException {
+        String direct = first(fields.get(direction + "_modalities"));
+        if (direct.length() > 0) {
+            return modalityList(direct);
+        }
+        String nested = first(fields.get("modalities"), fields.get("architecture"));
+        if (nested.length() > 0 && nested.startsWith("{")) {
+            Map<String, String> nestedFields = Json.object(nested);
+            return modalityList(first(nestedFields.get(direction),
+                    nestedFields.get(direction + "_modalities")));
+        }
+        return "";
+    }
+
+    private static String modalityList(String raw) throws IOException {
+        if (raw == null || raw.length() == 0) {
+            return "";
+        }
+        ArrayList<String> values = new ArrayList<String>();
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("[")) {
+            List<String> elements = Json.elements(trimmed);
+            for (int index = 0; index < elements.size(); index++) {
+                addModality(values, elements.get(index));
+            }
+        } else {
+            String[] parts = trimmed.split(",");
+            for (int index = 0; index < parts.length; index++) {
+                addModality(values, parts[index]);
+            }
+        }
+        StringBuilder joined = new StringBuilder();
+        for (int index = 0; index < values.size(); index++) {
+            if (index > 0) {
+                joined.append(',');
+            }
+            joined.append(values.get(index));
+        }
+        return joined.toString();
+    }
+
+    private static void addModality(ArrayList<String> values, String raw) {
+        if (raw == null) {
+            return;
+        }
+        String value = raw.trim();
+        if (value.startsWith("\"") && value.endsWith("\"") && value.length() > 1) {
+            value = value.substring(1, value.length() - 1).trim();
+        }
+        if (value.length() == 0 || values.contains(value) || values.size() >= 16) {
+            return;
+        }
+        values.add(value);
+    }
+
+    private static String cacheBehavior(Map<String, String> fields) throws IOException {
+        String direct = first(fields.get("cache_behavior"));
+        if (direct.length() > 0) {
+            return direct;
+        }
+        String cache = fields.get("cache");
+        if (cache != null && cache.startsWith("{")) {
+            Map<String, String> cacheFields = Json.object(cache);
+            return first(cacheFields.get("behavior"), cacheFields.get("type"),
+                    cacheFields.get("description"));
+        }
+        return "";
+    }
+
+    private static void pricing(ModelDescriptor model, Map<String, String> fields) throws IOException {
+        String input = first(fields.get("input_price_per_million"));
+        String output = first(fields.get("output_price_per_million"));
+        String currency = first(fields.get("pricing_currency"));
+        String nested = fields.get("pricing");
+        if (nested != null && nested.startsWith("{")) {
+            Map<String, String> pricingFields = Json.object(nested);
+            if (input.length() == 0) {
+                input = first(pricingFields.get("input_per_million"), pricingFields.get("input"));
+            }
+            if (output.length() == 0) {
+                output = first(pricingFields.get("output_per_million"), pricingFields.get("output"));
+            }
+            if (currency.length() == 0) {
+                currency = first(pricingFields.get("currency"));
+            }
+        }
+        if (input.length() > 0) {
+            model.setInputPricePerMillion(input);
+        }
+        if (output.length() > 0) {
+            model.setOutputPricePerMillion(output);
+        }
+        if (currency.length() > 0) {
+            model.setPricingCurrency(currency);
+        }
+    }
+
+    private static void applyModalityCapabilities(ModelDescriptor model) {
+        ModelCapabilities capabilities = model.getCapabilities();
+        String input = model.getInputModalities();
+        String output = model.getOutputModalities();
+        if (!capabilities.isAudioKnown()
+                && (containsModality(input, "audio") || containsModality(output, "audio"))) {
+            capabilities.setAudio(true);
+        }
+        if (!capabilities.isVideoKnown()
+                && (containsModality(input, "video") || containsModality(output, "video"))) {
+            capabilities.setVideo(true);
+        }
+        if (!capabilities.isDocumentKnown()
+                && (containsModality(input, "document") || containsModality(output, "document"))) {
+            capabilities.setDocument(true);
+        }
+    }
+
+    private static boolean containsModality(String list, String modality) {
+        String[] parts = list.split(",");
+        for (int index = 0; index < parts.length; index++) {
+            if (modality.equalsIgnoreCase(parts[index].trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static long contextWindow(Map<String, String> fields) throws IOException {
