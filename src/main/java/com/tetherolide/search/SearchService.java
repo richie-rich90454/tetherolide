@@ -14,6 +14,9 @@ import java.util.UUID;
 /** Ranks indexed postings into a filtered, paginated list of search hits. */
 public final class SearchService {
 
+    /** Longest query text accepted; longer input is truncated instead of scanned whole. */
+    public static final int MAX_QUERY_TEXT_LENGTH = 400;
+
     private static final int QUERY_TIMEOUT_SECONDS = 30;
     private static final int SNIPPET_LENGTH = 200;
     private static final int DEFAULT_MAX_CANDIDATES = 5000;
@@ -37,8 +40,11 @@ public final class SearchService {
 
     public List<SearchHit> search(SearchQuery query) {
         ArrayList<SearchHit> noHits = new ArrayList<SearchHit>();
-        if (query == null || query.getLimit() <= 0) {
+        if (!isQueryValid(query)) {
             return noHits;
+        }
+        if (!boundedQueryText(query.getText()).equals(query.getText())) {
+            query = boundedCopy(query);
         }
         ParsedQuery parsed = QueryParser.parse(query);
         if (parsed.isEmpty()) {
@@ -98,6 +104,37 @@ public final class SearchService {
     /** Health marker for diagnostics; one bounded, cached count. */
     public String indexStatus() {
         return this.indexedDocumentCount() < 0 ? "unavailable" : "ready";
+    }
+
+    /** Trims and caps query text so an accidental paste cannot become a huge scan. */
+    public static String boundedQueryText(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.length() > MAX_QUERY_TEXT_LENGTH) {
+            return trimmed.substring(0, MAX_QUERY_TEXT_LENGTH);
+        }
+        return trimmed;
+    }
+
+    /** A query is usable only when it has bounded text and a positive page size. */
+    public static boolean isQueryValid(SearchQuery query) {
+        return query != null && query.getLimit() > 0
+                && boundedQueryText(query.getText()).length() > 0;
+    }
+
+    private static SearchQuery boundedCopy(SearchQuery source) {
+        SearchQuery copy = new SearchQuery();
+        copy.setText(boundedQueryText(source.getText()));
+        copy.setConversationId(source.getConversationId());
+        copy.setRole(source.getRole());
+        copy.setFromTime(source.getFromTime());
+        copy.setToTime(source.getToTime());
+        copy.setAllTermsRequired(source.isAllTermsRequired());
+        copy.setLimit(source.getLimit());
+        copy.setOffset(source.getOffset());
+        return copy;
     }
 
     private int countDocuments(Connection connection) throws SQLException {

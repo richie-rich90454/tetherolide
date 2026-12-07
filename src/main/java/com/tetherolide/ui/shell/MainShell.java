@@ -10,6 +10,9 @@ import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.notifications.NotificationBell;
 import com.tetherolide.ui.notifications.NotificationCenter;
 import com.tetherolide.ui.notifications.NotificationSeverity;
+import com.tetherolide.ui.palette.CommandPalette;
+import com.tetherolide.ui.palette.PaletteActions;
+import com.tetherolide.ui.palette.PaletteEntry;
 import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.ui.usage.UsageView;
 import javafx.animation.FadeTransition;
@@ -36,6 +39,7 @@ import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -93,6 +97,8 @@ public final class MainShell {
     private NotificationBell notificationBell;
     private ChatView chatView;
     private UsageView usageView;
+    private CommandPalette palette;
+    private String currentRoute = "Chat";
     private volatile boolean reducedMotion;
 
     public MainShell(AppState stateValue) {
@@ -138,7 +144,9 @@ public final class MainShell {
         top.getChildren().add(menuBar);
         top.getChildren().add(header());
         root.setTop(top);
-        root.setCenter(content);
+        this.palette = new CommandPalette(state, new ShellPaletteActions());
+        StackPane centerLayer = new StackPane(content, palette.overlay());
+        root.setCenter(centerLayer);
         content.getStyleClass().add("content-surface");
         navigation.getStyleClass().add("nav-group");
         moreMenu.getStyleClass().add("nav-more");
@@ -147,7 +155,7 @@ public final class MainShell {
         postRecoveryNotices();
         navigationGroup.selectedToggleProperty().addListener(new NavigationListener());
         root.widthProperty().addListener(new ResponsiveListener());
-        root.sceneProperty().addListener(new SceneRemovalListener());
+        root.sceneProperty().addListener(new SceneLifecycleListener());
         loadMotionPreference();
         select("Chat");
         navigationGroup.selectToggle(primaryButtons.get("Chat"));
@@ -277,6 +285,7 @@ public final class MainShell {
         if (name == null) {
             return;
         }
+        currentRoute = name;
         Parent view = cache.get(name);
         if (view == null) {
             view = createViewSafely(name);
@@ -319,6 +328,25 @@ public final class MainShell {
         cache.clear();
         chatView = null;
         usageView = null;
+    }
+
+    private void refreshCurrentView() {
+        String route = currentRoute;
+        cache.remove(route);
+        release(route);
+        select(route);
+    }
+
+    private void runPaletteCommand(String commandId) {
+        if ("new-chat".equals(commandId)) {
+            newChat();
+        } else if ("toggle-theme".equals(commandId)) {
+            ThemeManager.toggle(root.getScene(), state);
+        } else if ("refresh-view".equals(commandId)) {
+            refreshCurrentView();
+        } else if ("open-settings".equals(commandId)) {
+            show("Settings");
+        }
     }
 
     private int indexOf(String name) {
@@ -476,6 +504,7 @@ public final class MainShell {
             showInfo("Keyboard shortcuts",
                 modifier + "+Enter  Send the current message\n"
                 + "Escape  Cancel the current action\n"
+                + modifier + "+K  Command palette\n"
                 + modifier + "+1..0  Switch workspace\n"
                 + modifier + "+N  New chat");
         }
@@ -635,16 +664,71 @@ public final class MainShell {
         }
     }
 
-    private class SceneRemovalListener implements ChangeListener<Scene> {
+    private class SceneLifecycleListener implements ChangeListener<Scene> {
         public void changed(ObservableValue<? extends Scene> source, Scene oldScene,
                             Scene newScene) {
+            if (newScene != null) {
+                installPaletteShortcuts(newScene);
+            }
             if (oldScene != null && newScene == null) {
+                if (palette != null) {
+                    palette.close();
+                }
                 for (int index = 0; index < focusDisposers.size(); index++) {
                     focusDisposers.get(index).dispose();
                 }
                 focusDisposers.clear();
                 content.getChildren().clear();
                 clearViews();
+            }
+        }
+    }
+
+    private void installPaletteShortcuts(Scene scene) {
+        Runnable action = new OpenPaletteAction();
+        scene.getAccelerators().put(KeyCombination.keyCombination("ctrl+k"), action);
+        scene.getAccelerators().put(KeyCombination.keyCombination("meta+k"), action);
+    }
+
+    private class OpenPaletteAction implements Runnable {
+        public void run() {
+            if (palette != null) {
+                palette.open();
+            }
+        }
+    }
+
+    private class ShellPaletteActions implements PaletteActions {
+
+        public List<PaletteEntry> staticEntries() {
+            ArrayList<PaletteEntry> entries = new ArrayList<PaletteEntry>();
+            for (int index = 0; index < NAMES.length; index++) {
+                entries.add(new PaletteEntry(PaletteEntry.WORKSPACE,
+                    displayName(NAMES[index]), "Workspace", NAMES[index]));
+            }
+            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "New chat",
+                "Command", "new-chat"));
+            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Toggle theme",
+                "Command", "toggle-theme"));
+            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Refresh current view",
+                "Command", "refresh-view"));
+            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Open settings",
+                "Command", "open-settings"));
+            return entries;
+        }
+
+        public void activate(PaletteEntry entry) {
+            if (entry == null) {
+                return;
+            }
+            if (PaletteEntry.WORKSPACE.equals(entry.getKind())) {
+                show(entry.getTarget());
+            } else if (PaletteEntry.CONVERSATION.equals(entry.getKind())) {
+                show("Chat");
+            } else if (PaletteEntry.KNOWLEDGE.equals(entry.getKind())) {
+                show("Library");
+            } else if (PaletteEntry.COMMAND.equals(entry.getKind())) {
+                runPaletteCommand(entry.getTarget());
             }
         }
     }
