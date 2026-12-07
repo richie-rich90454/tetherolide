@@ -251,9 +251,17 @@ public final class AgentRepository implements AgentStore {
                 insert.setBytes(2, StorageIds.toBytes(checkpoint.getRunId()));
                 insert.setLong(3, checkpoint.getSequence());
                 insert.setString(4, checkpoint.getStateJson());
-                insert.setString(5, checkpoint.getIdempotencyKey());
+                // Empty means "not idempotent"; NULL keeps such rows distinct under the unique index.
+                insert.setString(5, idempotencyKey == null || idempotencyKey.length() == 0
+                    ? null : idempotencyKey);
                 insert.setLong(6, checkpoint.getCreatedAt());
                 insert.executeUpdate();
+            } catch (SQLException conflict) {
+                // A concurrent writer inserted the same key first; fold into that row instead.
+                if (idempotencyKey == null || idempotencyKey.length() == 0
+                        || !mergeCheckpoint(connection, checkpoint, idempotencyKey)) {
+                    throw conflict;
+                }
             } finally {
                 insert.close();
             }
