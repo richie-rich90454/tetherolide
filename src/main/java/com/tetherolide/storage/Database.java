@@ -11,12 +11,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /** Owns the embedded H2 database and bounds all JDBC access. */
 public final class Database implements AutoCloseable {
 
     private static final int MAX_CONNECTIONS = 4;
+    private static final long DEFAULT_ACQUIRE_TIMEOUT_SECONDS = 30L;
     private static final String DB_NAME = "tetherolide";
 
     private final Path dataDirectory;
@@ -66,13 +68,19 @@ public final class Database implements AutoCloseable {
         if (this.closed) {
             throw new SQLException("Database is closed");
         }
+        long timeoutSeconds = acquireTimeoutSeconds();
         boolean acquired = false;
         try {
-            this.connectionPermits.acquire();
-            acquired = true;
+            acquired = this.connectionPermits.tryAcquire(timeoutSeconds, TimeUnit.SECONDS);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new SQLException("Interrupted while waiting for a database connection", error);
+        }
+        if (!acquired) {
+            int checkedOut = MAX_CONNECTIONS - this.connectionPermits.availablePermits();
+            throw new SQLException("Timed out after " + timeoutSeconds
+                + "s waiting for a database connection; " + checkedOut + " of "
+                + MAX_CONNECTIONS + " connection(s) are checked out (possible leak)");
         }
         Connection physical = null;
         try {
@@ -89,6 +97,21 @@ public final class Database implements AutoCloseable {
             }
             throw error;
         }
+    }
+
+    private static long acquireTimeoutSeconds() {
+        String configured = System.getProperty("tetherolide.database.acquireTimeoutSeconds");
+        if (configured != null) {
+            try {
+                long parsed = Long.parseLong(configured.trim());
+                if (parsed > 0) {
+                    return parsed;
+                }
+            } catch (NumberFormatException error) {
+                // why: fall back to the default when the override is malformed
+            }
+        }
+        return DEFAULT_ACQUIRE_TIMEOUT_SECONDS;
     }
 
     public Path dataDirectory() {

@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -121,6 +122,8 @@ public final class PluginRegistry {
         if (!PluginIntegrity.matches(entrypoint, manifest.getIntegrity())) {
             throw new IOException("Plugin '" + id + "' entrypoint hash no longer matches its manifest");
         }
+        verifyExecutable(id, manifest, entrypoint);
+        verifyArguments(manifest);
         PluginProcess process = new PluginProcess(manifest.getExecutable(),
             manifest.getArguments(), directory);
         try {
@@ -424,6 +427,75 @@ public final class PluginRegistry {
         } catch (IOException error) {
             throw new IOException("Plugin entrypoint escapes its directory: "
                 + manifest.getEntrypoint(), error);
+        }
+        return resolved;
+    }
+
+    /**
+     * why: the entrypoint hash used to be verified while a different executable was
+     * launched. The executable must live inside the plugin directory and match the
+     * manifest hash, unless it is the verified entrypoint itself.
+     */
+    private void verifyExecutable(String id, PluginManifest manifest, Path entrypoint)
+            throws IOException {
+        Path executable = resolvePluginFile(manifest.getExecutable(), "executable");
+        if (!Files.isRegularFile(executable)) {
+            throw new IOException("Plugin '" + id + "' executable is not a regular file: "
+                + manifest.getExecutable());
+        }
+        if (executable.toRealPath().equals(entrypoint.toRealPath())) {
+            return;
+        }
+        if (!PluginIntegrity.matches(executable, manifest.getIntegrity())) {
+            throw new IOException("Plugin '" + id
+                + "' executable hash does not match its manifest");
+        }
+    }
+
+    /** Rejects any existing file argument that resolves outside the plugin directory. */
+    private void verifyArguments(PluginManifest manifest) throws IOException {
+        List<String> arguments = manifest.getArguments();
+        Path base = directory.toAbsolutePath().normalize();
+        Path baseReal = base.toRealPath();
+        for (int index = 0; index < arguments.size(); index++) {
+            String argument = arguments.get(index);
+            if (argument == null || argument.length() == 0 || argument.charAt(0) == '-') {
+                continue;
+            }
+            Path candidate;
+            try {
+                candidate = Paths.get(argument);
+            } catch (InvalidPathException error) {
+                continue; // why: flags, URLs and class names are not file paths
+            }
+            Path resolved = candidate.isAbsolute() ? candidate.normalize()
+                : base.resolve(candidate).normalize();
+            if (Files.exists(resolved) && !resolved.toRealPath().startsWith(baseReal)) {
+                throw new IOException("Plugin argument escapes its directory: " + argument);
+            }
+        }
+    }
+
+    /** Resolves a manifest path and proves its real location stays inside the plugin directory. */
+    private Path resolvePluginFile(String value, String kind) throws IOException {
+        if (value == null || value.trim().length() == 0) {
+            throw new IOException("Plugin " + kind + " is empty");
+        }
+        Path base = directory.toAbsolutePath().normalize();
+        Path declared = Paths.get(value);
+        Path resolved = (declared.isAbsolute() ? declared : base.resolve(declared)).normalize();
+        if (!resolved.toAbsolutePath().normalize().startsWith(base)) {
+            throw new IOException("Plugin " + kind + " escapes its directory: " + value);
+        }
+        if (!Files.exists(resolved)) {
+            throw new IOException("Plugin " + kind + " does not exist: " + value);
+        }
+        try {
+            if (!resolved.toRealPath().startsWith(base.toRealPath())) {
+                throw new IOException("Plugin " + kind + " escapes its directory: " + value);
+            }
+        } catch (IOException error) {
+            throw new IOException("Plugin " + kind + " escapes its directory: " + value, error);
         }
         return resolved;
     }

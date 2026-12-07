@@ -8,6 +8,8 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -201,16 +203,13 @@ public final class PluginProcess implements PluginLineListener {
         if (process != null) {
             try {
                 if (!process.waitFor(SHUTDOWN_SECONDS, TimeUnit.SECONDS)) {
-                    process.destroy();
-                    if (!process.waitFor(SHUTDOWN_SECONDS, TimeUnit.SECONDS)) {
-                        process.destroyForcibly();
-                        process.waitFor(SHUTDOWN_SECONDS, TimeUnit.SECONDS);
-                    }
+                    terminate(process);
                 }
-                exitCode = process.exitValue();
+                exitCode = process.isAlive() ? -1 : process.exitValue();
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
-                process.destroyForcibly();
+                terminate(process);
+                exitCode = -1;
             } catch (IllegalThreadStateException error) {
                 exitCode = -1;
             }
@@ -242,6 +241,44 @@ public final class PluginProcess implements PluginLineListener {
                     + ErrorText.safe(message, "server error")));
         } else {
             future.complete(PluginJson.extractRaw(line, "result"));
+        }
+    }
+
+    /** Kills descendants deepest-first, gracefully then forcibly, before the parent. */
+    private static void terminate(Process process) {
+        ArrayList<ProcessHandle> descendants = new ArrayList<ProcessHandle>();
+        Iterator<ProcessHandle> handles = process.toHandle().descendants().iterator();
+        while (handles.hasNext()) {
+            descendants.add(handles.next());
+        }
+        Collections.reverse(descendants);
+        for (int index = 0; index < descendants.size(); index++) {
+            descendants.get(index).destroy();
+        }
+        process.destroy();
+        try {
+            if (!process.waitFor(1L, TimeUnit.SECONDS)) {
+                for (int index = 0; index < descendants.size(); index++) {
+                    if (descendants.get(index).isAlive()) {
+                        descendants.get(index).destroyForcibly();
+                    }
+                }
+                process.destroyForcibly();
+                process.waitFor(1L, TimeUnit.SECONDS);
+            }
+            for (int index = 0; index < descendants.size(); index++) {
+                if (descendants.get(index).isAlive()) {
+                    descendants.get(index).destroyForcibly();
+                }
+            }
+        } catch (InterruptedException error) {
+            for (int index = 0; index < descendants.size(); index++) {
+                if (descendants.get(index).isAlive()) {
+                    descendants.get(index).destroyForcibly();
+                }
+            }
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
         }
     }
 

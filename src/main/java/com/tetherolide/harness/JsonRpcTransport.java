@@ -11,6 +11,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,7 +23,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class JsonRpcTransport {
 
     private static final int MAX_LINE_CHARS = 256 * 1024;
-    private static final long SHUTDOWN_SECONDS = 2L;
 
     private final ArrayList<String> command = new ArrayList<String>();
     private final String workspace;
@@ -118,18 +119,48 @@ public class JsonRpcTransport {
     public void close() {
         connected = false;
         if (process != null) {
-            process.destroy();
-            try {
-                if (!process.waitFor(SHUTDOWN_SECONDS, TimeUnit.SECONDS)) {
-                    process.destroyForcibly();
-                }
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-            }
+            terminate(process);
         }
         if (readerThread != null) {
             readerThread.interrupt();
+        }
+    }
+
+    /** Kills descendants deepest-first, gracefully then forcibly, before the parent. */
+    private static void terminate(Process process) {
+        ArrayList<ProcessHandle> descendants = new ArrayList<ProcessHandle>();
+        Iterator<ProcessHandle> handles = process.toHandle().descendants().iterator();
+        while (handles.hasNext()) {
+            descendants.add(handles.next());
+        }
+        Collections.reverse(descendants);
+        for (int index = 0; index < descendants.size(); index++) {
+            descendants.get(index).destroy();
+        }
+        process.destroy();
+        try {
+            if (!process.waitFor(1L, TimeUnit.SECONDS)) {
+                for (int index = 0; index < descendants.size(); index++) {
+                    if (descendants.get(index).isAlive()) {
+                        descendants.get(index).destroyForcibly();
+                    }
+                }
+                process.destroyForcibly();
+                process.waitFor(1L, TimeUnit.SECONDS);
+            }
+            for (int index = 0; index < descendants.size(); index++) {
+                if (descendants.get(index).isAlive()) {
+                    descendants.get(index).destroyForcibly();
+                }
+            }
+        } catch (InterruptedException error) {
+            for (int index = 0; index < descendants.size(); index++) {
+                if (descendants.get(index).isAlive()) {
+                    descendants.get(index).destroyForcibly();
+                }
+            }
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
         }
     }
 

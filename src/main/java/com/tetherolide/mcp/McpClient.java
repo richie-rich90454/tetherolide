@@ -1,5 +1,8 @@
 package com.tetherolide.mcp;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.tetherolide.policy.ErrorText;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -9,6 +12,7 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -17,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** JSON-RPC 2.0 client for an out-of-process MCP server over stdio. */
 public class McpClient implements McpConnection {
 
+    private static final int MAX_LINE_CHARS = 256 * 1024;
     private final McpServerConfig config;
     private final ConcurrentHashMap<String, CompletableFuture<String>> pending =
         new ConcurrentHashMap<String, CompletableFuture<String>>();
@@ -50,6 +55,7 @@ public class McpClient implements McpConnection {
         }
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.redirectErrorStream(false);
+        copyAllowedEnvironment(builder.environment());
         process = builder.start();
         writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(),
             StandardCharsets.UTF_8));
@@ -117,13 +123,13 @@ public class McpClient implements McpConnection {
                 StandardCharsets.UTF_8);
             BufferedReader reader = new BufferedReader(stream);
             try {
-                String line = reader.readLine();
+                String line = readBoundedLine(reader);
                 while (line != null && connected) {
                     if (line.length() > 0 && line.charAt(0) == '{') {
                         String id = McpJson.field(line, "id");
                         CompletableFuture<String> future = pending.remove(id);
                         if (future != null) {
-                            if (line.indexOf("\"error\"") >= 0) {
+                            if (hasTopLevelField(line, "error")) {
                                 future.completeExceptionally(new IOException("MCP error: "
                                     + ErrorText.safe(extractRaw(line, "error"), "server error")));
                             } else {
@@ -131,11 +137,84 @@ public class McpClient implements McpConnection {
                             }
                         }
                     }
-                    line = reader.readLine();
+                    line = readBoundedLine(reader);
                 }
             } catch (IOException error) {
-                lastError = error.getMessage();
+                String message = ErrorText.safe(error.getMessage(), "MCP read failed");
+                lastError = message;
+                connected = false;
+                failPending(message);
             }
+        }
+    }
+
+    /** Completes outstanding requests so callers fail fast instead of waiting for a timeout. */
+    private void failPending(String message) {
+        ArrayList<String> ids = new ArrayList<String>(pending.keySet());
+        for (int index = 0; index < ids.size(); index++) {
+            CompletableFuture<String> future = pending.remove(ids.get(index));
+            if (future != null) {
+                future.completeExceptionally(new IOException(message));
+            }
+        }
+    }
+
+    static String readBoundedLine(BufferedReader reader) throws IOException {
+        StringBuilder buffer = new StringBuilder();
+        int value = reader.read();
+        while (value != -1 && value != '\n') {
+            if (buffer.length() >= MAX_LINE_CHARS) {
+                throw new IOException("MCP response line exceeds 256 KiB limit");
+            }
+            buffer.append((char) value);
+            value = reader.read();
+        }
+        if (value == -1 && buffer.length() == 0) {
+            return null;
+        }
+        if (buffer.length() > 0 && buffer.charAt(buffer.length() - 1) == '\r') {
+            return buffer.substring(0, buffer.length() - 1);
+        }
+        return buffer.toString();
+    }
+
+    /** True only when {@code key} is a field of the top-level object, not text in a value. */
+    static boolean hasTopLevelField(String json, String key) {
+        try {
+            JsonParser parser = new JsonFactory().createParser(json);
+            try {
+                int depth = 0;
+                while (parser.nextToken() != null) {
+                    JsonToken token = parser.currentToken();
+                    if (token == JsonToken.START_OBJECT || token == JsonToken.START_ARRAY) {
+                        depth++;
+                    } else if (token == JsonToken.END_OBJECT || token == JsonToken.END_ARRAY) {
+                        depth--;
+                    } else if (token == JsonToken.FIELD_NAME && depth == 1
+                            && key.equals(parser.currentName())) {
+                        return true;
+                    }
+                }
+            } finally {
+                parser.close();
+            }
+        } catch (IOException error) {
+            return false;
+        }
+        return false;
+    }
+
+    static void copyAllowedEnvironment(Map<String, String> environment) {
+        environment.clear();
+        copy(environment, "PATH");
+        copy(environment, "SYSTEMROOT");
+        copy(environment, "TEMP");
+    }
+
+    private static void copy(Map<String, String> environment, String name) {
+        String value = System.getenv(name);
+        if (value != null) {
+            environment.put(name, value);
         }
     }
 

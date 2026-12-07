@@ -27,11 +27,13 @@ public class PluginRegistryTest {
     public void onlyTrustedIntactPluginsAreRegisteredAndStarted() throws Exception {
         Path directory = Files.createTempDirectory("tetherolide-registry-");
         try {
-            Path entrypoint = PluginTestSupport.write(directory, "entry.bin", "fixture");
+            Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true, PluginTestSupport.executable(),
-                    "entry.bin", hash, "[\"tool:echo\"]", "[\"tool:echo\"]"));
+                PluginTestSupport.manifestJson("trusted", true,
+                    entrypoint.toAbsolutePath().toString(),
+                    entrypoint.getFileName().toString(), hash,
+                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
             PluginTestSupport.write(directory, "untrusted.json",
                 PluginTestSupport.manifestJson("untrusted", false,
                     "C:\\definitely\\missing\\plugin.exe", "entry.bin", hash, "[]", "[]"));
@@ -142,11 +144,13 @@ public class PluginRegistryTest {
         Path directory = Files.createTempDirectory("tetherolide-registry-tools-");
         PluginRegistry registry = null;
         try {
-            Path entrypoint = PluginTestSupport.write(directory, "entry.bin", "fixture");
+            Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true, PluginTestSupport.executable(),
-                    "entry.bin", hash, "[\"tool:echo\"]", "[\"tool:echo\"]"));
+                PluginTestSupport.manifestJson("trusted", true,
+                    entrypoint.toAbsolutePath().toString(),
+                    entrypoint.getFileName().toString(), hash,
+                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
             registry = new PluginRegistry(directory);
             registry.loadDirectory();
 
@@ -201,11 +205,13 @@ public class PluginRegistryTest {
         Path directory = Files.createTempDirectory("tetherolide-registry-stop-");
         PluginRegistry registry = null;
         try {
-            Path entrypoint = PluginTestSupport.write(directory, "entry.bin", "fixture");
+            Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true, PluginTestSupport.executable(),
-                    "entry.bin", hash, "[\"tool:echo\"]", "[\"tool:echo\"]"));
+                PluginTestSupport.manifestJson("trusted", true,
+                    entrypoint.toAbsolutePath().toString(),
+                    entrypoint.getFileName().toString(), hash,
+                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
             registry = new PluginRegistry(directory);
             registry.loadDirectory();
 

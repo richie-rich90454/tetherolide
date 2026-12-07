@@ -52,6 +52,7 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(new File(sessionId));
         builder.redirectErrorStream(true);
+        copyAllowedEnvironment(builder.environment());
         final Process process = builder.start();
         if (active.putIfAbsent(sessionId, process) != null) {
             stopProcess(process);
@@ -172,6 +173,20 @@ public class ClaudeCodeHarnessAdapter implements HarnessAdapter {
             }
             process.destroyForcibly();
             Thread.currentThread().interrupt();
+        }
+    }
+
+    static void copyAllowedEnvironment(Map<String, String> environment) {
+        environment.clear();
+        copy(environment, "PATH");
+        copy(environment, "SYSTEMROOT");
+        copy(environment, "TEMP");
+    }
+
+    private static void copy(Map<String, String> environment, String name) {
+        String value = System.getenv(name);
+        if (value != null) {
+            environment.put(name, value);
         }
     }
 

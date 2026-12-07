@@ -1,5 +1,6 @@
 package com.tetherolide.plugin;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
@@ -31,6 +32,26 @@ final class PluginTestSupport {
     static Path write(Path directory, String name, String text) throws IOException {
         Path file = directory.resolve(name);
         Files.write(file, text.getBytes(StandardCharsets.UTF_8));
+        return file;
+    }
+
+    /** Writes a runnable launcher inside the plugin directory for integrity-checked starts. */
+    static Path writeLauncher(Path directory) throws IOException {
+        String java = executable();
+        String classpath = System.getProperty("java.class.path");
+        Path file;
+        String script;
+        if (File.separatorChar == '\\') {
+            file = directory.resolve("plugin-launcher.cmd");
+            script = "@echo off\r\n\"" + java + "\" -cp \"" + classpath + "\" "
+                + "com.tetherolide.plugin.TestPluginProcess\r\n";
+        } else {
+            file = directory.resolve("plugin-launcher.sh");
+            script = "#!/bin/sh\nexec \"" + java + "\" -cp \"" + classpath + "\" "
+                + "com.tetherolide.plugin.TestPluginProcess \"$@\"\n";
+        }
+        Files.write(file, script.getBytes(StandardCharsets.UTF_8));
+        file.toFile().setExecutable(true);
         return file;
     }
 

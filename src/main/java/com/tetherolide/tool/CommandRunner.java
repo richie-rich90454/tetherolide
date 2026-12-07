@@ -2,6 +2,9 @@ package com.tetherolide.tool;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -44,12 +47,7 @@ public final class CommandRunner {
         }
         if (!finished) {
             result.setTimedOut(true);
-            process.destroyForcibly();
-            try {
-                process.waitFor(5L, TimeUnit.SECONDS);
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-            }
+            terminate(process);
         } else {
             result.setExitCode(process.exitValue());
         }
@@ -67,6 +65,44 @@ public final class CommandRunner {
         }
         result.setOutput(output);
         return result;
+    }
+
+    /** Kills descendants deepest-first, gracefully then forcibly, before the parent. */
+    private static void terminate(Process process) {
+        ArrayList<ProcessHandle> descendants = new ArrayList<ProcessHandle>();
+        Iterator<ProcessHandle> handles = process.toHandle().descendants().iterator();
+        while (handles.hasNext()) {
+            descendants.add(handles.next());
+        }
+        Collections.reverse(descendants);
+        for (int index = 0; index < descendants.size(); index++) {
+            descendants.get(index).destroy();
+        }
+        process.destroy();
+        try {
+            if (!process.waitFor(1L, TimeUnit.SECONDS)) {
+                for (int index = 0; index < descendants.size(); index++) {
+                    if (descendants.get(index).isAlive()) {
+                        descendants.get(index).destroyForcibly();
+                    }
+                }
+                process.destroyForcibly();
+                process.waitFor(1L, TimeUnit.SECONDS);
+            }
+            for (int index = 0; index < descendants.size(); index++) {
+                if (descendants.get(index).isAlive()) {
+                    descendants.get(index).destroyForcibly();
+                }
+            }
+        } catch (InterruptedException error) {
+            for (int index = 0; index < descendants.size(); index++) {
+                if (descendants.get(index).isAlive()) {
+                    descendants.get(index).destroyForcibly();
+                }
+            }
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void copyAllowedEnvironment(Map<String, String> environment) {
