@@ -29,6 +29,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -100,19 +101,27 @@ public class EditView {
     public EditView(AppState stateValue) {
         this.state = stateValue;
         workspace.setText(state.getWorkspace().toString());
+        workspace.setAccessibleText("Workspace folder path");
         task.setPromptText("Describe the change...");
         task.setWrapText(true);
         task.setPrefRowCount(6);
         task.setAccessibleText("Task description for the agent");
         task.getStyleClass().add("task-input");
         iterations.getStyleClass().add("budget-field");
+        iterations.setAccessibleText("Maximum iterations");
         timeout.getStyleClass().add("budget-field");
+        timeout.setAccessibleText("Timeout in seconds");
         toolCalls.getStyleClass().add("budget-field");
+        toolCalls.setAccessibleText("Maximum tool calls");
         AgentBudget defaults = new AgentBudget();
         iterations.setText(Integer.toString(defaults.getMaxIterations()));
         timeout.setText(Integer.toString(defaults.getTimeoutSeconds()));
         toolCalls.setText(Integer.toString(defaults.getMaxToolCalls()));
         status.getStyleClass().add("status-pill");
+        status.setAccessibleRole(AccessibleRole.TEXT);
+        budgetError.setAccessibleRole(AccessibleRole.TEXT);
+        summaryState.setAccessibleRole(AccessibleRole.TEXT);
+        summaryOutput.setAccessibleRole(AccessibleRole.TEXT);
         summaryOutput.setWrapText(true);
         timeline.getStyleClass().add("timeline");
         timeline.setAccessibleText("Agent event timeline");
@@ -123,6 +132,8 @@ public class EditView {
         setApprovalPending(false);
         projectBox.setPromptText("No project selected");
         modelBox.setPromptText("No model discovered");
+        projectBox.setAccessibleText("Project");
+        modelBox.setAccessibleText("Model");
         modelBox.getSelectionModel().selectedItemProperty().addListener(
             new ModelSelectionListener());
         FocusSupport.install(runButton, "Run the agent");

@@ -34,6 +34,7 @@ import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -151,6 +152,8 @@ public class ModelsView {
         rightAccountChoice.getStyleClass().add("combo-box");
         leftAccountChoice.setPromptText("First account");
         rightAccountChoice.setPromptText("Second account");
+        leftAccountChoice.setAccessibleText("First account");
+        rightAccountChoice.setAccessibleText("Second account");
         leftAccountChoice.valueProperty().addListener(new AccountListener(FIRST));
         rightAccountChoice.valueProperty().addListener(new AccountListener(SECOND));
 
@@ -158,6 +161,8 @@ public class ModelsView {
         rightChoice.getStyleClass().add("combo-box");
         leftChoice.setPromptText("First model");
         rightChoice.setPromptText("Second model");
+        leftChoice.setAccessibleText("First model");
+        rightChoice.setAccessibleText("Second model");
         leftChoice.valueProperty().addListener(new ComparisonListener());
         rightChoice.valueProperty().addListener(new ComparisonListener());
 
@@ -174,6 +179,7 @@ public class ModelsView {
         presetChoice.setAccessibleText("Saved prompt presets");
         presetChoice.valueProperty().addListener(new PresetSelectedListener());
         status.getStyleClass().add("label-muted");
+        status.setAccessibleRole(AccessibleRole.TEXT);
         status.setWrapText(true);
 
         manualAccountChoice.getStyleClass().add("combo-box");
@@ -186,6 +192,7 @@ public class ModelsView {
         manualDisplayName.setPromptText("Display name");
         manualDisplayName.setAccessibleText("Model display name");
         manualStatus.getStyleClass().add("label-muted");
+        manualStatus.setAccessibleRole(AccessibleRole.TEXT);
         manualStatus.setWrapText(true);
 
         resultArea.getChildren().add(resultEmpty);

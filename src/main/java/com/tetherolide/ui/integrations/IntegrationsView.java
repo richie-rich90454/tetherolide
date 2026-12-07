@@ -26,6 +26,7 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
@@ -87,6 +88,7 @@ public final class IntegrationsView {
         mcpList.setAccessibleText("Configured MCP servers");
         mcpList.getSelectionModel().selectedItemProperty().addListener(new McpSelectionHandler());
         status.getStyleClass().add("footer-hint");
+        status.setAccessibleRole(AccessibleRole.TEXT);
         renderPlugins();
         loadingFirst = true;
         setBusy(true);
@@ -412,6 +414,13 @@ public final class IntegrationsView {
         argumentsField.setPromptText("Arguments for stdio, separated by spaces");
         endpointField.setPromptText("Endpoint for http or sse");
         tokenField.setPromptText("Credential reference (optional, never a secret)");
+        idField.setAccessibleText("Server id");
+        nameField.setAccessibleText("Server display name");
+        transportBox.setAccessibleText("Server transport");
+        commandField.setAccessibleText("Command for stdio transport");
+        argumentsField.setAccessibleText("Arguments for stdio transport");
+        endpointField.setAccessibleText("Endpoint for http or sse transport");
+        tokenField.setAccessibleText("Credential reference");
 
         GridPane form = new GridPane();
         form.setHgap(12);
@@ -614,6 +623,7 @@ public final class IntegrationsView {
             }
         }
         uriBox.setPromptText("Resource URI");
+        uriBox.setAccessibleText("Resource URI");
         Label errorLabel = Ui.status("");
         errorLabel.getStyleClass().add("status-error");
         VBox content = new VBox(8, fieldLabel("Resource URI", uriBox), uriBox, errorLabel);
@@ -646,7 +656,9 @@ public final class IntegrationsView {
             }
         }
         promptBox.setPromptText("Prompt name");
+        promptBox.setAccessibleText("Prompt name");
         TextArea argumentsArea = new TextArea("{}");
+        argumentsArea.setAccessibleText("Prompt arguments as a JSON object");
         argumentsArea.setPrefRowCount(4);
         argumentsArea.setWrapText(true);
         Label errorLabel = Ui.status("");
@@ -669,6 +681,7 @@ public final class IntegrationsView {
         ThemeManager.install(dialog, state);
         dialog.setTitle(title);
         TextArea area = new TextArea(truncate(content, 20000));
+        area.setAccessibleText(title + " content");
         area.setEditable(false);
         area.setWrapText(true);
         area.setPrefRowCount(14);

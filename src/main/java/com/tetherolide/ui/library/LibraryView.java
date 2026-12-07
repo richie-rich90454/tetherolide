@@ -28,6 +28,7 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
@@ -253,16 +254,21 @@ public final class LibraryView {
         queryField.getStyleClass().add("search-field");
         queryField.setPromptText("Search by title, tag, or content");
         queryField.setOnAction(action("refresh"));
+        queryField.setAccessibleText("Search saved knowledge and conversations");
         titleField.setPromptText("A concise title");
+        titleField.setAccessibleText("Knowledge entry title");
         sourceField.setEditable(true);
+        sourceField.setAccessibleText("Knowledge entry source");
         sourceField.getItems().setAll("text", "notes", "article", "book", "conversation",
             "markdown", "import");
         sourceField.setPromptText("e.g. book, article, notes");
         sourceField.getEditor().setPromptText("e.g. book, article, notes");
         contentField.setPromptText("Write your knowledge here...");
+        contentField.setAccessibleText("Knowledge entry content");
         contentField.setWrapText(true);
         contentField.setPrefRowCount(4);
         tagsField.setPromptText("Add tags, separated by commas");
+        tagsField.setAccessibleText("Knowledge entry tags");
         itemsTab.setToggleGroup(modeGroup);
         conversationsTab.setToggleGroup(modeGroup);
         itemsTab.setSelected(true);
@@ -747,6 +753,7 @@ public final class LibraryView {
 
         Label shortcut = new Label("Ctrl K");
         shortcut.getStyleClass().add("library-search-shortcut");
+        shortcut.setAccessibleText("Keyboard shortcut: Ctrl K");
         searchControl = new HBox(8, AppIcons.create("search"), queryField, shortcut);
         searchControl.getStyleClass().add("library-search-control");
         searchControl.setAlignment(Pos.CENTER_LEFT);
@@ -772,6 +779,8 @@ public final class LibraryView {
         HBox paging = new HBox(10, pageStatus, Ui.spacer(), previousButton, nextButton);
         paging.setAlignment(Pos.CENTER_LEFT);
         status.getStyleClass().add("library-status");
+        status.setAccessibleRole(AccessibleRole.TEXT);
+        pageStatus.setAccessibleRole(AccessibleRole.TEXT);
         status.setVisible(false);
         status.setManaged(false);
         VBox results = new VBox(8, tableStack, paging, status);

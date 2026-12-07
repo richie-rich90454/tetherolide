@@ -224,10 +224,22 @@
 }
 
 .button:focused, .toggle-button:focused, .menu-button:focused,
-.text-field:focused, .password-field:focused, .text-area:focused,
-.combo-box:focused, .search-field:focused, .list-view:focused,
-.table-view:focused {
+.split-menu-button:focused, .text-field:focused, .password-field:focused,
+.text-area:focused, .combo-box:focused, .search-field:focused,
+.list-view:focused, .table-view:focused, .hyperlink:focused,
+.split-pane:focused {
     -fx-border-color: -t-focus;
+}
+
+/* Rows and cells show focus on the leading edge so selection color stays visible. */
+.table-row-cell:focused, .list-cell:focused {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 0 0 0 2;
+}
+
+.radio-button:focused .radio {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 2;
 }
 
 .button:disabled, .toggle-button:disabled, .menu-button:disabled,

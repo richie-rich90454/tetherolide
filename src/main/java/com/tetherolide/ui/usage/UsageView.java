@@ -29,6 +29,7 @@ import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -72,6 +73,7 @@ public final class UsageView {
         this.rangeSelector.getItems().addAll(UsageTimeRange.values());
         this.rangeSelector.setValue(UsageTimeRange.LAST_7_DAYS);
         this.rangeSelector.setOnAction(new RangeHandler());
+        this.usageStatus.setAccessibleRole(AccessibleRole.TEXT);
         FocusSupport.install(refreshButton, "Refresh usage metrics");
         FocusSupport.install(rangeSelector, "Usage time range");
         FocusSupport.install(exportCsvButton, "Export usage as CSV");

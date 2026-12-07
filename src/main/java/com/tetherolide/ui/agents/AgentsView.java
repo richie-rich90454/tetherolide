@@ -25,6 +25,7 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -59,6 +60,8 @@ public final class AgentsView {
     public AgentsView(AppState stateValue) {
         this.state = stateValue;
         list.setCellFactory(new RunCellFactory());
+        list.setAccessibleText("Agent runs");
+        status.setAccessibleRole(AccessibleRole.TEXT);
         list.getSelectionModel().selectedItemProperty().addListener(new SelectionListener());
         FocusSupport.install(refreshButton, "Refresh agent runs");
         FocusSupport.install(resumeButton, "Resume selected agent run");
