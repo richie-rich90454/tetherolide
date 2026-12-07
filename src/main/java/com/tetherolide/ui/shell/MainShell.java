@@ -7,6 +7,9 @@ import com.tetherolide.ui.accessibility.Shortcuts;
 import com.tetherolide.ui.chat.ChatView;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.notifications.NotificationBell;
+import com.tetherolide.ui.notifications.NotificationCenter;
+import com.tetherolide.ui.notifications.NotificationSeverity;
 import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.ui.usage.UsageView;
 import javafx.animation.FadeTransition;
@@ -82,10 +85,12 @@ public final class MainShell {
     private final Map<String, ToggleButton> primaryButtons =
         new HashMap<String, ToggleButton>();
     private final List<FocusDisposer> focusDisposers = new ArrayList<FocusDisposer>();
+    private final NotificationCenter notifications = new NotificationCenter();
     private static final int ANIMATION_MILLIS = 180;
     // Bounded so long sessions cannot retain every workspace forever.
     private static final int MAX_CACHED_VIEWS = 3;
     private HBox headerBar;
+    private NotificationBell notificationBell;
     private ChatView chatView;
     private UsageView usageView;
     private volatile boolean reducedMotion;
@@ -139,6 +144,7 @@ public final class MainShell {
         moreMenu.getStyleClass().add("nav-more");
         moreMenu.setTooltip(new Tooltip("More workspaces"));
         addSecondaryMenuItems();
+        postRecoveryNotices();
         navigationGroup.selectedToggleProperty().addListener(new NavigationListener());
         root.widthProperty().addListener(new ResponsiveListener());
         root.sceneProperty().addListener(new SceneRemovalListener());
@@ -231,7 +237,9 @@ public final class MainShell {
         navigationViewport.getStyleClass().add("scroll-pane");
 
         FocusSupport.install(moreMenu, "Additional workspaces");
-        headerBar = new HBox(10, navigationViewport, moreMenu, Ui.spacer());
+        notificationBell = new NotificationBell(notifications);
+        headerBar = new HBox(10, navigationViewport, moreMenu, Ui.spacer(),
+            notificationBell.node());
         headerBar.getStyleClass().add("top-bar");
         headerBar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(navigationViewport, Priority.NEVER);
@@ -271,7 +279,7 @@ public final class MainShell {
         }
         Parent view = cache.get(name);
         if (view == null) {
-            view = createView(name);
+            view = createViewSafely(name);
             cache.put(name, view);
         }
         content.getChildren().setAll(view);
@@ -320,6 +328,43 @@ public final class MainShell {
             }
         }
         return -1;
+    }
+
+    private Parent createViewSafely(String name) {
+        try {
+            return createView(name);
+        } catch (RuntimeException error) {
+            postNotification(NotificationSeverity.ERROR, "Could not open " + displayName(name),
+                error.getMessage(), name);
+            return new javafx.scene.control.Label("Could not open " + displayName(name));
+        }
+    }
+
+    private void postNotification(NotificationSeverity severity, String title, String detail,
+                                  String workspace) {
+        notifications.post(severity, title, detail, workspace);
+        refreshNotifications();
+    }
+
+    private void refreshNotifications() {
+        if (Platform.isFxApplicationThread()) {
+            if (notificationBell != null) {
+                notificationBell.refresh();
+            }
+        } else {
+            Platform.runLater(new NotificationRefresh());
+        }
+    }
+
+    private void postRecoveryNotices() {
+        List<String> notices = state.getRecoveryNotices();
+        for (int index = 0; index < notices.size(); index++) {
+            notifications.post(NotificationSeverity.WARNING,
+                "Agent run needs attention", notices.get(index), "Agents");
+        }
+        if (notificationBell != null) {
+            notificationBell.refresh();
+        }
     }
 
     private Parent createView(String name) {
@@ -447,6 +492,7 @@ public final class MainShell {
             try {
                 state.getExecutor().submit(new ExportTask(chosen.toPath()));
             } catch (RuntimeException error) {
+                postNotification(NotificationSeverity.ERROR, "Export failed", error.getMessage(), "Data");
                 showError("Export failed", error.getMessage());
             }
         }
@@ -468,6 +514,7 @@ public final class MainShell {
                 state.getExecutor().submit(
                     new ImportTask(chosen.toPath(), state.getDataDirectory()));
             } catch (RuntimeException error) {
+                postNotification(NotificationSeverity.ERROR, "Import failed", error.getMessage(), "Data");
                 showError("Import failed", error.getMessage());
             }
         }
@@ -486,6 +533,7 @@ public final class MainShell {
                 Platform.runLater(new ShowMessage("Export complete",
                     "Backup written to " + backup));
             } catch (RuntimeException error) {
+                postNotification(NotificationSeverity.ERROR, "Export failed", error.getMessage(), "Data");
                 Platform.runLater(new ShowError("Export failed", error.getMessage()));
             }
         }
@@ -507,6 +555,7 @@ public final class MainShell {
                 Platform.runLater(new ShowMessage("Import complete",
                     "Restart Tetherolide to use the restored data."));
             } catch (RuntimeException error) {
+                postNotification(NotificationSeverity.ERROR, "Import failed", error.getMessage(), "Data");
                 Platform.runLater(new ShowError("Import failed", error.getMessage()));
             }
         }
@@ -537,6 +586,14 @@ public final class MainShell {
 
         public void run() {
             showError(this.title, this.message);
+        }
+    }
+
+    private class NotificationRefresh implements Runnable {
+        public void run() {
+            if (notificationBell != null) {
+                notificationBell.refresh();
+            }
         }
     }
 
