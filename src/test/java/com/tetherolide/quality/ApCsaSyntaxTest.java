@@ -33,8 +33,14 @@ public class ApCsaSyntaxTest {
     @Test
     public void allJavaSourcesUseApprovedSyntax() throws IOException {
         ArrayList<String> violations = new ArrayList<String>();
-        Path root = Paths.get("src");
-        Files.walkFileTree(root, new ScanVisitor(violations));
+        // why: examples and tooling outside src must follow the same policy.
+        Path[] roots = {Paths.get("src"), Paths.get("scripts")};
+        for (int index = 0; index < roots.length; index++) {
+            Path root = roots[index];
+            if (Files.isDirectory(root)) {
+                Files.walkFileTree(root, new ScanVisitor(violations));
+            }
+        }
         Assertions.assertTrue(violations.isEmpty(),
             "Prohibited Java syntax found:\n" + join(violations));
     }
