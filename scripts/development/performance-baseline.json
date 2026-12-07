@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "recordedAt": "2026-12-07",
+  "source": "target/surefire-reports (recorded run)",
+  "note": "mean and stdev use each metric's unit; stdev 0 means no variance data yet, so only the percentage limit applies",
+  "metrics": {
+    "append": {
+      "mean": 394.512,
+      "stdev": 0.0,
+      "unit": "ms"
+    },
+    "context assembly (10000 messages, 20 runs)": {
+      "mean": 2.636135,
+      "stdev": 0.0,
+      "unit": "ms/run"
+    },
+    "elapsed": {
+      "mean": 47042.2337,
+      "stdev": 0.0,
+      "unit": "ms"
+    },
+    "hash lookup": {
+      "mean": 0.1433,
+      "stdev": 0.0,
+      "unit": "ms"
+    },
+    "indexed pagination after (warm avg)": {
+      "mean": 69.017935,
+      "stdev": 0.0,
+      "unit": "ms"
+    },
+    "indexed pagination before (cold)": {
+      "mean": 149.0855,
+      "stdev": 0.0,
+      "unit": "ms"
+    },
+    "inverted search after (warm avg)": {
+      "mean": 96.123065,
+      "stdev": 0.0,
+      "unit": "ms"
+    },
+    "inverted search before (cold)": {
+      "mean": 60.2074,
+      "stdev": 0.0,
+      "unit": "ms"
+    },
+    "linear scan": {
+      "mean": 80.4689,
+      "stdev": 0.0,
+      "unit": "ms"
+    }
+  }
+}
