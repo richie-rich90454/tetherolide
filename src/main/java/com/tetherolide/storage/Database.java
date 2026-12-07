@@ -1,8 +1,13 @@
 package com.tetherolide.storage;
 
+import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -23,6 +28,9 @@ public final class Database implements AutoCloseable {
     private static final long DEFAULT_ACQUIRE_TIMEOUT_SECONDS = 30L;
     private static final int DEFAULT_QUERY_TIMEOUT_SECONDS = 30;
     private static final String DB_NAME = "tetherolide";
+    private static final String MIGRATION_LOCK_FILE = "migration.lock";
+    private static final long DEFAULT_MIGRATION_LOCK_TIMEOUT_SECONDS = 30L;
+    private static final long MIGRATION_LOCK_POLL_MILLIS = 50L;
 
     /*
      * WRITE_DELAY batches H2 page writes for about one second, so a crash can lose
@@ -44,6 +52,8 @@ public final class Database implements AutoCloseable {
     private final Set<ConnectionLease> activeLeases;
     private final ReentrantLock writerLock;
     private final Object migrationLock;
+    /* guarded by migrationLock: true while this thread runs a migration */
+    private boolean migrating;
     private volatile boolean closed;
 
     public Database(Path dataDirectory) {
@@ -70,14 +80,104 @@ public final class Database implements AutoCloseable {
         this.closed = false;
     }
 
-    /** Runs all pending versioned migrations exactly once. */
+    /**
+     * Runs all pending versioned migrations exactly once.
+     *
+     * <p>The in-process lock serializes callers of this instance. The file lock on
+     * migration.lock extends that exclusion to other processes sharing the data
+     * directory, so two processes cannot apply the same migration concurrently.</p>
+     */
     public void migrate() {
         synchronized (this.migrationLock) {
             if (this.closed) {
                 throw new IllegalStateException("Database is closed");
             }
-            new MigrationRunner().migrate(this);
+            if (this.migrating) {
+                // why: a migration that itself calls migrate() runs on the outer locks
+                new MigrationRunner().migrate(this);
+                return;
+            }
+            this.migrating = true;
+            Path lockFile = this.dataDirectory.resolve(MIGRATION_LOCK_FILE);
+            FileChannel channel = null;
+            FileLock fileLock = null;
+            try {
+                channel = FileChannel.open(lockFile,
+                        StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                fileLock = acquireMigrationLock(channel, lockFile);
+                new MigrationRunner().migrate(this);
+            } catch (IOException error) {
+                throw new IllegalStateException("Could not use the database migration lock "
+                        + lockFile + ": " + error.getMessage(), error);
+            } finally {
+                releaseMigrationLock(fileLock, channel);
+                this.migrating = false;
+            }
         }
+    }
+
+    private static FileLock acquireMigrationLock(FileChannel channel, Path lockFile)
+            throws IOException {
+        long timeoutSeconds = migrationLockTimeoutSeconds();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        while (true) {
+            FileLock lock;
+            try {
+                lock = channel.tryLock();
+            } catch (OverlappingFileLockException heldByThisProcess) {
+                // why: the JVM reports a second lock as an exception instead of blocking
+                lock = null;
+            }
+            if (lock != null) {
+                return lock;
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                throw new IllegalStateException("Timed out after " + timeoutSeconds
+                        + "s waiting for the database migration lock; another process is migrating "
+                        + lockFile + " (set tetherolide.database.migrationLockTimeoutSeconds to wait longer)");
+            }
+            long sleepNanos = Math.min(remaining,
+                    TimeUnit.MILLISECONDS.toNanos(MIGRATION_LOCK_POLL_MILLIS));
+            try {
+                TimeUnit.NANOSECONDS.sleep(sleepNanos);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while waiting for the migration lock", error);
+            }
+        }
+    }
+
+    private static void releaseMigrationLock(FileLock fileLock, FileChannel channel) {
+        if (fileLock != null) {
+            try {
+                fileLock.release();
+            } catch (IOException ignored) {
+                // why: closing the channel below also releases the lock
+            }
+        }
+        if (channel != null) {
+            try {
+                channel.close();
+            } catch (IOException ignored) {
+                // why: a failed close must not hide the migration result
+            }
+        }
+    }
+
+    private static long migrationLockTimeoutSeconds() {
+        String configured = System.getProperty("tetherolide.database.migrationLockTimeoutSeconds");
+        if (configured != null) {
+            try {
+                long parsed = Long.parseLong(configured.trim());
+                if (parsed > 0) {
+                    return parsed;
+                }
+            } catch (NumberFormatException error) {
+                // why: fall back to the default when the override is malformed
+            }
+        }
+        return DEFAULT_MIGRATION_LOCK_TIMEOUT_SECONDS;
     }
 
     /**

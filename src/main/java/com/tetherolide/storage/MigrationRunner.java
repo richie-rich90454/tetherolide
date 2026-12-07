@@ -45,6 +45,7 @@ public final class MigrationRunner {
         if (pending.size() == 0) {
             return;
         }
+        this.recoverInterrupted(database, pending);
         this.backupBeforeMigration(database);
 
         for (int index = 0; index < pending.size(); index++) {
@@ -62,6 +63,11 @@ public final class MigrationRunner {
                         + "version INTEGER PRIMARY KEY, "
                         + "checksum VARCHAR(128) NOT NULL, "
                         + "applied_at BIGINT NOT NULL)");
+                statement.execute("CREATE TABLE IF NOT EXISTS schema_migration_events ("
+                        + "version INTEGER NOT NULL, "
+                        + "event VARCHAR(32) NOT NULL, "
+                        + "detail VARCHAR(1024), "
+                        + "created_at BIGINT NOT NULL)");
             } finally {
                 statement.close();
             }
@@ -120,6 +126,149 @@ public final class MigrationRunner {
                 throw new IllegalStateException("Database has applied migration V" + entry.getKey()
                         + " but that script is not available on the classpath");
             }
+        }
+    }
+
+    /**
+     * Detects a migration that was interrupted after H2 auto-committed some of its DDL:
+     * the script has no schema_version row, yet objects it creates already exist.
+     *
+     * <p>Recovery is deterministic: log a diagnostic event and retry the script.
+     * {@link #idempotent(String)} rewrites its DDL to tolerate the existing objects,
+     * so the retry either completes or fails again with the original error.</p>
+     */
+    private void recoverInterrupted(Database database, List<MigrationScript> pending) {
+        WriteTransaction transaction = null;
+        try {
+            transaction = new WriteTransaction(database);
+            Connection connection = transaction.connection();
+            for (int index = 0; index < pending.size(); index++) {
+                MigrationScript script = pending.get(index);
+                List<CreatedObject> existing = this.existingObjects(connection, script);
+                if (existing.size() > 0) {
+                    this.recordEvent(connection, script.version(), "INTERRUPTED",
+                            "Retrying idempotently; already present without a schema_version row: "
+                            + describe(existing));
+                }
+            }
+            transaction.commit();
+        } catch (SQLException error) {
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw new IllegalStateException(
+                    "Could not inspect interrupted migrations: " + error.getMessage(), error);
+        } finally {
+            if (transaction != null) {
+                transaction.close();
+            }
+        }
+    }
+
+    private List<CreatedObject> existingObjects(Connection connection, MigrationScript script)
+            throws SQLException {
+        List<String> statements = this.splitStatements(script.sql());
+        ArrayList<CreatedObject> existing = new ArrayList<CreatedObject>();
+        for (int index = 0; index < statements.size(); index++) {
+            CreatedObject object = createdObject(statements.get(index));
+            if (object == null || contains(existing, object)) {
+                continue;
+            }
+            if (objectExists(connection, object)) {
+                existing.add(object);
+            }
+        }
+        return existing;
+    }
+
+    /** Returns the table or index a statement creates, or null for other statements. */
+    private static CreatedObject createdObject(String statement) {
+        String trimmed = statement.trim();
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        String[] tablePrefixes = {"CREATE TABLE ", "CREATE CACHED TABLE ", "CREATE MEMORY TABLE "};
+        for (int index = 0; index < tablePrefixes.length; index++) {
+            if (upper.startsWith(tablePrefixes[index])) {
+                return new CreatedObject("TABLE", objectName(trimmed, tablePrefixes[index]));
+            }
+        }
+        String[] indexPrefixes = {"CREATE UNIQUE INDEX ", "CREATE INDEX "};
+        for (int index = 0; index < indexPrefixes.length; index++) {
+            if (upper.startsWith(indexPrefixes[index])) {
+                return new CreatedObject("INDEX", objectName(trimmed, indexPrefixes[index]));
+            }
+        }
+        return null;
+    }
+
+    private static String objectName(String statement, String prefix) {
+        String rest = statement.substring(prefix.length()).trim();
+        if (rest.toUpperCase(Locale.ROOT).startsWith("IF NOT EXISTS ")) {
+            rest = rest.substring("IF NOT EXISTS ".length()).trim();
+        }
+        int end = 0;
+        while (end < rest.length() && !Character.isWhitespace(rest.charAt(end))
+                && rest.charAt(end) != '(') {
+            end++;
+        }
+        // why: H2 stores unquoted identifiers in upper case; the migration scripts use them unquoted
+        return rest.substring(0, end).toUpperCase(Locale.ROOT);
+    }
+
+    private static boolean objectExists(Connection connection, CreatedObject object)
+            throws SQLException {
+        String sql;
+        if ("TABLE".equals(object.type())) {
+            sql = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                    + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ?";
+        } else {
+            sql = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES "
+                    + "WHERE INDEX_SCHEMA = 'PUBLIC' AND INDEX_NAME = ?";
+        }
+        PreparedStatement statement = JdbcSupport.prepare(connection, sql);
+        try {
+            statement.setString(1, object.name());
+            ResultSet result = statement.executeQuery();
+            return result.next() && result.getInt(1) > 0;
+        } finally {
+            statement.close();
+        }
+    }
+
+    private static boolean contains(List<CreatedObject> objects, CreatedObject candidate) {
+        for (int index = 0; index < objects.size(); index++) {
+            CreatedObject object = objects.get(index);
+            if (object.type().equals(candidate.type()) && object.name().equals(candidate.name())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String describe(List<CreatedObject> objects) {
+        StringBuilder text = new StringBuilder();
+        for (int index = 0; index < objects.size(); index++) {
+            if (index > 0) {
+                text.append(", ");
+            }
+            text.append(objects.get(index).type()).append(' ').append(objects.get(index).name());
+        }
+        return text.toString();
+    }
+
+    private void recordEvent(Connection connection, int version, String event, String detail)
+            throws SQLException {
+        String bounded = detail.length() > 1000 ? detail.substring(0, 1000) : detail;
+        PreparedStatement insert = JdbcSupport.prepare(connection,
+                "INSERT INTO schema_migration_events (version, event, detail, created_at) "
+                + "VALUES (?, ?, ?, ?)");
+        try {
+            insert.setInt(1, version);
+            insert.setString(2, event);
+            insert.setString(3, bounded);
+            insert.setLong(4, System.currentTimeMillis());
+            insert.executeUpdate();
+        } finally {
+            insert.close();
         }
     }
 
@@ -348,6 +497,26 @@ public final class MigrationRunner {
             } catch (SQLException ignored) {
                 // A failed close must not hide the original repository error.
             }
+        }
+    }
+
+    /** A schema object a migration script creates, used to detect a partial run. */
+    private static final class CreatedObject {
+
+        private final String type;
+        private final String name;
+
+        CreatedObject(String typeValue, String nameValue) {
+            this.type = typeValue;
+            this.name = nameValue;
+        }
+
+        String type() {
+            return this.type;
+        }
+
+        String name() {
+            return this.name;
         }
     }
 }
