@@ -10,6 +10,9 @@ import javafx.scene.layout.VBox;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 
 /** Dependency-free Markdown renderer backed by JavaFX TextFlow nodes. */
 public final class MarkdownRenderer {
@@ -175,7 +178,17 @@ public final class MarkdownRenderer {
                 addText(block, budget, language, "md-code-lang");
                 addText(block, budget, "\n", null);
             }
-            addText(block, budget, join(code), null);
+            String body = join(code);
+            // Single-line snippets stay plain so tiny examples keep one readable Text node.
+            if (body.indexOf('\n') >= 0 && isHighlightable(language)) {
+                List<CodeToken> tokens = highlight(language, body);
+                for (int tokenIndex = 0; tokenIndex < tokens.size(); tokenIndex++) {
+                    CodeToken token = tokens.get(tokenIndex);
+                    addText(block, budget, token.getText(), token.getStyle());
+                }
+            } else {
+                addText(block, budget, body, null);
+            }
             attach(root, block);
         }
         return cursor;
@@ -307,8 +320,29 @@ public final class MarkdownRenderer {
         text.getStyleClass().add("md-text");
         if (style != null) {
             text.getStyleClass().add(style);
+            String color = tokenColor(style);
+            if (color != null) {
+                // The shared stylesheet has no token rules, so the span carries its own fill.
+                text.setStyle("-fx-fill: " + color + ";");
+            }
         }
         flow.getChildren().add(text);
+    }
+
+    private static String tokenColor(String style) {
+        if ("md-code-keyword".equals(style)) {
+            return "#e06c75";
+        }
+        if ("md-code-string".equals(style)) {
+            return "#98c379";
+        }
+        if ("md-code-comment".equals(style)) {
+            return "#7f848e";
+        }
+        if ("md-code-number".equals(style)) {
+            return "#d19a66";
+        }
+        return null;
     }
 
     private static void appendMarker(VBox root, NodeBudget budget, String full) {
@@ -349,6 +383,331 @@ public final class MarkdownRenderer {
                 this.area = null;
             }
         }
+    }
+
+    /** One styled span of a highlighted code block. */
+    static final class CodeToken {
+
+        private final String text;
+        private final String style;
+
+        CodeToken(String textValue, String styleValue) {
+            this.text = textValue;
+            this.style = styleValue;
+        }
+
+        String getText() {
+            return this.text;
+        }
+
+        String getStyle() {
+            return this.style;
+        }
+    }
+
+    static final int MAX_HIGHLIGHT_TOKENS = 120;
+
+    private static final int CODE_NONE = 0;
+    private static final int CODE_JAVA = 1;
+    private static final int CODE_JSON = 2;
+    private static final int CODE_SQL = 3;
+    private static final int CODE_SHELL = 4;
+
+    private static final String STYLE_KEYWORD = "md-code-keyword";
+    private static final String STYLE_STRING = "md-code-string";
+    private static final String STYLE_COMMENT = "md-code-comment";
+    private static final String STYLE_NUMBER = "md-code-number";
+
+    private static final HashSet<String> JAVA_KEYWORDS = keywordSet(new String[] {
+        "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
+        "class", "const", "continue", "default", "do", "double", "else", "enum",
+        "extends", "final", "finally", "float", "for", "goto", "if", "implements",
+        "import", "instanceof", "int", "interface", "long", "native", "new",
+        "package", "private", "protected", "public", "return", "short", "static",
+        "strictfp", "super", "switch", "synchronized", "this", "throw", "throws",
+        "transient", "try", "void", "volatile", "while", "true", "false", "null"
+    });
+
+    private static final HashSet<String> JSON_KEYWORDS = keywordSet(new String[] {
+        "true", "false", "null"
+    });
+
+    private static final HashSet<String> SQL_KEYWORDS = keywordSet(new String[] {
+        "select", "from", "where", "insert", "into", "values", "update", "set",
+        "delete", "create", "table", "drop", "alter", "add", "index", "join",
+        "left", "right", "inner", "outer", "on", "group", "by", "order", "having",
+        "limit", "offset", "as", "and", "or", "not", "null", "is", "in", "like",
+        "between", "distinct", "union", "all", "count", "sum", "avg", "min", "max",
+        "primary", "key", "foreign", "references", "default"
+    });
+
+    private static final HashSet<String> SHELL_KEYWORDS = keywordSet(new String[] {
+        "if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case",
+        "esac", "function", "in", "echo", "export", "local", "return", "exit",
+        "cd", "source", "set", "unset", "read", "shift"
+    });
+
+    private static HashSet<String> keywordSet(String[] values) {
+        HashSet<String> set = new HashSet<String>();
+        for (int index = 0; index < values.length; index++) {
+            set.add(values[index]);
+        }
+        return set;
+    }
+
+    static boolean isHighlightable(String language) {
+        return codeKind(language) != CODE_NONE;
+    }
+
+    private static int codeKind(String language) {
+        if (language == null) {
+            return CODE_NONE;
+        }
+        String lower = language.toLowerCase(Locale.ROOT);
+        if ("java".equals(lower)) {
+            return CODE_JAVA;
+        }
+        if ("json".equals(lower)) {
+            return CODE_JSON;
+        }
+        if ("sql".equals(lower)) {
+            return CODE_SQL;
+        }
+        if ("sh".equals(lower) || "bash".equals(lower)
+                || "shell".equals(lower) || "zsh".equals(lower)) {
+            return CODE_SHELL;
+        }
+        return CODE_NONE;
+    }
+
+    /**
+     * Splits code into at most {@link #MAX_HIGHLIGHT_TOKENS} styled spans. The
+     * concatenation of every token always equals the input, so nothing is lost.
+     */
+    static List<CodeToken> highlight(String language, String code) {
+        ArrayList<CodeToken> tokens = new ArrayList<CodeToken>();
+        String source = code == null ? "" : code;
+        int kind = codeKind(language);
+        if (source.length() == 0) {
+            return tokens;
+        }
+        if (kind == CODE_NONE) {
+            addToken(tokens, source, null);
+            return tokens;
+        }
+        StringBuilder plain = new StringBuilder();
+        int index = 0;
+        int length = source.length();
+        while (index < length) {
+            if (tokens.size() >= MAX_HIGHLIGHT_TOKENS - 1) {
+                break;
+            }
+            char current = source.charAt(index);
+            if (supportsBlockComment(kind) && current == '/'
+                    && index + 1 < length && source.charAt(index + 1) == '*') {
+                flushPlain(tokens, plain);
+                int closing = source.indexOf("*/", index + 2);
+                int stop = closing < 0 ? length : closing + 2;
+                addToken(tokens, source.substring(index, stop), STYLE_COMMENT);
+                index = stop;
+                continue;
+            }
+            if (isLineComment(kind, source, index)) {
+                flushPlain(tokens, plain);
+                int newline = source.indexOf('\n', index);
+                int stop = newline < 0 ? length : newline;
+                addToken(tokens, source.substring(index, stop), STYLE_COMMENT);
+                index = stop;
+                continue;
+            }
+            if (isQuote(kind, current)) {
+                flushPlain(tokens, plain);
+                int stop = scanString(source, index, current);
+                addToken(tokens, source.substring(index, stop), STYLE_STRING);
+                index = stop;
+                continue;
+            }
+            if (Character.isDigit(current) && startsNumber(source, index)) {
+                flushPlain(tokens, plain);
+                int stop = scanNumber(source, index);
+                addToken(tokens, source.substring(index, stop), STYLE_NUMBER);
+                index = stop;
+                continue;
+            }
+            if (isWordStart(current)) {
+                int stop = index + 1;
+                while (stop < length && isWordPart(source.charAt(stop))) {
+                    stop++;
+                }
+                String word = source.substring(index, stop);
+                if (isKeyword(kind, word)) {
+                    flushPlain(tokens, plain);
+                    addToken(tokens, word, STYLE_KEYWORD);
+                } else {
+                    plain.append(word);
+                }
+                index = stop;
+                continue;
+            }
+            plain.append(current);
+            index++;
+        }
+        flushPlain(tokens, plain);
+        if (index < length) {
+            addToken(tokens, source.substring(index), null);
+        }
+        return tokens;
+    }
+
+    private static void addToken(ArrayList<CodeToken> tokens, String text, String style) {
+        if (text == null || text.length() == 0) {
+            return;
+        }
+        if (tokens.size() > 0) {
+            CodeToken last = tokens.get(tokens.size() - 1);
+            boolean sameStyle = last.getStyle() == null
+                ? style == null : last.getStyle().equals(style);
+            if (sameStyle || tokens.size() >= MAX_HIGHLIGHT_TOKENS) {
+                tokens.set(tokens.size() - 1,
+                    new CodeToken(last.getText() + text, last.getStyle()));
+                return;
+            }
+        }
+        tokens.add(new CodeToken(text, style));
+    }
+
+    private static void flushPlain(ArrayList<CodeToken> tokens, StringBuilder plain) {
+        if (plain.length() > 0) {
+            addToken(tokens, plain.toString(), null);
+            plain.setLength(0);
+        }
+    }
+
+    private static boolean supportsBlockComment(int kind) {
+        return kind == CODE_JAVA || kind == CODE_SQL;
+    }
+
+    private static boolean isLineComment(int kind, String source, int index) {
+        char current = source.charAt(index);
+        boolean hasNext = index + 1 < source.length();
+        if (kind == CODE_JAVA) {
+            return current == '/' && hasNext && source.charAt(index + 1) == '/';
+        }
+        if (kind == CODE_SQL) {
+            return current == '-' && hasNext && source.charAt(index + 1) == '-';
+        }
+        if (kind == CODE_SHELL) {
+            // A hash only starts a comment at the beginning of a word.
+            boolean wordStart = index == 0
+                || Character.isWhitespace(source.charAt(index - 1));
+            return current == '#' && wordStart;
+        }
+        return false;
+    }
+
+    private static boolean isQuote(int kind, char value) {
+        if (kind == CODE_JAVA || kind == CODE_SHELL) {
+            return value == '"' || value == '\'';
+        }
+        if (kind == CODE_JSON) {
+            return value == '"';
+        }
+        if (kind == CODE_SQL) {
+            return value == '\'';
+        }
+        return false;
+    }
+
+    private static int scanString(String source, int start, char quote) {
+        int index = start + 1;
+        while (index < source.length()) {
+            char current = source.charAt(index);
+            if (current == '\\' && index + 1 < source.length()) {
+                index += 2;
+                continue;
+            }
+            if (current == quote) {
+                if (quote == '\'' && index + 1 < source.length()
+                        && source.charAt(index + 1) == quote) {
+                    index += 2;
+                    continue;
+                }
+                return index + 1;
+            }
+            if (current == '\n') {
+                return index;
+            }
+            index++;
+        }
+        return source.length();
+    }
+
+    private static boolean startsNumber(String source, int index) {
+        return index == 0 || !isWordPart(source.charAt(index - 1));
+    }
+
+    private static int scanNumber(String source, int start) {
+        int index = start;
+        if (source.charAt(index) == '0' && index + 1 < source.length()
+                && (source.charAt(index + 1) == 'x' || source.charAt(index + 1) == 'X')) {
+            index += 2;
+            while (index < source.length() && isHexDigit(source.charAt(index))) {
+                index++;
+            }
+            return index;
+        }
+        while (index < source.length()) {
+            char current = source.charAt(index);
+            if (Character.isDigit(current) || current == '.' || current == '_') {
+                index++;
+            } else {
+                break;
+            }
+        }
+        if (index < source.length()
+                && (source.charAt(index) == 'e' || source.charAt(index) == 'E')) {
+            int exponent = index + 1;
+            if (exponent < source.length()
+                    && (source.charAt(exponent) == '+' || source.charAt(exponent) == '-')) {
+                exponent++;
+            }
+            if (exponent < source.length() && Character.isDigit(source.charAt(exponent))) {
+                index = exponent + 1;
+                while (index < source.length() && Character.isDigit(source.charAt(index))) {
+                    index++;
+                }
+            }
+        }
+        return index;
+    }
+
+    private static boolean isHexDigit(char value) {
+        return Character.isDigit(value)
+            || (value >= 'a' && value <= 'f') || (value >= 'A' && value <= 'F');
+    }
+
+    private static boolean isKeyword(int kind, String word) {
+        if (kind == CODE_JAVA) {
+            return JAVA_KEYWORDS.contains(word);
+        }
+        if (kind == CODE_JSON) {
+            return JSON_KEYWORDS.contains(word);
+        }
+        if (kind == CODE_SQL) {
+            return SQL_KEYWORDS.contains(word.toLowerCase(Locale.ROOT));
+        }
+        if (kind == CODE_SHELL) {
+            return SHELL_KEYWORDS.contains(word);
+        }
+        return false;
+    }
+
+    private static boolean isWordStart(char value) {
+        return Character.isLetter(value) || value == '_';
+    }
+
+    private static boolean isWordPart(char value) {
+        return Character.isLetterOrDigit(value) || value == '_';
     }
 
     private static String join(ArrayList<String> lines) {

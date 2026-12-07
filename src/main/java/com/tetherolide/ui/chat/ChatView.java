@@ -32,8 +32,10 @@ import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.markdown.MarkdownRenderer;
+import com.tetherolide.ui.models.ModelsView;
 import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.tool.ToolRegistry;
+import com.tetherolide.token.adapters.TokenizerAdapter;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -44,12 +46,16 @@ import javafx.event.Event;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.geometry.Side;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -61,6 +67,8 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.Tooltip;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.ContextMenuEvent;
@@ -73,6 +81,8 @@ import javafx.scene.layout.VBox;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 import javafx.stage.FileChooser;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 import javafx.util.Callback;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -81,6 +91,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -93,6 +104,17 @@ public class ChatView {
     private static final double SIDEBAR_WIDTH = 270;
     private static final double THREAD_WIDTH = 900;
     private static final double COMPOSER_WIDTH = 960;
+    private static final int MAX_SYSTEM_INSTRUCTION = 4000;
+    private static final int MAX_PREVIEW_DIMENSION = 480;
+    private static final long MAX_PREVIEW_BYTES = 8L * 1024L * 1024L;
+    private static final int MAX_ATTACHMENT_INDEX = 500;
+    private static final String SYSTEM_INSTRUCTION_KEY = "chat.systemInstruction";
+    private static final String BASE_SYSTEM_INSTRUCTION =
+        "You are Tetherolide, a helpful local-first assistant. "
+            + "Use clear Markdown and concise answers.";
+    private static final String FILTER_ALL = "All";
+    private static final String FILTER_PINNED = "Pinned";
+    private static final String FILTER_ARCHIVED = "Archived";
 
     private final AppState state;
     private final ConversationExporter exporter;
@@ -109,6 +131,7 @@ public class ChatView {
     private boolean hasEarlierMessages;
     private final ListView<String> conversationList = new ListView<String>(titles);
     private final TextField searchField = new TextField();
+    private final ComboBox<String> conversationFilter = new ComboBox<String>();
     private final VBox messages = new VBox(18);
     private final ScrollPane messageScroll = new ScrollPane();
     private final TextArea composer = new TextArea();
@@ -129,12 +152,21 @@ public class ChatView {
     private final Button savePresetButton = new Button("Save preset");
     private final Label streamingLabel = new Label("Thinking...");
     private final Button conversationsButton = new Button("Conversations");
+    private final Button contextButton = new Button("Context");
+    private final Button instructionButton = new Button("Instructions");
+    private final Button saveInstructionButton = new Button("Save instruction");
+    private final VBox contextPanel = new VBox(4);
+    private final VBox instructionPanel = new VBox(6);
+    private final TextArea systemInstructionField = new TextArea();
+    private final Label instructionStatus = Ui.status("");
+    private final HashMap<String, Attachment> imageAttachments = new HashMap<String, Attachment>();
     private final Button stopButton = new Button("Stop", AppIcons.create("stop"));
     private final Button sendButton = new Button("Send", AppIcons.create("send"));
     private final MenuButton moreButton = new MenuButton("More");
     private final MenuItem regenerateItem = new MenuItem("Regenerate last answer");
     private final MenuItem pinItem = new MenuItem("Pin / unpin conversation");
     private final MenuItem archiveItem = new MenuItem("Archive conversation");
+    private final MenuItem compareModelsItem = new MenuItem("Compare models");
     private final MenuItem exportItem = new MenuItem("Export conversation (JSON)");
     private final MenuItem importItem = new MenuItem("Import conversation (JSON)");
     private SplitPane rootPane;
@@ -161,6 +193,8 @@ public class ChatView {
     private volatile String pendingModelId;
     private volatile String pendingText;
     private volatile boolean pendingToolsSupported;
+    private volatile ContextReport lastContextReport;
+    private String appliedSystemInstruction = "";
 
     public ChatView(AppState stateValue) {
         this.state = stateValue;
@@ -172,6 +206,13 @@ public class ChatView {
         searchField.getStyleClass().add("search-field");
         searchField.setPromptText("Search conversations");
         searchField.textProperty().addListener(new SearchTextListener());
+        conversationFilter.getItems().add(FILTER_ALL);
+        conversationFilter.getItems().add(FILTER_PINNED);
+        conversationFilter.getItems().add(FILTER_ARCHIVED);
+        conversationFilter.getSelectionModel().select(0);
+        conversationFilter.getStyleClass().add("combo-box");
+        conversationFilter.getSelectionModel().selectedIndexProperty()
+            .addListener(new ConversationFilterListener());
         conversationList.getStyleClass().add("conversation-list");
         conversationList.setCellFactory(new ConversationCellFactory());
         conversationList.getSelectionModel().selectedIndexProperty()
@@ -210,13 +251,41 @@ public class ChatView {
         moreButton.getItems().add(regenerateItem);
         moreButton.getItems().add(pinItem);
         moreButton.getItems().add(archiveItem);
+        moreButton.getItems().add(compareModelsItem);
         moreButton.getItems().add(exportItem);
         moreButton.getItems().add(importItem);
         regenerateItem.setOnAction(new RegenerateLastHandler());
         pinItem.setOnAction(new PinHandler());
         archiveItem.setOnAction(new ArchiveHandler());
+        compareModelsItem.setOnAction(new CompareModelsHandler());
         exportItem.setOnAction(new ExportHandler());
         importItem.setOnAction(new ImportHandler());
+
+        contextButton.getStyleClass().add("ghost-button");
+        contextButton.setOnAction(new ToggleContextHandler());
+        FocusSupport.install(contextButton, "Show the last context snapshot");
+        instructionButton.getStyleClass().add("ghost-button");
+        instructionButton.setOnAction(new ToggleInstructionHandler());
+        FocusSupport.install(instructionButton, "Edit the system instruction");
+        contextPanel.setPadding(new Insets(10, 14, 10, 14));
+        contextPanel.setVisible(false);
+        contextPanel.setManaged(false);
+        instructionPanel.setPadding(new Insets(10, 14, 10, 14));
+        instructionPanel.setVisible(false);
+        instructionPanel.setManaged(false);
+        systemInstructionField.setWrapText(true);
+        systemInstructionField.setPrefRowCount(3);
+        systemInstructionField.setMaxHeight(120);
+        systemInstructionField.setPromptText(
+            "Extra instructions sent with every message in this conversation.");
+        saveInstructionButton.getStyleClass().add("subtle-button");
+        saveInstructionButton.setOnAction(new SaveInstructionHandler());
+        FocusSupport.install(saveInstructionButton, "Save the system instruction");
+        HBox instructionActions = new HBox(8, saveInstructionButton, instructionStatus);
+        instructionActions.setAlignment(Pos.CENTER_LEFT);
+        instructionPanel.getChildren().add(new Label("System instruction"));
+        instructionPanel.getChildren().add(systemInstructionField);
+        instructionPanel.getChildren().add(instructionActions);
         FocusSupport.install(sendButton, "Send message");
         FocusSupport.install(stopButton, "Stop response");
         FocusSupport.install(moreButton, "More conversation actions");
@@ -254,6 +323,7 @@ public class ChatView {
         FocusSupport.install(newChat, "New chat");
         box.getChildren().add(heading);
         box.getChildren().add(searchField);
+        box.getChildren().add(conversationFilter);
         box.getChildren().add(newChat);
         box.getChildren().add(conversationList);
         VBox.setVgrow(conversationList, Priority.ALWAYS);
@@ -281,6 +351,8 @@ public class ChatView {
         header.getChildren().add(Ui.spacer());
         header.getChildren().add(accountChip);
         header.getChildren().add(modelChip);
+        header.getChildren().add(contextButton);
+        header.getChildren().add(instructionButton);
         header.getChildren().add(moreButton);
 
         Button attach = new Button("", AppIcons.create("attach"));
@@ -311,7 +383,8 @@ public class ChatView {
         HBox composerWrapper = new HBox(composerBox);
         composerWrapper.setAlignment(Pos.CENTER);
 
-        VBox center = new VBox(header, messageScroll, composerWrapper);
+        VBox center = new VBox(header, contextPanel, instructionPanel, messageScroll,
+            composerWrapper);
         VBox.setVgrow(messageScroll, Priority.ALWAYS);
         showEmptyState();
         return center;
@@ -381,6 +454,16 @@ public class ChatView {
         MessageActions menu = new MessageActions(messageText, previousUserText,
             previousUserId, assistant);
         card.setOnContextMenuRequested(new MessageMenuHandler(menu));
+        card.setFocusTraversable(true);
+        FocusSupport.track(card);
+        // A visible button keeps the same menu reachable from the keyboard.
+        Button more = new Button("More");
+        more.getStyleClass().add("ghost-button");
+        FocusSupport.install(more, "Message actions");
+        more.setOnAction(new ShowMessageMenuHandler(menu, more));
+        HBox actions = new HBox(more);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        card.getChildren().add(actions);
     }
 
     private ArrayList<String> extractAttachmentNames(String text) {
@@ -436,7 +519,7 @@ public class ChatView {
         if (names.size() > 0) {
             HBox chips = new HBox(6);
             for (int index = 0; index < names.size(); index++) {
-                chips.getChildren().add(Ui.chip(names.get(index)));
+                chips.getChildren().add(attachmentChip(names.get(index)));
             }
             card.getChildren().add(chips);
         }
@@ -500,6 +583,34 @@ public class ChatView {
         activeUserId = null;
     }
 
+    /** Image attachments become keyboard-reachable preview buttons; others stay chips. */
+    private Node attachmentChip(String name) {
+        Attachment attachment = imageAttachments.get(name);
+        if (attachment != null && isImageMediaType(attachment.getMediaType())) {
+            Button chip = new Button(name);
+            chip.getStyleClass().add("chip");
+            chip.setOnAction(new InspectAttachmentHandler(attachment));
+            FocusSupport.install(chip, "Preview image " + name);
+            return chip;
+        }
+        return Ui.chip(name);
+    }
+
+    static boolean isImageMediaType(String mediaType) {
+        return mediaType != null
+            && mediaType.toLowerCase(Locale.ROOT).startsWith("image/");
+    }
+
+    static String formatBytes(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        if (bytes < 1024L * 1024L) {
+            return (bytes / 1024L) + " KB";
+        }
+        return String.format(Locale.ROOT, "%.1f MB", Double.valueOf(bytes / (1024.0 * 1024.0)));
+    }
+
     private void addPendingAttachment(String name, UUID attachmentId) {
         synchronized (pendingAttachmentIds) {
             pendingAttachmentNames.add(name);
@@ -507,15 +618,52 @@ public class ChatView {
         }
     }
 
-    private void linkPendingAttachments(ChatMessage message) {
+    private void linkPendingAttachments(ChatMessage message, String text) {
         synchronized (pendingAttachmentIds) {
-            for (int index = 0; index < pendingAttachmentIds.size(); index++) {
+            List<UUID> linked = reconcileAttachmentIds(text, pendingAttachmentNames,
+                pendingAttachmentIds);
+            for (int index = 0; index < linked.size(); index++) {
                 // The reference text is already in the message; this keeps the file alive.
-                state.getAttachments().addReference(message.getId(), pendingAttachmentIds.get(index));
+                state.getAttachments().addReference(message.getId(), linked.get(index));
             }
             pendingAttachmentIds.clear();
             pendingAttachmentNames.clear();
         }
+    }
+
+    /**
+     * Matches surviving {@code [attached: name]} markers to pending ids in order, so an
+     * edited or deleted marker can never keep a dead attachment referenced.
+     */
+    static List<UUID> reconcileAttachmentIds(String text, List<String> names, List<UUID> ids) {
+        ArrayList<UUID> linked = new ArrayList<UUID>();
+        if (text == null || names == null || ids == null) {
+            return linked;
+        }
+        int limit = Math.min(names.size(), ids.size());
+        boolean[] used = new boolean[limit];
+        String marker = "[attached: ";
+        int from = 0;
+        while (true) {
+            int start = text.indexOf(marker, from);
+            if (start < 0) {
+                break;
+            }
+            int end = text.indexOf(']', start + marker.length());
+            if (end < 0) {
+                break;
+            }
+            String name = text.substring(start + marker.length(), end).trim();
+            from = end + 1;
+            for (int index = 0; index < limit; index++) {
+                if (!used[index] && name.equals(names.get(index))) {
+                    used[index] = true;
+                    linked.add(ids.get(index));
+                    break;
+                }
+            }
+        }
+        return linked;
     }
 
     private void addToolRow(String text) {
@@ -531,15 +679,31 @@ public class ChatView {
         titles.clear();
         conversationIds.clear();
         conversationIndexById.clear();
-        String needle = query == null ? "" : query.trim().toLowerCase();
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String filter = conversationFilter.getValue();
         for (int index = 0; index < cachedConversations.size(); index++) {
             Conversation conversation = cachedConversations.get(index);
-            if (titleMatches(lowerTitles.get(index), needle)) {
+            if (conversationMatchesFilter(conversation, filter, lowerTitles.get(index), needle)) {
                 conversationIndexById.put(conversation.getId(), Integer.valueOf(titles.size()));
                 titles.add(conversation.getTitle());
                 conversationIds.add(conversation.getId());
             }
         }
+    }
+
+    /** Combines the All/Pinned/Archived choice with the title search. */
+    static boolean conversationMatchesFilter(Conversation conversation, String filter,
+                                             String lowerTitle, String needleLower) {
+        if (conversation == null || !titleMatches(lowerTitle, needleLower)) {
+            return false;
+        }
+        if (FILTER_PINNED.equals(filter)) {
+            return conversation.isPinned();
+        }
+        if (FILTER_ARCHIVED.equals(filter)) {
+            return conversation.isArchived();
+        }
+        return true;
     }
 
     /** Rebuilds the id and lowercase-title indexes whenever the conversation cache changes. */
@@ -686,6 +850,404 @@ public class ChatView {
         }
     }
 
+    private class ToggleContextHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            boolean show = !contextPanel.isVisible();
+            contextPanel.setVisible(show);
+            contextPanel.setManaged(show);
+            if (show) {
+                renderContextPanel();
+            }
+        }
+    }
+
+    private class ToggleInstructionHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            boolean show = !instructionPanel.isVisible();
+            instructionPanel.setVisible(show);
+            instructionPanel.setManaged(show);
+            if (show) {
+                systemInstructionField.requestFocus();
+            }
+        }
+    }
+
+    private class ConversationFilterListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            applyFilter(searchField.getText());
+        }
+    }
+
+    private void renderContextPanel() {
+        contextPanel.getChildren().clear();
+        Label heading = new Label("Context snapshot");
+        heading.getStyleClass().add("section-label");
+        contextPanel.getChildren().add(heading);
+        ContextReport report = lastContextReport;
+        if (report == null) {
+            contextPanel.getChildren().add(Ui.muted(
+                "The next message will show its context breakdown."));
+            return;
+        }
+        for (int index = 0; index < report.size(); index++) {
+            Label row = new Label(report.labelAt(index) + ": ~"
+                + report.countAt(index) + " tokens");
+            row.getStyleClass().add("list-subtitle");
+            contextPanel.getChildren().add(row);
+        }
+        Label totals = new Label("Prefix: ~" + report.getPrefixTokens()
+            + " | Total: ~" + report.getTotalTokens()
+            + " | " + report.getMessageCount() + " messages, "
+            + report.getDroppedMessages() + " dropped");
+        totals.getStyleClass().add("list-subtitle");
+        totals.setWrapText(true);
+        contextPanel.getChildren().add(totals);
+        Label exactness = Ui.muted(report.isExact()
+            ? "Counts reported as exact by the provider." : "Counts are tokenizer estimates.");
+        contextPanel.getChildren().add(exactness);
+    }
+
+    /** Read-only per-component token estimates derived from the last assembled snapshot. */
+    static final class ContextReport {
+
+        private final String[] labels;
+        private final long[] counts;
+        private final long prefixTokens;
+        private final long totalTokens;
+        private final int droppedMessages;
+        private final int messageCount;
+        private final boolean exact;
+
+        ContextReport(String[] labelValues, long[] countValues, long prefixValue,
+                      long totalValue, int droppedValue, int messageCountValue,
+                      boolean exactValue) {
+            this.labels = new String[labelValues.length];
+            System.arraycopy(labelValues, 0, this.labels, 0, labelValues.length);
+            this.counts = new long[countValues.length];
+            System.arraycopy(countValues, 0, this.counts, 0, countValues.length);
+            this.prefixTokens = prefixValue;
+            this.totalTokens = totalValue;
+            this.droppedMessages = droppedValue;
+            this.messageCount = messageCountValue;
+            this.exact = exactValue;
+        }
+
+        int size() {
+            return this.labels.length;
+        }
+
+        String labelAt(int index) {
+            return this.labels[index];
+        }
+
+        long countAt(int index) {
+            return this.counts[index];
+        }
+
+        long getPrefixTokens() {
+            return this.prefixTokens;
+        }
+
+        long getTotalTokens() {
+            return this.totalTokens;
+        }
+
+        int getDroppedMessages() {
+            return this.droppedMessages;
+        }
+
+        int getMessageCount() {
+            return this.messageCount;
+        }
+
+        boolean isExact() {
+            return this.exact;
+        }
+    }
+
+    static ContextReport contextReport(ContextSnapshot snapshot, TokenizerAdapter adapter,
+                                       String system, String workspace, String tools,
+                                       String summary, List<RetrievedItem> retrieved,
+                                       List<ChatMessage> history, String input) {
+        String[] labels = new String[] {
+            "System", "Workspace", "Tools", "Summary", "Retrieved", "History",
+            "Current input"
+        };
+        long[] counts = new long[labels.length];
+        counts[0] = tokenCount(adapter, system);
+        counts[1] = tokenCount(adapter, workspace);
+        counts[2] = tokenCount(adapter, tools);
+        counts[3] = tokenCount(adapter, summary);
+        long retrievedTokens = 0L;
+        if (retrieved != null) {
+            for (int index = 0; index < retrieved.size(); index++) {
+                RetrievedItem item = retrieved.get(index);
+                if (item != null) {
+                    retrievedTokens += tokenCount(adapter, item.getText());
+                }
+            }
+        }
+        counts[4] = retrievedTokens;
+        long historyTokens = 0L;
+        int historyEnd = history == null ? 0 : history.size();
+        // The current input is the last stored turn; count it once, under its own row.
+        if (historyEnd > 0 && input != null
+                && input.equals(history.get(historyEnd - 1).getText())) {
+            historyEnd--;
+        }
+        for (int index = 0; index < historyEnd; index++) {
+            ChatMessage message = history.get(index);
+            if (message != null) {
+                historyTokens += tokenCount(adapter, message.getText());
+            }
+        }
+        counts[5] = historyTokens;
+        counts[6] = tokenCount(adapter, input);
+        return new ContextReport(labels, counts, snapshot.getPrefixTokens(),
+            snapshot.getTotalTokens(), snapshot.getDroppedMessages(),
+            snapshot.getMessages().size(), snapshot.isCountsExact());
+    }
+
+    private static long tokenCount(TokenizerAdapter adapter, String text) {
+        if (adapter == null || text == null || text.length() == 0) {
+            return 0L;
+        }
+        return adapter.count(text).getCount();
+    }
+
+    private class UpdateContextReport implements Runnable {
+        private final ContextReport report;
+
+        UpdateContextReport(ContextReport value) {
+            this.report = value;
+        }
+
+        public void run() {
+            if (contextPanel.isVisible()) {
+                renderContextPanel();
+            }
+        }
+    }
+
+    private class PopulateSystemInstruction implements Runnable {
+        private final String value;
+
+        PopulateSystemInstruction(String value) {
+            this.value = value == null ? "" : value;
+        }
+
+        public void run() {
+            appliedSystemInstruction = this.value;
+            systemInstructionField.setText(this.value);
+        }
+    }
+
+    private class SaveInstructionHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String problem = systemInstructionProblem(systemInstructionField.getText());
+            if (problem != null) {
+                Ui.setStatusError(instructionStatus, problem);
+                return;
+            }
+            String value = systemInstructionField.getText() == null
+                ? "" : systemInstructionField.getText().trim();
+            saveInstructionButton.setDisable(true);
+            Ui.setStatus(instructionStatus, "Saving...");
+            submitBackground(new SaveSystemInstructionTask(value));
+        }
+    }
+
+    private class SaveSystemInstructionTask implements Runnable {
+        private final String value;
+
+        SaveSystemInstructionTask(String value) {
+            this.value = value;
+        }
+
+        public void run() {
+            try {
+                state.getSettings().put(SYSTEM_INSTRUCTION_KEY, this.value);
+                Platform.runLater(new SystemInstructionSaved(this.value, null));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new SystemInstructionSaved(this.value,
+                    message == null ? error.toString() : message));
+            }
+        }
+    }
+
+    private class SystemInstructionSaved implements Runnable {
+        private final String value;
+        private final String error;
+
+        SystemInstructionSaved(String value, String error) {
+            this.value = value;
+            this.error = error;
+        }
+
+        public void run() {
+            saveInstructionButton.setDisable(false);
+            if (this.error != null) {
+                Ui.setStatusError(instructionStatus,
+                    "Could not save instruction: " + this.error);
+                return;
+            }
+            appliedSystemInstruction = this.value;
+            Ui.setStatusSuccess(instructionStatus, "Instruction saved.");
+        }
+    }
+
+    /** Returns a user-facing problem, or null when the instruction is safe to store. */
+    static String systemInstructionProblem(String value) {
+        String text = value == null ? "" : value.trim();
+        if (text.length() > MAX_SYSTEM_INSTRUCTION) {
+            return "System instruction must be " + MAX_SYSTEM_INSTRUCTION
+                + " characters or fewer.";
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (looksLikeSecret(lower)) {
+            return "Remove credentials or secrets before saving a system instruction.";
+        }
+        return null;
+    }
+
+    private static boolean looksLikeSecret(String lower) {
+        return containsSecretToken(lower, "sk-") || lower.indexOf("api_key") >= 0
+            || lower.indexOf("api-key") >= 0 || lower.indexOf("apikey") >= 0
+            || lower.indexOf("password=") >= 0 || lower.indexOf("secret=") >= 0
+            || lower.indexOf("bearer ") >= 0 || lower.indexOf("-----begin") >= 0;
+    }
+
+    private static boolean containsSecretToken(String lower, String token) {
+        int index = lower.indexOf(token);
+        while (index >= 0) {
+            if (index == 0 || !Character.isLetterOrDigit(lower.charAt(index - 1))) {
+                return true;
+            }
+            index = lower.indexOf(token, index + 1);
+        }
+        return false;
+    }
+
+    private class InspectAttachmentHandler implements EventHandler<ActionEvent> {
+        private final Attachment attachment;
+
+        InspectAttachmentHandler(Attachment value) {
+            this.attachment = value;
+        }
+
+        public void handle(ActionEvent event) {
+            submitBackground(new InspectAttachmentTask(this.attachment));
+        }
+    }
+
+    private class InspectAttachmentTask implements Runnable {
+        private final Attachment attachment;
+
+        InspectAttachmentTask(Attachment value) {
+            this.attachment = value;
+        }
+
+        public void run() {
+            String name = this.attachment.getFileName();
+            if (!isImageMediaType(this.attachment.getMediaType())) {
+                Platform.runLater(new PreviewFailed("Not an image attachment."));
+                return;
+            }
+            try {
+                Path path = state.getAttachments().open(this.attachment.getId());
+                if (path == null || !Files.isRegularFile(path)) {
+                    Platform.runLater(new PreviewFailed("The attachment file is missing."));
+                    return;
+                }
+                long size = Files.size(path);
+                if (size > MAX_PREVIEW_BYTES) {
+                    Platform.runLater(new PreviewFailed(
+                        "The image is larger than " + formatBytes(MAX_PREVIEW_BYTES) + "."));
+                    return;
+                }
+                // Requested bounds cap the decoded size; preserveRatio never upscales layout.
+                Image image = new Image(path.toUri().toString(),
+                    MAX_PREVIEW_DIMENSION, MAX_PREVIEW_DIMENSION, true, true);
+                if (image.isError() || image.getWidth() <= 0 || image.getHeight() <= 0) {
+                    Platform.runLater(new PreviewFailed("The image could not be decoded."));
+                    return;
+                }
+                Platform.runLater(new ShowImagePreview(name, image, size));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new PreviewFailed(
+                    message == null ? error.toString() : message));
+            }
+        }
+    }
+
+    private class ShowImagePreview implements Runnable {
+        private final String name;
+        private final Image image;
+        private final long size;
+
+        ShowImagePreview(String name, Image image, long size) {
+            this.name = name;
+            this.image = image;
+            this.size = size;
+        }
+
+        public void run() {
+            if (rootPane == null || rootPane.getScene() == null) {
+                return;
+            }
+            ImageView view = new ImageView(this.image);
+            view.setPreserveRatio(true);
+            view.setFitWidth(Math.min(MAX_PREVIEW_DIMENSION, this.image.getWidth()));
+            Label info = new Label(this.name + "  |  " + (int) this.image.getWidth() + "x"
+                + (int) this.image.getHeight() + "  |  " + formatBytes(this.size));
+            info.getStyleClass().add("label-muted");
+            VBox content = new VBox(8, view, info);
+            Dialog<Void> dialog = new Dialog<Void>();
+            ThemeManager.install(dialog, ChatView.this.state);
+            dialog.setTitle("Image preview");
+            dialog.getDialogPane().setContent(content);
+            dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+            dialog.show();
+        }
+    }
+
+    private class PreviewFailed implements Runnable {
+        private final String message;
+
+        PreviewFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            addToolRow("Could not preview image: " + this.message);
+        }
+    }
+
+    private class CompareModelsHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            openModelComparison();
+        }
+    }
+
+    private void openModelComparison() {
+        if (rootPane == null || rootPane.getScene() == null) {
+            addToolRow("Open a provider account first to compare models.");
+            return;
+        }
+        Stage stage = new Stage();
+        stage.initOwner(rootPane.getScene().getWindow());
+        stage.initModality(Modality.WINDOW_MODAL);
+        ModelsView view = new ModelsView(state);
+        Scene scene = new Scene(view.root(), 1040, 760);
+        ThemeManager.install(scene, state);
+        stage.setScene(scene);
+        stage.setTitle("Model comparison");
+        stage.show();
+    }
+
     private ProviderAccount selectedAccount() {
         int index = accountBox.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= accountList.size()) {
@@ -733,7 +1295,7 @@ public class ChatView {
         cancelRequested.set(false);
         setStreaming(true);
         submitBackground(new SendTask(account, modelId, text, aware, isNew, true,
-            toolsSupported));
+            toolsSupported, appliedSystemInstruction));
     }
 
     private void regenerate(UUID userMessageId, String previousUserText) {
@@ -786,7 +1348,7 @@ public class ChatView {
         setStreaming(true);
         // The branch already holds the prompt, so no user message is appended here.
         submitBackground(new SendTask(account, modelId, text, aware, false, false,
-            pendingToolsSupported));
+            pendingToolsSupported, appliedSystemInstruction));
     }
 
     private void cancel() {
@@ -863,11 +1425,54 @@ public class ChatView {
             List<ProviderAccount> accounts = state.getProviders().listAccounts();
             Platform.runLater(new PopulateAccounts(accounts));
             try {
+                String instruction = state.getSettings().get(SYSTEM_INSTRUCTION_KEY, "");
+                Platform.runLater(new PopulateSystemInstruction(instruction));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load instruction: "
+                    + error.getMessage()));
+            }
+            try {
+                List<Attachment> attachments = state.getAttachments().list();
+                Platform.runLater(new PopulateAttachmentIndex(attachments));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load attachments: "
+                    + error.getMessage()));
+            }
+            try {
                 List<PromptPreset> presets = state.getPromptPresets().load();
                 Platform.runLater(new PopulatePresets(presets));
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not load presets: "
                     + error.getMessage()));
+            }
+        }
+    }
+
+    /** Caches image metadata by file name so historical markers stay inspectable. */
+    private class PopulateAttachmentIndex implements Runnable {
+        private final List<Attachment> attachments;
+
+        PopulateAttachmentIndex(List<Attachment> value) {
+            this.attachments = value;
+        }
+
+        public void run() {
+            imageAttachments.clear();
+            if (this.attachments == null) {
+                return;
+            }
+            for (int index = 0; index < this.attachments.size(); index++) {
+                if (imageAttachments.size() >= MAX_ATTACHMENT_INDEX) {
+                    break;
+                }
+                Attachment attachment = this.attachments.get(index);
+                if (!isImageMediaType(attachment.getMediaType())) {
+                    continue;
+                }
+                // Markers carry only a file name, so the first attachment with that name wins.
+                if (!imageAttachments.containsKey(attachment.getFileName())) {
+                    imageAttachments.put(attachment.getFileName(), attachment);
+                }
             }
         }
     }
@@ -1349,10 +1954,11 @@ public class ChatView {
         private final boolean isNew;
         private final boolean appendUser;
         private final boolean toolsSupported;
+        private final String customInstruction;
 
         SendTask(ProviderAccount accountValue, String modelValue, String textValue,
                  ToolAwareListener listenerValue, boolean newValue, boolean appendUserValue,
-                 boolean toolsSupportedValue) {
+                 boolean toolsSupportedValue, String customInstructionValue) {
             this.account = accountValue;
             this.modelId = modelValue;
             this.text = textValue;
@@ -1360,6 +1966,8 @@ public class ChatView {
             this.isNew = newValue;
             this.appendUser = appendUserValue;
             this.toolsSupported = toolsSupportedValue;
+            this.customInstruction = customInstructionValue == null
+                ? "" : customInstructionValue;
         }
 
         public void run() {
@@ -1379,7 +1987,7 @@ public class ChatView {
                     activeUserId = userMessage.getId();
                     Platform.runLater(new TrackLastUser(userMessage.getId()));
                     Platform.runLater(new AppendThreadMessage(userMessage, conversation.getId()));
-                    linkPendingAttachments(userMessage);
+                    linkPendingAttachments(userMessage, text);
                 }
 
                 InferenceRequest request = new InferenceRequest();
@@ -1389,8 +1997,12 @@ public class ChatView {
                 request.setStreaming(true);
                 request.setMaxTokens(4096);
                 request.setCachePrefix(true);
-                request.setSystemInstruction("You are Tetherolide, a helpful local-first assistant. "
-                    + "Use clear Markdown and concise answers.");
+                String systemInstruction = BASE_SYSTEM_INSTRUCTION;
+                if (this.customInstruction.length() > 0) {
+                    systemInstruction = BASE_SYSTEM_INSTRUCTION + "\n\n"
+                        + this.customInstruction;
+                }
+                request.setSystemInstruction(systemInstruction);
                 List<ChatMessage> history = state.getConversations()
                     .messages(conversation.getId(), PAGE_SIZE, Long.MAX_VALUE);
                 ContextBuilder builder = new ContextBuilder(state.getTokenizers(), modelId);
@@ -1403,19 +2015,27 @@ public class ChatView {
                 ContextRetriever retriever = new ContextRetriever(
                     new ContextRetriever.SearchServiceSource(state.getSearch()));
                 List<RetrievedItem> retrieved = retriever.retrieve(text, history);
-                ContextSnapshot context = builder.build(request.getSystemInstruction(), "", "",
-                    summary, retrieved, history, 32000);
-                request.setSystemInstruction(context.getPrefix());
-                for (int index = 0; index < context.getMessages().size(); index++) {
-                    request.getMessages().add(requestMessage(context.getMessages().get(index), history));
-                }
+                String toolsJson = "";
                 ProviderAdapter adapter = state.getProviders().adapter(account);
                 ToolRegistry tools = null;
                 String workspace = state.getWorkspace().toRealPath().toString();
                 if (toolsSupported) {
                     tools = state.toolsFor(workspace);
-                    request.setToolsJson(ChatToolRunner.toolSchemas(tools, adapter));
+                    toolsJson = ChatToolRunner.toolSchemas(tools, adapter);
                 }
+                ContextSnapshot context = builder.build(systemInstruction, "", toolsJson,
+                    summary, retrieved, history, 32000);
+                request.setSystemInstruction(context.getPrefix());
+                if (toolsJson.length() > 0) {
+                    request.setToolsJson(toolsJson);
+                }
+                for (int index = 0; index < context.getMessages().size(); index++) {
+                    request.getMessages().add(requestMessage(context.getMessages().get(index), history));
+                }
+                ContextReport report = contextReport(context, builder.adapter(),
+                    systemInstruction, "", toolsJson, summary, retrieved, history, text);
+                lastContextReport = report;
+                Platform.runLater(new UpdateContextReport(report));
                 ChatToolRunner runner = new ChatToolRunner();
                 ApprovalHandler approvals = new ChatApprovalHandler(state, cancelRequested);
                 final UUID conversationId = conversation.getId();
@@ -1581,8 +2201,7 @@ public class ChatView {
                 }
                 Attachment attachment = state.getAttachments()
                     .store(path, path.getFileName().toString(), mediaType);
-                Platform.runLater(new AppendAttachment(path.getFileName().toString(),
-                    attachment.getId()));
+                Platform.runLater(new AppendAttachment(attachment));
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not attach file: " + error.getMessage()));
             }
@@ -1590,18 +2209,21 @@ public class ChatView {
     }
 
     private class AppendAttachment implements Runnable {
-        private final String fileName;
-        private final UUID attachmentId;
+        private final Attachment attachment;
 
-        AppendAttachment(String nameValue, UUID idValue) {
-            this.fileName = nameValue;
-            this.attachmentId = idValue;
+        AppendAttachment(Attachment value) {
+            this.attachment = value;
         }
 
         public void run() {
-            addPendingAttachment(fileName, attachmentId);
+            addPendingAttachment(this.attachment.getFileName(), this.attachment.getId());
+            if (isImageMediaType(this.attachment.getMediaType())
+                    && !imageAttachments.containsKey(this.attachment.getFileName())
+                    && imageAttachments.size() < MAX_ATTACHMENT_INDEX) {
+                imageAttachments.put(this.attachment.getFileName(), this.attachment);
+            }
             // The marker travels with the message text, so the model sees it.
-            composer.appendText(" [attached: " + fileName + "] ");
+            composer.appendText(" [attached: " + this.attachment.getFileName() + "] ");
             composer.requestFocus();
         }
     }
@@ -1846,6 +2468,20 @@ public class ChatView {
         }
     }
 
+    private class ShowMessageMenuHandler implements EventHandler<ActionEvent> {
+        private final ContextMenu menu;
+        private final Node anchor;
+
+        ShowMessageMenuHandler(ContextMenu menuValue, Node anchorValue) {
+            this.menu = menuValue;
+            this.anchor = anchorValue;
+        }
+
+        public void handle(ActionEvent event) {
+            this.menu.show(this.anchor, Side.BOTTOM, 0, 0);
+        }
+    }
+
     private class MessageMenuHandler implements EventHandler<ContextMenuEvent> {
         private final ContextMenu menu;
 
@@ -1922,6 +2558,7 @@ public class ChatView {
             boolean next = !conversation.isPinned();
             conversation.setPinned(next);
             submitBackground(new UpdateFlagTask(conversation.getId(), next, true));
+            applyFilter(searchField.getText());
             addToolRow(next ? "Conversation pinned." : "Conversation unpinned.");
         }
     }
@@ -1935,6 +2572,7 @@ public class ChatView {
             }
             conversation.setArchived(true);
             submitBackground(new UpdateFlagTask(conversation.getId(), true, false));
+            applyFilter(searchField.getText());
             addToolRow("Conversation archived.");
         }
     }
