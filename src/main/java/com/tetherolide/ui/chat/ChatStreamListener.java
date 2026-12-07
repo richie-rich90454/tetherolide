@@ -15,6 +15,7 @@ public class ChatStreamListener implements StreamListener {
     private final Runnable updateCallback;
     private volatile TokenUsage usage;
     private volatile String error;
+    private volatile String finishReason;
     private volatile boolean complete;
     private volatile boolean truncated;
     private int deliveredLength;
@@ -26,6 +27,10 @@ public class ChatStreamListener implements StreamListener {
     public void onChunk(InferenceChunk chunk) {
         if (chunk == null) {
             return;
+        }
+        String reported = chunk.getFinishReason();
+        if (reported != null && reported.length() > 0) {
+            finishReason = reported;
         }
         String type = chunk.getType();
         if (InferenceChunk.DELTA.equals(type)) {
@@ -117,6 +122,10 @@ public class ChatStreamListener implements StreamListener {
 
     public String getError() {
         return error;
+    }
+
+    public String getFinishReason() {
+        return finishReason;
     }
 
     public boolean isComplete() {

@@ -123,6 +123,7 @@ public class ChatView {
     private static final long MAX_ATTACHMENT_BYTES = 64L * 1024L * 1024L;
     private static final int PAGE_CARDS = 5;
     private static final String SYSTEM_INSTRUCTION_KEY = "chat.systemInstruction";
+    private static final String PROMPT_TEMPLATES_KEY = "chat.promptTemplates";
     private static final String BASE_SYSTEM_INSTRUCTION =
         "You are Tetherolide, a helpful local-first assistant. "
             + "Use clear Markdown and concise answers.";
@@ -169,10 +170,19 @@ public class ChatView {
     private final ComboBox<String> accountBox = new ComboBox<String>();
     private final ComboBox<String> modelBox = new ComboBox<String>();
     private final ComboBox<String> presetBox = new ComboBox<String>();
+    private final ComboBox<String> templateBox = new ComboBox<String>();
+    private final TextField tagFilterField = new TextField();
     private final CheckBox workspaceTools = new CheckBox("Tools");
     private final ArrayList<ProviderAccount> accountList = new ArrayList<ProviderAccount>();
     private final ArrayList<ModelDescriptor> modelList = new ArrayList<ModelDescriptor>();
     private final ArrayList<PromptPreset> presetList = new ArrayList<PromptPreset>();
+    private final ArrayList<PromptTemplates.PromptTemplate> templateList =
+        new ArrayList<PromptTemplates.PromptTemplate>();
+    private final HashMap<UUID, MessageMetadata> messageMetadata =
+        new HashMap<UUID, MessageMetadata>();
+    private MessageMetadata pendingAssistantMetadata;
+    private long answerStartedAt;
+    private String activeModelId = "";
     private final ArrayList<String> pendingAttachmentNames = new ArrayList<String>();
     private final ArrayList<UUID> pendingAttachmentIds = new ArrayList<UUID>();
     private final Label chatTitle = new Label("New conversation");
@@ -182,6 +192,8 @@ public class ChatView {
     private final Label statusLine = Ui.status("");
     private final Button savePresetButton = new Button("Save preset");
     private final Button deletePresetButton = new Button("Delete preset");
+    private final Button saveTemplateButton = new Button("Save template");
+    private final Button deleteTemplateButton = new Button("Delete template");
     private final Label streamingLabel = new Label("Thinking...");
     private final Button conversationsButton = new Button("Conversations");
     private final Button contextButton = new Button("Context");
@@ -197,6 +209,8 @@ public class ChatView {
     private final Button sendButton = new Button("Send", AppIcons.create("send"));
     private final MenuButton moreButton = new MenuButton("More");
     private final MenuItem regenerateItem = new MenuItem("Regenerate last answer");
+    private final MenuItem regenerateWithModelItem = new MenuItem("Regenerate with model...");
+    private final MenuItem editTagsItem = new MenuItem("Edit tags...");
     private final MenuItem pinItem = new MenuItem("Pin / unpin conversation");
     private final MenuItem archiveItem = new MenuItem("Archive conversation");
     private final MenuItem newCollectionItem = new MenuItem("New collection");
@@ -221,6 +235,7 @@ public class ChatView {
     private boolean streamFinalized = true;
     private boolean updatingPresets;
     private String lastPresetName = "";
+    private String lastTemplateName = "";
     private String activeUserPrompt = "";
     private volatile UUID activeUserId;
     private UUID lastUserId;
@@ -290,6 +305,14 @@ public class ChatView {
         presetBox.setAccessibleText("Prompt preset");
         presetBox.getSelectionModel().selectedIndexProperty()
             .addListener(new PresetSelectionListener());
+        templateBox.setPromptText("Template");
+        templateBox.setAccessibleText("Prompt template");
+        templateBox.getSelectionModel().selectedIndexProperty()
+            .addListener(new TemplateSelectionListener());
+        tagFilterField.getStyleClass().add("search-field");
+        tagFilterField.setPromptText("Filter by tag");
+        tagFilterField.setAccessibleText("Filter conversations by tag");
+        tagFilterField.textProperty().addListener(new TagFilterListener());
         threadSearchField.getStyleClass().add("search-field");
         threadSearchField.setPromptText("Search this conversation");
         threadSearchField.setAccessibleText("Search this conversation");
@@ -317,8 +340,10 @@ public class ChatView {
         moreButton.setTooltip(new Tooltip("Conversation actions"));
         moreButton.setOnShowing(new MoreMenuOpening());
         moreButton.getItems().add(regenerateItem);
+        moreButton.getItems().add(regenerateWithModelItem);
         moreButton.getItems().add(pinItem);
         moreButton.getItems().add(archiveItem);
+        moreButton.getItems().add(editTagsItem);
         moreButton.getItems().add(newCollectionItem);
         moreButton.getItems().add(moveToCollectionItem);
         moreButton.getItems().add(deleteCollectionItem);
@@ -328,8 +353,10 @@ public class ChatView {
         moreButton.getItems().add(exportTextItem);
         moreButton.getItems().add(importItem);
         regenerateItem.setOnAction(new RegenerateLastHandler());
+        regenerateWithModelItem.setOnAction(new RegenerateWithModelHandler());
         pinItem.setOnAction(new PinHandler());
         archiveItem.setOnAction(new ArchiveHandler());
+        editTagsItem.setOnAction(new EditTagsHandler());
         newCollectionItem.setOnAction(new NewCollectionHandler());
         moveToCollectionItem.setOnAction(new MoveToCollectionHandler());
         deleteCollectionItem.setOnAction(new DeleteCollectionHandler());
@@ -404,6 +431,7 @@ public class ChatView {
         box.getChildren().add(searchField);
         box.getChildren().add(conversationFilter);
         box.getChildren().add(collectionFilter);
+        box.getChildren().add(tagFilterField);
         box.getChildren().add(newChat);
         box.getChildren().add(conversationList);
         box.getChildren().add(loadMoreButton);
@@ -466,6 +494,15 @@ public class ChatView {
         FocusSupport.install(deletePresetButton, "Delete prompt preset");
         bar.getChildren().add(savePresetButton);
         bar.getChildren().add(deletePresetButton);
+        bar.getChildren().add(templateBox);
+        saveTemplateButton.getStyleClass().add("ghost-button");
+        saveTemplateButton.setOnAction(new SaveTemplateHandler());
+        FocusSupport.install(saveTemplateButton, "Save prompt template");
+        deleteTemplateButton.getStyleClass().add("ghost-button");
+        deleteTemplateButton.setOnAction(new DeleteTemplateHandler());
+        FocusSupport.install(deleteTemplateButton, "Delete prompt template");
+        bar.getChildren().add(saveTemplateButton);
+        bar.getChildren().add(deleteTemplateButton);
         bar.getChildren().add(attach);
         bar.getChildren().add(Ui.spacer());
         bar.getChildren().add(streamingLabel);
@@ -638,6 +675,7 @@ public class ChatView {
         UUID messageId = message == null ? null : message.getId();
         attachMessageActions(card, text, null, null, false, messageId,
             stripAttachmentMarkers(text));
+        appendMetadataRow(card, metadataFor(message));
         messageScroll.setVvalue(1.0);
         refreshThreadSearchIfActive();
     }
@@ -656,7 +694,7 @@ public class ChatView {
             } else if (MessagePart.DOCUMENT.equals(part.getType())
                     || MessagePart.AUDIO.equals(part.getType())
                     || MessagePart.VIDEO.equals(part.getType())) {
-                card.getChildren().add(Ui.chip(MessageParts.describe(part)));
+                card.getChildren().add(mediaPartNode(part));
             }
         }
     }
@@ -677,6 +715,43 @@ public class ChatView {
             return chip;
         }
         return Ui.chip(MessageParts.describe(part));
+    }
+
+    /** Non-image media becomes a typed chip; text documents also offer a bounded preview. */
+    private Node mediaPartNode(MessagePart part) {
+        VBox box = new VBox(4);
+        box.getChildren().add(Ui.chip(AttachmentParts.chipText(part)));
+        if (!AttachmentParts.hasPreview(part)) {
+            return box;
+        }
+        Label body = Ui.muted(AttachmentParts.previewText(part.getText(),
+            AttachmentParts.MAX_PREVIEW_CHARS));
+        body.setVisible(false);
+        body.setManaged(false);
+        Button toggle = new Button("Preview");
+        toggle.getStyleClass().add("ghost-button");
+        toggle.setOnAction(new AttachmentPreviewHandler(toggle, body));
+        FocusSupport.install(toggle, "Preview document text");
+        box.getChildren().add(toggle);
+        box.getChildren().add(body);
+        return box;
+    }
+
+    private class AttachmentPreviewHandler implements EventHandler<ActionEvent> {
+        private final Button toggle;
+        private final Label body;
+
+        AttachmentPreviewHandler(Button toggleValue, Label bodyValue) {
+            this.toggle = toggleValue;
+            this.body = bodyValue;
+        }
+
+        public void handle(ActionEvent event) {
+            boolean showing = !this.body.isVisible();
+            this.body.setVisible(showing);
+            this.body.setManaged(showing);
+            this.toggle.setText(showing ? "Hide preview" : "Preview");
+        }
     }
 
     private Label addAssistantCard(String text) {
@@ -712,6 +787,11 @@ public class ChatView {
 
     private void addAssistantMarkdownCard(String text, String previousUserText,
                                           UUID previousUserId) {
+        addAssistantMarkdownCard(text, previousUserText, previousUserId, null);
+    }
+
+    private void addAssistantMarkdownCard(String text, String previousUserText,
+                                          UUID previousUserId, ChatMessage stored) {
         Label placeholder = addAssistantCard("");
         VBox card = (VBox) placeholder.getParent();
         int index = card.getChildren().indexOf(placeholder);
@@ -724,6 +804,7 @@ public class ChatView {
         }
         card.setAccessibleText("Tetherolide: " + (text == null ? "" : text));
         attachMessageActions(card, text, previousUserText, previousUserId, true, null, null);
+        appendMetadataRow(card, metadataFor(stored));
         refreshThreadSearchIfActive();
     }
 
@@ -743,6 +824,7 @@ public class ChatView {
             }
             card.setAccessibleText("Tetherolide: " + text);
             attachMessageActions(card, text, activeUserPrompt, activeUserId, true, null, null);
+            appendMetadataRow(card, pendingAssistantMetadata);
         }
         activeCard = null;
         activeBubble = null;
@@ -777,6 +859,56 @@ public class ChatView {
             return (bytes / 1024L) + " KB";
         }
         return String.format(Locale.ROOT, "%.1f MB", Double.valueOf(bytes / (1024.0 * 1024.0)));
+    }
+
+    /** Collapsible metadata keeps model, usage, latency, and finish reason out of the way. */
+    private void appendMetadataRow(VBox card, MessageMetadata meta) {
+        if (card == null || meta == null) {
+            return;
+        }
+        String text = meta.format();
+        if (text.length() == 0) {
+            return;
+        }
+        Label detail = Ui.muted(text);
+        detail.setVisible(false);
+        detail.setManaged(false);
+        Button toggle = new Button("Details");
+        toggle.getStyleClass().add("ghost-button");
+        toggle.setOnAction(new MetadataToggleHandler(toggle, detail));
+        FocusSupport.install(toggle, "Show message metadata");
+        HBox row = new HBox(toggle);
+        row.setAlignment(Pos.CENTER_RIGHT);
+        card.getChildren().add(row);
+        card.getChildren().add(detail);
+    }
+
+    private MessageMetadata metadataFor(ChatMessage message) {
+        if (message == null) {
+            return null;
+        }
+        MessageMetadata known = messageMetadata.get(message.getId());
+        if (known != null) {
+            return known;
+        }
+        return new MessageMetadata("", message.getCreatedAt(), 0L, 0L, 0L, 0L, "");
+    }
+
+    private class MetadataToggleHandler implements EventHandler<ActionEvent> {
+        private final Button toggle;
+        private final Label detail;
+
+        MetadataToggleHandler(Button toggleValue, Label detailValue) {
+            this.toggle = toggleValue;
+            this.detail = detailValue;
+        }
+
+        public void handle(ActionEvent event) {
+            boolean showing = !this.detail.isVisible();
+            this.detail.setVisible(showing);
+            this.detail.setManaged(showing);
+            this.toggle.setText(showing ? "Hide details" : "Details");
+        }
     }
 
     private void addPendingAttachment(String name, UUID attachmentId) {
@@ -850,9 +982,11 @@ public class ChatView {
         conversationIndexById.clear();
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String filter = conversationFilter.getValue();
+        String tag = tagFilterField.getText();
         for (int index = 0; index < cachedConversations.size(); index++) {
             Conversation conversation = cachedConversations.get(index);
-            if (conversationMatchesFilter(conversation, filter, lowerTitles.get(index), needle)) {
+            if (conversationMatchesFilter(conversation, filter, lowerTitles.get(index), needle)
+                    && ConversationTags.matchesTagFilter(conversation, tag)) {
                 conversationIndexById.put(conversation.getId(), Integer.valueOf(titles.size()));
                 titles.add(conversation.getTitle());
                 conversationIds.add(conversation.getId());
@@ -992,6 +1126,8 @@ public class ChatView {
         boolean canRegenerate = hasConversation && lastUserId != null
             && lastUserPrompt.length() > 0;
         regenerateItem.setDisable(busy || !canRegenerate);
+        regenerateWithModelItem.setDisable(busy || !canRegenerate);
+        editTagsItem.setDisable(!hasConversation);
         pinItem.setDisable(!hasConversation);
         archiveItem.setDisable(!hasConversation);
         moveToCollectionItem.setDisable(!hasConversation || collectionList.size() == 0);
@@ -1493,6 +1629,8 @@ public class ChatView {
         activeCard = (VBox) answerFlow.getParent();
         activeUserPrompt = text;
         lastUserPrompt = text;
+        activeModelId = modelId;
+        answerStartedAt = System.currentTimeMillis();
 
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
         ToolAwareListener aware = new ToolAwareListener(listener);
@@ -1506,6 +1644,11 @@ public class ChatView {
     }
 
     private void regenerate(UUID userMessageId, String previousUserText) {
+        regenerate(userMessageId, previousUserText, null);
+    }
+
+    /** Same branch-preserving regeneration, optionally with a model other than the selection. */
+    private void regenerate(UUID userMessageId, String previousUserText, String modelOverride) {
         if (previousUserText.length() == 0 || userMessageId == null) {
             addToolRow("Nothing to regenerate here.");
             return;
@@ -1516,7 +1659,8 @@ public class ChatView {
         }
         Conversation conversation = current;
         ProviderAccount account = selectedAccount();
-        String modelId = selectedModelId();
+        String modelId = modelOverride == null || modelOverride.length() == 0
+            ? selectedModelId() : modelOverride;
         boolean toolsSupported = selectedModelSupportsTools();
         if (conversation == null || account == null || modelId == null) {
             addToolRow("Select a conversation, account, and model first.");
@@ -1547,6 +1691,8 @@ public class ChatView {
         activeCard = (VBox) answerFlow.getParent();
         activeUserPrompt = text;
         activeUserId = lastUserId;
+        activeModelId = modelId;
+        answerStartedAt = System.currentTimeMillis();
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
         ToolAwareListener aware = new ToolAwareListener(listener);
         activeListener = listener;
@@ -1587,6 +1733,17 @@ public class ChatView {
         activeHandle = null;
         setStreaming(false);
         updateUsageStatus(usage);
+        long latency = answerStartedAt > 0
+            ? System.currentTimeMillis() - answerStartedAt : 0L;
+        answerStartedAt = 0L;
+        MessageMetadata meta = new MessageMetadata(activeModelId, System.currentTimeMillis(),
+            usage == null ? 0L : usage.getPromptTokens(),
+            usage == null ? 0L : usage.getCompletionTokens(),
+            usage == null ? 0L : usage.getCachedTokens(), latency,
+            MessageMetadata.finishReason(failed, listener.isTruncated(),
+                listener.getFinishReason()));
+        // Failed answers are not stored, so their metadata must not attach to a later one.
+        pendingAssistantMetadata = failed ? null : meta;
         if (failed) {
             statusLine.setAccessibleText("Response failed. See the thread for details.");
             // The error stays visible in the answer bubble instead of becoming Markdown.
@@ -1654,6 +1811,14 @@ public class ChatView {
                 Platform.runLater(new PopulatePresets(presets));
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not load presets: "
+                    + error.getMessage()));
+            }
+            try {
+                String templatesJson = state.getSettings().get(PROMPT_TEMPLATES_KEY, "");
+                Platform.runLater(new PopulateTemplates(
+                    PromptTemplates.decode(templatesJson)));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not load templates: "
                     + error.getMessage()));
             }
         }
@@ -1740,6 +1905,126 @@ public class ChatView {
                 Platform.runLater(new PopulatePresets(presets));
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not save preset: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class PopulateTemplates implements Runnable {
+        private final List<PromptTemplates.PromptTemplate> templates;
+
+        PopulateTemplates(List<PromptTemplates.PromptTemplate> value) {
+            this.templates = value;
+        }
+
+        public void run() {
+            templateList.clear();
+            if (this.templates != null) {
+                templateList.addAll(this.templates);
+            }
+            templateBox.setItems(FXCollections.observableArrayList(
+                PromptTemplates.names(templateList)));
+            templateBox.getSelectionModel().select(-1);
+        }
+    }
+
+    private class TemplateSelectionListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            int index = newValue == null ? -1 : newValue.intValue();
+            if (index < 0 || index >= templateList.size()) {
+                return;
+            }
+            PromptTemplates.PromptTemplate template = templateList.get(index);
+            lastTemplateName = template.getName();
+            composer.setText(template.getPrompt());
+            systemInstructionField.setText(template.getInstruction());
+            // Applying takes effect for the next message without a second Save click.
+            appliedSystemInstruction = template.getInstruction().trim();
+            composer.requestFocus();
+            // Clearing lets the same template be chosen again and refill the fields.
+            templateBox.getSelectionModel().clearSelection();
+        }
+    }
+
+    private class SaveTemplateHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            String instruction = systemInstructionField.getText() == null
+                ? "" : systemInstructionField.getText();
+            String prompt = composer.getText().trim();
+            TextInputDialog dialog = new TextInputDialog();
+            ThemeManager.install(dialog, state);
+            dialog.setTitle("Save template");
+            dialog.setHeaderText("Name this instruction + prompt template");
+            String name = dialog.showAndWait().orElse("").trim();
+            String problem = PromptTemplates.problem(name, instruction, prompt);
+            if (problem != null) {
+                addToolRow(problem);
+                return;
+            }
+            submitBackground(new SaveTemplateTask(
+                new PromptTemplates.PromptTemplate(name, instruction, prompt)));
+        }
+    }
+
+    private class SaveTemplateTask implements Runnable {
+        private final PromptTemplates.PromptTemplate template;
+
+        SaveTemplateTask(PromptTemplates.PromptTemplate value) {
+            this.template = value;
+        }
+
+        public void run() {
+            try {
+                ArrayList<PromptTemplates.PromptTemplate> existing =
+                    PromptTemplates.decode(state.getSettings()
+                        .get(PROMPT_TEMPLATES_KEY, ""));
+                ArrayList<PromptTemplates.PromptTemplate> updated =
+                    PromptTemplates.upsert(existing, this.template);
+                state.getSettings().put(PROMPT_TEMPLATES_KEY,
+                    PromptTemplates.encode(updated));
+                Platform.runLater(new PopulateTemplates(updated));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not save template: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class DeleteTemplateHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            int index = templateBox.getSelectionModel().getSelectedIndex();
+            String name = lastTemplateName;
+            if (index >= 0 && index < templateList.size()) {
+                name = templateList.get(index).getName();
+            }
+            if (name.length() == 0) {
+                addToolRow("Select a template to delete.");
+                return;
+            }
+            submitBackground(new DeleteTemplateTask(name));
+        }
+    }
+
+    private class DeleteTemplateTask implements Runnable {
+        private final String name;
+
+        DeleteTemplateTask(String value) {
+            this.name = value;
+        }
+
+        public void run() {
+            try {
+                ArrayList<PromptTemplates.PromptTemplate> existing =
+                    PromptTemplates.decode(state.getSettings()
+                        .get(PROMPT_TEMPLATES_KEY, ""));
+                ArrayList<PromptTemplates.PromptTemplate> updated =
+                    PromptTemplates.remove(existing, this.name);
+                state.getSettings().put(PROMPT_TEMPLATES_KEY,
+                    PromptTemplates.encode(updated));
+                Platform.runLater(new PopulateTemplates(updated));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not delete template: "
                     + error.getMessage()));
             }
         }
@@ -2013,7 +2298,8 @@ public class ChatView {
                 }
             } else if ("assistant".equals(role)) {
                 if (!addTypedToolMessage(message, previousUserText, previousUserId)) {
-                    addAssistantMarkdownCard(message.getText(), previousUserText, previousUserId);
+                    addAssistantMarkdownCard(message.getText(), previousUserText,
+                        previousUserId, message);
                 }
             } else {
                 String text = message.getText();
@@ -2101,7 +2387,8 @@ public class ChatView {
             for (int index = 0; index < parts.size(); index++) {
                 ToolMessageContent.Part part = parts.get(index);
                 if ("text".equals(part.getType())) {
-                    addAssistantMarkdownCard(part.getContent(), previousUserText, previousUserId);
+                    addAssistantMarkdownCard(part.getContent(), previousUserText,
+                        previousUserId, message);
                     continue;
                 }
                 VBox card = new VBox(6);
@@ -2523,6 +2810,8 @@ public class ChatView {
                     // The bubble is already on screen; only the window bookkeeping changes.
                     Platform.runLater(new AppendThreadMessage(stored, conversation.getId()));
                     Platform.runLater(new MarkUnread(this.answerConversationId));
+                } else {
+                    Platform.runLater(new ClearPendingMetadata());
                 }
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not save response: "
@@ -2565,6 +2854,16 @@ public class ChatView {
             if (conversationId.equals(threadConversationId)) {
                 threadMessages.add(message);
             }
+            if (pendingAssistantMetadata != null && "assistant".equals(message.getRole())) {
+                messageMetadata.put(message.getId(), pendingAssistantMetadata);
+                pendingAssistantMetadata = null;
+            }
+        }
+    }
+
+    private class ClearPendingMetadata implements Runnable {
+        public void run() {
+            pendingAssistantMetadata = null;
         }
     }
 
@@ -2669,6 +2968,37 @@ public class ChatView {
         }
     }
 
+    private class RegenerateWithModelHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            if (lastUserId == null || lastUserPrompt.length() == 0) {
+                addToolRow("Nothing to regenerate here.");
+                return;
+            }
+            ArrayList<String> ids = new ArrayList<String>();
+            for (int index = 0; index < modelBox.getItems().size(); index++) {
+                String id = modelBox.getItems().get(index);
+                if (id != null && !id.startsWith("(")) {
+                    ids.add(id);
+                }
+            }
+            if (ids.size() == 0) {
+                addToolRow("Discover a model first.");
+                return;
+            }
+            String initial = selectedModelId();
+            ChoiceDialog<String> dialog = new ChoiceDialog<String>(
+                initial == null ? ids.get(0) : initial, ids);
+            ThemeManager.install(dialog, state);
+            dialog.setTitle("Regenerate with model");
+            dialog.setHeaderText("The previous answer is kept in the original branch.");
+            String chosen = dialog.showAndWait().orElse("");
+            if (chosen.length() == 0) {
+                return;
+            }
+            regenerate(lastUserId, lastUserPrompt, chosen);
+        }
+    }
+
     private class AttachHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             if (rootPane == null || rootPane.getScene() == null) {
@@ -2728,6 +3058,13 @@ public class ChatView {
         }
     }
 
+    private class TagFilterListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            applyFilter(searchField.getText());
+        }
+    }
+
     private class AccountSelectionListener implements ChangeListener<Number> {
         public void changed(ObservableValue<? extends Number> source,
                             Number oldValue, Number newValue) {
@@ -2773,6 +3110,12 @@ public class ChatView {
             presetBox.setManaged(!compact);
             savePresetButton.setVisible(!compact);
             savePresetButton.setManaged(!compact);
+            templateBox.setVisible(!compact);
+            templateBox.setManaged(!compact);
+            saveTemplateButton.setVisible(!compact);
+            saveTemplateButton.setManaged(!compact);
+            deleteTemplateButton.setVisible(!compact);
+            deleteTemplateButton.setManaged(!compact);
             usageLabel.setVisible(!compact);
             usageLabel.setManaged(!compact);
             boolean narrow = width < NARROW_WIDTH;
@@ -3078,6 +3421,86 @@ public class ChatView {
             conversation.setArchived(next);
             submitBackground(new UpdateFlagTask(conversation.getId(), next, false));
             addToolRow(next ? "Conversation archived." : "Conversation unarchived.");
+        }
+    }
+
+    private class EditTagsHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            Conversation conversation = current;
+            if (conversation == null) {
+                addToolRow("No conversation to tag.");
+                return;
+            }
+            ArrayList<String> existing =
+                ConversationTags.tagsOf(conversation.getMetadataJson());
+            TextInputDialog dialog = new TextInputDialog(
+                ConversationTags.summarize(existing));
+            ThemeManager.install(dialog, state);
+            dialog.setTitle("Conversation tags");
+            dialog.setHeaderText("Comma-separated tags (leave blank to remove all)");
+            String input = dialog.showAndWait().orElse(null);
+            if (input == null) {
+                return;
+            }
+            submitBackground(new SaveTagsTask(copyConversation(conversation),
+                ConversationTags.parse(input)));
+        }
+    }
+
+    /** Detached copy so the background save never mutates the object the sidebar reads. */
+    private static Conversation copyConversation(Conversation source) {
+        Conversation copy = new Conversation();
+        copy.setId(source.getId());
+        copy.setMode(source.getMode());
+        copy.setTitle(source.getTitle());
+        copy.setCreatedAt(source.getCreatedAt());
+        copy.setUpdatedAt(source.getUpdatedAt());
+        copy.setPinned(source.isPinned());
+        copy.setArchived(source.isArchived());
+        copy.setMetadataJson(source.getMetadataJson());
+        return copy;
+    }
+
+    private class SaveTagsTask implements Runnable {
+        private final Conversation conversation;
+        private final ArrayList<String> tags;
+
+        SaveTagsTask(Conversation conversationValue, ArrayList<String> tagsValue) {
+            this.conversation = conversationValue;
+            this.tags = tagsValue;
+        }
+
+        public void run() {
+            try {
+                this.conversation.setMetadataJson(ConversationTags.withTags(
+                    this.conversation.getMetadataJson(), this.tags));
+                this.conversation.setUpdatedAt(System.currentTimeMillis());
+                state.getConversations().save(this.conversation);
+                Platform.runLater(new TagsSaved(this.conversation, this.tags));
+            } catch (Exception error) {
+                Platform.runLater(new AddToolEvent("Could not save tags: "
+                    + error.getMessage()));
+            }
+        }
+    }
+
+    private class TagsSaved implements Runnable {
+        private final Conversation conversation;
+        private final ArrayList<String> tags;
+
+        TagsSaved(Conversation conversationValue, ArrayList<String> tagsValue) {
+            this.conversation = conversationValue;
+            this.tags = tagsValue;
+        }
+
+        public void run() {
+            Conversation cached = conversationById.get(this.conversation.getId());
+            if (cached != null) {
+                cached.setMetadataJson(this.conversation.getMetadataJson());
+            }
+            applyFilter(searchField.getText());
+            addToolRow(this.tags.size() == 0
+                ? "Tags cleared." : "Tags: " + ConversationTags.summarize(this.tags));
         }
     }
 
