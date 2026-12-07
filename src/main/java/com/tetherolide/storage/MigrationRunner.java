@@ -167,7 +167,7 @@ public final class MigrationRunner {
 
     private List<CreatedObject> existingObjects(Connection connection, MigrationScript script)
             throws SQLException {
-        List<String> statements = this.splitStatements(script.sql());
+        List<String> statements = MigrationRunner.splitStatements(script.sql());
         ArrayList<CreatedObject> existing = new ArrayList<CreatedObject>();
         for (int index = 0; index < statements.size(); index++) {
             CreatedObject object = createdObject(statements.get(index));
@@ -280,7 +280,7 @@ public final class MigrationRunner {
     }
 
     private void apply(Database database, MigrationScript script) {
-        List<String> statements = this.splitStatements(script.sql());
+        List<String> statements = MigrationRunner.splitStatements(script.sql());
         WriteTransaction transaction = null;
         try {
             transaction = new WriteTransaction(database);
@@ -367,12 +367,40 @@ public final class MigrationRunner {
         return statement;
     }
 
-    private List<String> splitStatements(String sql) {
+    /** Splits a script on top-level semicolons, ignoring comments and quoted text. */
+    static List<String> splitStatements(String sql) {
         ArrayList<String> statements = new ArrayList<String>();
         StringBuilder current = new StringBuilder();
         boolean inQuote = false;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
         for (int index = 0; index < sql.length(); index++) {
             char character = sql.charAt(index);
+            char next = index + 1 < sql.length() ? sql.charAt(index + 1) : '\0';
+            if (inLineComment) {
+                if (character == '\n') {
+                    inLineComment = false;
+                    current.append(character);
+                }
+                continue;
+            }
+            if (inBlockComment) {
+                if (character == '*' && next == '/') {
+                    inBlockComment = false;
+                    index++;
+                }
+                continue;
+            }
+            if (!inQuote && character == '-' && next == '-') {
+                inLineComment = true;
+                index++;
+                continue;
+            }
+            if (!inQuote && character == '/' && next == '*') {
+                inBlockComment = true;
+                index++;
+                continue;
+            }
             if (character == '\'') {
                 if (inQuote && index + 1 < sql.length() && sql.charAt(index + 1) == '\'') {
                     current.append(character);
