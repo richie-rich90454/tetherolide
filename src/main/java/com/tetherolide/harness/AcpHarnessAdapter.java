@@ -2,16 +2,27 @@ package com.tetherolide.harness;
 
 import com.tetherolide.mcp.McpJson;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Client for the Agent Client Protocol over stdio JSON-RPC. */
-public class AcpHarnessAdapter implements HarnessAdapter {
+public class AcpHarnessAdapter implements HarnessAdapter, InspectableHarness,
+        ApprovalHarness, ArtifactHarness {
+
+    private static final int MAX_PENDING_APPROVALS = 32;
+    private static final int MAX_ARTIFACTS = 64;
 
     private final String executable;
     private final String arguments;
     private final JsonRpcTransport transport;
     private final Map<String, String> sessions = new HashMap<String, String>();
+    private final Map<String, HarnessSessionInfo> sessionInfo =
+        new HashMap<String, HarnessSessionInfo>();
+    private final ArrayList<HarnessApproval> pending = new ArrayList<HarnessApproval>();
+    private final ArrayList<HarnessArtifact> artifacts = new ArrayList<HarnessArtifact>();
+    private int approvalCounter;
 
     public AcpHarnessAdapter(String executableValue, String argumentsValue) {
         this.executable = executableValue;
@@ -26,6 +37,12 @@ public class AcpHarnessAdapter implements HarnessAdapter {
         descriptor.setVersion("1");
         descriptor.setExperimental(false);
         descriptor.setAvailable(!executable.isEmpty());
+        descriptor.setStreaming(Boolean.TRUE);
+        descriptor.setTools(Boolean.TRUE);
+        descriptor.setApprovals(Boolean.TRUE);
+        descriptor.setArtifacts(Boolean.TRUE);
+        descriptor.setSessions(Boolean.TRUE);
+        descriptor.setStructuredEvents(Boolean.TRUE);
         return descriptor;
     }
 
@@ -39,29 +56,160 @@ public class AcpHarnessAdapter implements HarnessAdapter {
         String result = transport.request("session/new", params, 30);
         String sessionId = McpJson.field(result, "sessionId");
         sessions.put(sessionId, workspace);
+        HarnessSessionInfo info = new HarnessSessionInfo(sessionId);
+        info.setWorkspace(workspace);
+        info.setState("created");
+        sessionInfo.put(sessionId, info);
         return sessionId;
     }
 
     public void submit(String sessionId, String prompt, HarnessListener listener) throws Exception {
-        final HarnessListener target = listener;
-        transport.setNotificationHandler(new NotificationHandler() {
-            public void onNotification(String method, String paramsJson) {
-                target.onEvent(method, paramsJson);
-            }
-        });
+        transport.setNotificationHandler(new AcpNotificationHandler(listener, sessionId));
         String params = "{\"sessionId\":" + McpJson.quote(sessionId)
             + ",\"prompt\":[{\"type\":\"text\",\"text\":" + McpJson.quote(prompt) + "}]}";
-        String result = transport.request("session/prompt", params, 600);
+        String result;
+        try {
+            result = transport.request("session/prompt", params, 600);
+        } catch (IOException error) {
+            listener.onError(error.getMessage() == null ? "ACP request failed" : error.getMessage());
+            throw error;
+        }
         String stopReason = McpJson.field(result, "stopReason");
+        updateState(sessionId, stopReason.length() == 0 ? "end_turn" : stopReason);
         listener.onComplete(stopReason.length() == 0 ? "end_turn" : stopReason);
     }
 
     public void cancel(String sessionId) throws Exception {
         transport.notify("session/cancel", "{\"sessionId\":" + McpJson.quote(sessionId) + "}");
+        updateState(sessionId, "cancelled");
     }
 
     public void terminate(String sessionId) throws Exception {
         sessions.remove(sessionId);
+        sessionInfo.remove(sessionId);
         transport.close();
+    }
+
+    public HarnessSessionInfo inspectSession(String sessionId) throws Exception {
+        HarnessSessionInfo info = sessionInfo.get(sessionId);
+        if (info == null) {
+            info = new HarnessSessionInfo(sessionId);
+        }
+        return info;
+    }
+
+    public List<HarnessApproval> pendingApprovals() {
+        synchronized (pending) {
+            return new ArrayList<HarnessApproval>(pending);
+        }
+    }
+
+    public void resolveApproval(String sessionId, String approvalId, boolean approved,
+                                String feedback) throws Exception {
+        HarnessApproval match = null;
+        synchronized (pending) {
+            for (int index = 0; index < pending.size(); index++) {
+                if (pending.get(index).getId().equals(approvalId)) {
+                    match = pending.get(index);
+                }
+            }
+        }
+        if (match == null) {
+            throw new IOException("Unknown ACP approval: " + approvalId);
+        }
+        throw new IOException(TRANSPORT_GAP);
+    }
+
+    public List<HarnessArtifact> artifacts(String sessionId) throws Exception {
+        synchronized (artifacts) {
+            return new ArrayList<HarnessArtifact>(artifacts);
+        }
+    }
+
+    private void updateState(String sessionId, String state) {
+        HarnessSessionInfo info = sessionInfo.get(sessionId);
+        if (info != null) {
+            info.setState(state);
+        }
+    }
+
+    private void record(HarnessEvent event, String sessionId) {
+        HarnessSessionInfo info = sessionInfo.get(sessionId);
+        if (info != null) {
+            info.setLastEvent(event.getMethod());
+        }
+        if (event.isApproval()) {
+            recordApproval(event, sessionId);
+        }
+        if (event.getKind().equals(HarnessEvent.KIND_TOOL)
+                || event.getKind().equals(HarnessEvent.KIND_RESULT)) {
+            recordArtifact(event);
+        }
+    }
+
+    private void recordApproval(HarnessEvent event, String sessionId) {
+        String id = event.getRequestId();
+        synchronized (pending) {
+            if (id.length() == 0) {
+                approvalCounter++;
+                id = "acp-approval-" + approvalCounter;
+            }
+            if (pending.size() < MAX_PENDING_APPROVALS) {
+                pending.add(new HarnessApproval(id, sessionId, event.getKind(),
+                    event.getToolName(), event.getPayloadJson()));
+            }
+        }
+    }
+
+    private void recordArtifact(HarnessEvent event) {
+        String payload = event.getPayloadJson();
+        String location = McpJson.field(payload, "path");
+        if (location.length() == 0) {
+            location = McpJson.field(payload, "uri");
+        }
+        if (location.length() == 0) {
+            return;
+        }
+        synchronized (artifacts) {
+            if (artifacts.size() >= MAX_ARTIFACTS) {
+                return;
+            }
+            HarnessArtifact artifact = new HarnessArtifact(
+                "acp-artifact-" + (artifacts.size() + 1), location);
+            artifact.setLocation(location);
+            artifact.setMediaType(McpJson.field(payload, "mimeType"));
+            artifacts.add(artifact);
+        }
+    }
+
+    private static final String TRANSPORT_GAP =
+        "ACP permission response is unavailable: JsonRpcTransport drops the JSON-RPC "
+        + "request id and cannot write a response. Required transport support: deliver "
+        + "{\"id\":...,\"method\":...,\"params\":...} to the handler, and add public "
+        + "methods respond(String id, String resultJson) and respondError(String id, "
+        + "int code, String message).";
+
+    private class AcpNotificationHandler implements NotificationHandler {
+
+        private final HarnessListener listener;
+        private final String sessionId;
+
+        AcpNotificationHandler(HarnessListener listenerValue, String sessionIdValue) {
+            this.listener = listenerValue;
+            this.sessionId = sessionIdValue;
+        }
+
+        public void onNotification(String method, String paramsJson) {
+            HarnessEvent event = HarnessEvent.from(method, paramsJson);
+            record(event, sessionId);
+            listener.onEvent(method, paramsJson);
+            if (listener instanceof TypedHarnessListener) {
+                ((TypedHarnessListener) listener).onTypedEvent(event);
+            }
+            if (event.isError()) {
+                String text = event.getText();
+                listener.onError(text.length() == 0 ? paramsJson : text);
+            }
+        }
     }
 }
