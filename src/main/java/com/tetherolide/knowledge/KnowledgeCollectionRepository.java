@@ -34,7 +34,6 @@ public final class KnowledgeCollectionRepository {
     private final Object cacheLock = new Object();
     private final HashMap<String, Integer> countCache = new HashMap<String, Integer>();
     private long cacheVersion;
-    private volatile boolean schemaReady;
 
     public KnowledgeCollectionRepository(Database database) {
         if (database == null) {
@@ -189,7 +188,6 @@ public final class KnowledgeCollectionRepository {
         Connection connection = null;
         try {
             connection = this.database.connection();
-            this.ensureSchema(connection);
             PreparedStatement statement = prepare(connection,
                 "SELECT id, name, created_at, updated_at FROM knowledge_collections "
                 + "ORDER BY name, id LIMIT ? OFFSET ?");
@@ -290,7 +288,6 @@ public final class KnowledgeCollectionRepository {
         Connection connection = null;
         try {
             connection = this.database.connection();
-            this.ensureSchema(connection);
             PreparedStatement statement = prepare(connection, sql);
             try {
                 int parameter = bindFilters(statement, collectionId, terms, tag, 1);
@@ -340,7 +337,6 @@ public final class KnowledgeCollectionRepository {
         Connection connection = null;
         try {
             connection = this.database.connection();
-            this.ensureSchema(connection);
             PreparedStatement statement = prepare(connection,
                 "SELECT c.id, c.name, c.created_at, c.updated_at FROM knowledge_collections c "
                 + "JOIN knowledge_collection_members m ON m.collection_id = c.id "
@@ -435,7 +431,6 @@ public final class KnowledgeCollectionRepository {
         Connection connection = null;
         try {
             connection = this.database.connection();
-            this.ensureSchema(connection);
             value = counter.read(connection);
         } catch (SQLException error) {
             throw new IllegalStateException("Could not count knowledge collections", error);
@@ -460,7 +455,6 @@ public final class KnowledgeCollectionRepository {
             Connection connection = null;
             try {
                 connection = this.database.connection();
-                this.ensureSchema(connection);
                 work.run(connection);
                 this.invalidate();
             } catch (SQLException error) {
@@ -471,29 +465,6 @@ public final class KnowledgeCollectionRepository {
         } finally {
             ConversationRepository.releaseWriterLock(this.database);
         }
-    }
-
-    private void ensureSchema(Connection connection) throws SQLException {
-        if (this.schemaReady) {
-            return;
-        }
-        Statement statement = connection.createStatement();
-        try {
-            statement.execute("CREATE TABLE IF NOT EXISTS knowledge_collections ("
-                + "id BINARY(16) PRIMARY KEY, name VARCHAR(256) NOT NULL UNIQUE, "
-                + "created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)");
-            statement.execute("CREATE TABLE IF NOT EXISTS knowledge_collection_members ("
-                + "collection_id BINARY(16) NOT NULL, item_id BINARY(16) NOT NULL, "
-                + "added_at BIGINT NOT NULL, PRIMARY KEY (collection_id, item_id), "
-                + "FOREIGN KEY (collection_id) REFERENCES knowledge_collections(id) "
-                + "ON DELETE CASCADE, "
-                + "FOREIGN KEY (item_id) REFERENCES knowledge_entries(id) ON DELETE CASCADE)");
-            statement.execute("CREATE INDEX IF NOT EXISTS idx_knowledge_collection_members_item "
-                + "ON knowledge_collection_members(item_id)");
-        } finally {
-            statement.close();
-        }
-        this.schemaReady = true;
     }
 
     private static String cleanName(String name) {
@@ -597,3 +568,4 @@ public final class KnowledgeCollectionRepository {
         int read(Connection connection) throws SQLException;
     }
 }
+
