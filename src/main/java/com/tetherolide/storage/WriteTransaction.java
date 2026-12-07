@@ -23,6 +23,13 @@ final class WriteTransaction {
             started = true;
         } finally {
             if (!started) {
+                if (this.connection != null) {
+                    try {
+                        this.connection.close();
+                    } catch (SQLException ignored) {
+                        // The pool still releases the permit when the driver reports a close error.
+                    }
+                }
                 this.database.unlockWriter();
             }
         }

@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -19,14 +21,27 @@ public final class Database implements AutoCloseable {
 
     private static final int MAX_CONNECTIONS = 4;
     private static final long DEFAULT_ACQUIRE_TIMEOUT_SECONDS = 30L;
+    private static final int DEFAULT_QUERY_TIMEOUT_SECONDS = 30;
     private static final String DB_NAME = "tetherolide";
+
+    /*
+     * WRITE_DELAY batches H2 page writes for about one second, so a crash can lose
+     * recently committed transactions even though they returned success. The trade
+     * is throughput for a small durability window. close() issues SHUTDOWN, which
+     * checkpoints and flushes every committed page before the database goes away.
+     */
+    private static final String JDBC_OPTIONS =
+        ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=1000;LOCK_TIMEOUT=10000";
 
     private final Path dataDirectory;
     private final String jdbcUrl;
     private final String user;
     private final String password;
     private final Semaphore connectionPermits;
+    private final ArrayDeque<Connection> idleConnections;
+    private final Object poolLock;
     private final Set<Connection> openConnections;
+    private final Set<ConnectionLease> activeLeases;
     private final ReentrantLock writerLock;
     private final Object migrationLock;
     private volatile boolean closed;
@@ -42,12 +57,14 @@ public final class Database implements AutoCloseable {
             throw new IllegalStateException("Could not create data directory: " + this.dataDirectory, error);
         }
         String filePath = this.dataDirectory.resolve(DB_NAME).toString().replace('\\', '/');
-        this.jdbcUrl = "jdbc:h2:file:" + filePath
-            + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=1000;LOCK_TIMEOUT=10000";
+        this.jdbcUrl = "jdbc:h2:file:" + filePath + JDBC_OPTIONS;
         this.user = "tetherolide";
         this.password = "";
         this.connectionPermits = new Semaphore(MAX_CONNECTIONS, true);
+        this.idleConnections = new ArrayDeque<Connection>();
+        this.poolLock = new Object();
         this.openConnections = ConcurrentHashMap.newKeySet();
+        this.activeLeases = ConcurrentHashMap.newKeySet();
         this.writerLock = new ReentrantLock(true);
         this.migrationLock = new Object();
         this.closed = false;
@@ -63,7 +80,10 @@ public final class Database implements AutoCloseable {
         }
     }
 
-    /** Returns a connection whose close releases its pool permit; callers must close it. */
+    /**
+     * Returns a connection whose close returns it to the pool and releases its permit
+     * exactly once; callers must close it.
+     */
     public Connection connection() throws SQLException {
         if (this.closed) {
             throw new SQLException("Database is closed");
@@ -77,26 +97,110 @@ public final class Database implements AutoCloseable {
             throw new SQLException("Interrupted while waiting for a database connection", error);
         }
         if (!acquired) {
-            int checkedOut = MAX_CONNECTIONS - this.connectionPermits.availablePermits();
-            throw new SQLException("Timed out after " + timeoutSeconds
-                + "s waiting for a database connection; " + checkedOut + " of "
-                + MAX_CONNECTIONS + " connection(s) are checked out (possible leak)");
+            throw new SQLException(timeoutMessage(timeoutSeconds));
+        }
+        if (this.closed) {
+            this.connectionPermits.release();
+            throw new SQLException("Database is closed");
         }
         Connection physical = null;
+        ConnectionLease lease = null;
         try {
-            physical = DriverManager.getConnection(this.jdbcUrl, this.user, this.password);
-            this.openConnections.add(physical);
-            PooledConnection handler = new PooledConnection(physical, this.connectionPermits, this.openConnections);
+            physical = takeIdleOrOpen();
+            lease = new ConnectionLease();
+            this.activeLeases.add(lease);
+            PooledConnection handler = new PooledConnection(
+                    physical, this, lease, queryTimeoutSeconds());
             return (Connection) Proxy.newProxyInstance(
                     Connection.class.getClassLoader(),
                     new Class<?>[] { Connection.class },
                     handler);
         } catch (SQLException error) {
-            if (acquired) {
-                this.connectionPermits.release();
+            if (lease != null) {
+                this.activeLeases.remove(lease);
             }
+            if (physical != null) {
+                this.openConnections.remove(physical);
+                closeQuietly(physical);
+            }
+            this.connectionPermits.release();
             throw error;
         }
+    }
+
+    private String timeoutMessage(long timeoutSeconds) {
+        int checkedOut = checkedOutConnections();
+        long longestMillis = longestCheckoutMillis();
+        return "Timed out after " + timeoutSeconds
+            + "s waiting for a database connection; " + checkedOut + " of "
+            + MAX_CONNECTIONS + " connection(s) are checked out; longest hold "
+            + longestMillis + "ms (possible leak)";
+    }
+
+    private Connection takeIdleOrOpen() throws SQLException {
+        synchronized (this.poolLock) {
+            Connection reused = this.idleConnections.pollFirst();
+            if (reused != null) {
+                return reused;
+            }
+        }
+        Connection physical = DriverManager.getConnection(this.jdbcUrl, this.user, this.password);
+        this.openConnections.add(physical);
+        return physical;
+    }
+
+    /** Returns a physical connection to the pool after restoring its session state. */
+    void releaseConnection(Connection physical, ConnectionLease lease) {
+        synchronized (this.poolLock) {
+            boolean reusable = !this.closed && resetConnection(physical);
+            if (reusable) {
+                this.idleConnections.addLast(physical);
+            } else {
+                this.openConnections.remove(physical);
+                closeQuietly(physical);
+            }
+        }
+        this.activeLeases.remove(lease);
+        this.connectionPermits.release();
+    }
+
+    private static boolean resetConnection(Connection connection) {
+        try {
+            if (!connection.getAutoCommit()) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    // why: setAutoCommit(true) after a failed rollback could commit a partial transaction
+                    return false;
+                }
+                connection.setAutoCommit(true);
+            }
+            if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
+                connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            }
+            if (connection.isReadOnly()) {
+                connection.setReadOnly(false);
+            }
+            connection.clearWarnings();
+            return true;
+        } catch (SQLException error) {
+            return false;
+        }
+    }
+
+    private static int queryTimeoutSeconds() {
+        String configured = System.getProperty("tetherolide.database.queryTimeoutSeconds");
+        if (configured != null) {
+            try {
+                int parsed = Integer.parseInt(configured.trim());
+                if (parsed >= 0) {
+                    return parsed;
+                }
+            } catch (NumberFormatException error) {
+                // why: fall back to the default when the override is malformed
+            }
+        }
+        return DEFAULT_QUERY_TIMEOUT_SECONDS;
     }
 
     private static long acquireTimeoutSeconds() {
@@ -112,6 +216,24 @@ public final class Database implements AutoCloseable {
             }
         }
         return DEFAULT_ACQUIRE_TIMEOUT_SECONDS;
+    }
+
+    /** Number of connections currently handed out to callers. */
+    public int checkedOutConnections() {
+        return MAX_CONNECTIONS - this.connectionPermits.availablePermits();
+    }
+
+    /** Time the oldest checked-out connection has been held, in milliseconds. */
+    public long longestCheckoutMillis() {
+        long now = System.nanoTime();
+        long longestNanos = 0L;
+        for (ConnectionLease lease : this.activeLeases) {
+            long heldNanos = now - lease.startedNanos();
+            if (heldNanos > longestNanos) {
+                longestNanos = heldNanos;
+            }
+        }
+        return TimeUnit.NANOSECONDS.toMillis(longestNanos);
     }
 
     public Path dataDirectory() {
@@ -134,17 +256,48 @@ public final class Database implements AutoCloseable {
         this.closed = true;
         this.writerLock.lock();
         try {
-            List<Connection> snapshot = new ArrayList<Connection>(this.openConnections);
-            for (int index = 0; index < snapshot.size(); index++) {
-                try {
-                    snapshot.get(index).close();
-                } catch (SQLException ignored) {
-                    // Shutdown continues when one connection is already broken.
-                }
+            List<Connection> snapshot;
+            Connection shutdownTarget;
+            synchronized (this.poolLock) {
+                snapshot = new ArrayList<Connection>(this.openConnections);
+                shutdownTarget = this.idleConnections.pollFirst();
             }
-            this.openConnections.clear();
+            if (shutdownTarget == null && snapshot.size() > 0) {
+                shutdownTarget = snapshot.get(0);
+            }
+            if (shutdownTarget != null) {
+                shutdown(shutdownTarget);
+            }
+            for (int index = 0; index < snapshot.size(); index++) {
+                closeQuietly(snapshot.get(index));
+            }
+            synchronized (this.poolLock) {
+                this.idleConnections.clear();
+                this.openConnections.clear();
+            }
         } finally {
             this.writerLock.unlock();
+        }
+    }
+
+    private static void shutdown(Connection connection) {
+        try {
+            Statement statement = connection.createStatement();
+            try {
+                statement.execute("SHUTDOWN");
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException ignored) {
+            // why: the database may already be closed or this connection may be broken
+        }
+    }
+
+    private static void closeQuietly(Connection connection) {
+        try {
+            connection.close();
+        } catch (SQLException ignored) {
+            // Shutdown continues when one connection is already broken.
         }
     }
 }
