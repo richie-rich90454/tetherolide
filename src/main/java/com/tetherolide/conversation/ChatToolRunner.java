@@ -13,6 +13,8 @@ import com.tetherolide.provider.InferenceChunk;
 import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.InferenceRequest;
 import com.tetherolide.provider.ProviderAdapter;
+import com.tetherolide.provider.ProviderErrorKind;
+import com.tetherolide.provider.ProviderFailure;
 import com.tetherolide.provider.RequestMessage;
 import com.tetherolide.provider.StreamListener;
 import com.tetherolide.provider.ToolCall;
@@ -40,6 +42,27 @@ public final class ChatToolRunner {
     private static final int MAX_CALLS_PER_TURN = 8;
     private static final int MAX_TOOL_OUTPUT_CHARS = 32768;
     private static final int MAX_TURN_WAIT_SECONDS = 180;
+    private static final long DEFAULT_OVERALL_DEADLINE_SECONDS = 600;
+    private static final int MAX_STREAM_RETRIES = 2;
+    private static final long DEFAULT_RETRY_BASE_MILLIS = 500;
+    private static final long MAX_RETRY_DELAY_MILLIS = 8000;
+    private static final String STATUS_TYPE = "status";
+
+    private final long overallDeadlineNanos;
+    private final long retryBaseMillis;
+
+    public ChatToolRunner() {
+        this(DEFAULT_OVERALL_DEADLINE_SECONDS);
+    }
+
+    public ChatToolRunner(long overallDeadlineSeconds) {
+        this(overallDeadlineSeconds, DEFAULT_RETRY_BASE_MILLIS);
+    }
+
+    ChatToolRunner(long overallDeadlineSeconds, long retryBaseMillis) {
+        this.overallDeadlineNanos = TimeUnit.SECONDS.toNanos(Math.max(0L, overallDeadlineSeconds));
+        this.retryBaseMillis = Math.max(0L, retryBaseMillis);
+    }
 
     public void run(InferenceRequest request, ProviderAdapter adapter, ToolRegistry tools,
             PermissionEngine permissions, ApprovalHandler approvals, String workspace,
@@ -52,6 +75,9 @@ public final class ChatToolRunner {
             PermissionEngine permissions, ApprovalHandler approvals, String workspace,
             StreamListener listener, HandleListener handleListener, AtomicBoolean cancelled,
             ToolEventSink history) {
+        // why: the caller may reuse the request, so tool turns accumulate on a private copy
+        InferenceRequest working = copy(request);
+        long deadline = System.nanoTime() + overallDeadlineNanos;
         int toolCallCount = 0;
         try {
             for (int turn = 0; turn < MAX_TURNS; turn++) {
@@ -59,34 +85,13 @@ public final class ChatToolRunner {
                     listener.onComplete();
                     return;
                 }
-                TurnCollector collector = new TurnCollector(listener);
-                InferenceHandle handle = adapter.execute(request, collector);
-                handleListener.onHandle(handle);
-                if (cancelled.get()) {
-                    handle.cancel();
-                }
-                boolean completed;
-                try {
-                    completed = collector.await(handle, cancelled);
-                } catch (InterruptedException error) {
-                    handle.cancel();
-                    Thread.currentThread().interrupt();
-                    listener.onComplete();
+                if (expired(deadline)) {
+                    fail(listener, deadlineMessage());
                     return;
                 }
-                if (cancelled.get()) {
-                    handle.cancel();
-                    listener.onComplete();
-                    return;
-                }
-                if (!completed) {
-                    handle.cancel();
-                    fail(listener, "The model did not finish within the 180 second turn limit.");
-                    return;
-                }
-                if (collector.getError() != null) {
-                    fail(listener, ErrorText.safe(collector.getError(),
-                        "The provider returned an error. Check provider diagnostics."));
+                TurnCollector collector = executeTurn(working, adapter, listener,
+                    handleListener, cancelled, deadline);
+                if (collector == null) {
                     return;
                 }
                 List<ToolCall> calls = collector.getCalls();
@@ -101,13 +106,17 @@ public final class ChatToolRunner {
                 }
                 RequestMessage assistant = new RequestMessage("assistant", collector.getText());
                 assistant.getToolCalls().addAll(calls);
-                request.getMessages().add(assistant);
+                working.getMessages().add(assistant);
                 if (history != null) {
                     history.onToolCalls(calls, collector.getText());
                 }
                 for (int index = 0; index < calls.size(); index++) {
                     if (cancelled.get()) {
                         listener.onComplete();
+                        return;
+                    }
+                    if (expired(deadline)) {
+                        fail(listener, deadlineMessage());
                         return;
                     }
                     ToolCall call = calls.get(index);
@@ -120,7 +129,7 @@ public final class ChatToolRunner {
                     result.setToolCallId(call.getId());
                     result.setToolName(call.getName());
                     result.setToolError(error);
-                    request.getMessages().add(result);
+                    working.getMessages().add(result);
                     if (history != null) {
                         history.onToolResult(call, output, error);
                     }
@@ -133,6 +142,152 @@ public final class ChatToolRunner {
             fail(listener, ErrorText.safe(error.getMessage(),
                 "The native tool request could not be completed."));
         }
+    }
+
+    /**
+     * Runs one model turn, retrying only when the stream failed before any content was
+     * delivered and the failure is retryable. Returns null when the run is already finished.
+     */
+    private TurnCollector executeTurn(InferenceRequest request, ProviderAdapter adapter,
+            StreamListener listener, HandleListener handleListener, AtomicBoolean cancelled,
+            long deadline) throws InterruptedException {
+        int retries = 0;
+        while (true) {
+            if (expired(deadline)) {
+                fail(listener, deadlineMessage());
+                return null;
+            }
+            TurnCollector collector = new TurnCollector(listener);
+            InferenceHandle handle = adapter.execute(request, collector);
+            handleListener.onHandle(handle);
+            if (cancelled.get()) {
+                handle.cancel();
+            }
+            long remaining = deadline - System.nanoTime();
+            long turnWait = Math.min(remaining, TimeUnit.SECONDS.toNanos(MAX_TURN_WAIT_SECONDS));
+            boolean completed;
+            try {
+                completed = collector.await(handle, cancelled, turnWait);
+            } catch (InterruptedException error) {
+                handle.cancel();
+                throw error;
+            }
+            if (cancelled.get()) {
+                handle.cancel();
+                listener.onComplete();
+                return null;
+            }
+            Throwable failure = collector.getFailure();
+            String errorText = collector.getError();
+            if (!completed) {
+                handle.cancel();
+                if (expired(deadline)) {
+                    fail(listener, deadlineMessage());
+                    return null;
+                }
+                if (failure == null) {
+                    failure = new ProviderFailure(ProviderErrorKind.UNAVAILABLE);
+                }
+                if (errorText == null) {
+                    errorText = "The model did not finish within the "
+                        + MAX_TURN_WAIT_SECONDS + " second turn limit.";
+                }
+            }
+            if (errorText == null) {
+                return collector;
+            }
+            if (retries < MAX_STREAM_RETRIES && !collector.deliveredContent()
+                    && isRetryable(failure) && !expired(deadline)) {
+                long delay = backoffMillis(retries, retryBaseMillis);
+                retries++;
+                emitStatus(listener, "Provider stream interrupted before any output; retrying ("
+                    + retries + " of " + MAX_STREAM_RETRIES + ").");
+                if (!pause(delay, cancelled)) {
+                    listener.onComplete();
+                    return null;
+                }
+                continue;
+            }
+            if (retries > 0) {
+                emitStatus(listener, "Provider stream failed again; giving up after "
+                    + retries + " retries.");
+            }
+            fail(listener, ErrorText.safe(errorText,
+                "The provider returned an error. Check provider diagnostics."));
+            return null;
+        }
+    }
+
+    private InferenceRequest copy(InferenceRequest source) {
+        InferenceRequest target = new InferenceRequest();
+        target.setAccount(source.getAccount());
+        target.setModelId(source.getModelId());
+        target.setBaseUrl(source.getBaseUrl());
+        target.setSystemInstruction(source.getSystemInstruction());
+        target.setToolsJson(source.getToolsJson());
+        target.setTemperature(source.getTemperature());
+        target.setMaxTokens(source.getMaxTokens());
+        target.setStreaming(source.isStreaming());
+        target.setCachePrefix(source.isCachePrefix());
+        target.getMessages().addAll(source.getMessages());
+        return target;
+    }
+
+    private boolean expired(long deadline) {
+        return System.nanoTime() - deadline >= 0L;
+    }
+
+    private String deadlineMessage() {
+        return "The conversation reached its overall "
+            + TimeUnit.NANOSECONDS.toSeconds(overallDeadlineNanos) + " second limit.";
+    }
+
+    /**
+     * Bounded exponential backoff: base, 2x base, 4x base, capped at the maximum.
+     * Kept deterministic so tests can check the bound without sleeping.
+     */
+    static long backoffMillis(int attempt, long baseMillis) {
+        long value = Math.max(0L, baseMillis);
+        for (int index = 0; index < attempt && value < MAX_RETRY_DELAY_MILLIS; index++) {
+            value = value * 2L;
+        }
+        return Math.min(value, MAX_RETRY_DELAY_MILLIS);
+    }
+
+    /** Network, timeout and transient provider failures are safe to retry; auth is not. */
+    static boolean isRetryable(Throwable failure) {
+        if (failure == null) {
+            return false;
+        }
+        if (failure instanceof ProviderFailure) {
+            ProviderErrorKind kind = ((ProviderFailure) failure).getKind();
+            return kind == ProviderErrorKind.UNAVAILABLE
+                || kind == ProviderErrorKind.RATE_LIMIT;
+        }
+        if (failure instanceof java.io.InterruptedIOException) {
+            return false;
+        }
+        return failure instanceof IOException;
+    }
+
+    /** Sleeps in short slices so cancellation interrupts the backoff promptly. */
+    private boolean pause(long millis, AtomicBoolean cancelled) {
+        long remaining = TimeUnit.MILLISECONDS.toNanos(millis);
+        long slice = TimeUnit.MILLISECONDS.toNanos(25);
+        while (remaining > 0L) {
+            if (cancelled.get()) {
+                return false;
+            }
+            long wait = Math.min(slice, remaining);
+            try {
+                TimeUnit.NANOSECONDS.sleep(wait);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            remaining -= wait;
+        }
+        return !cancelled.get();
     }
 
     public static String toolSchemas(ToolRegistry tools, ProviderAdapter adapter)
@@ -333,6 +488,14 @@ public final class ChatToolRunner {
         listener.onChunk(chunk);
     }
 
+    // why: a status chunk is ignored by text consumers, so retry notices never become answer text
+    private void emitStatus(StreamListener listener, String message) {
+        InferenceChunk chunk = new InferenceChunk();
+        chunk.setType(STATUS_TYPE);
+        chunk.setText(message);
+        listener.onChunk(chunk);
+    }
+
     private void fail(StreamListener listener, String message) {
         InferenceChunk chunk = new InferenceChunk();
         chunk.setType(InferenceChunk.ERROR);
@@ -358,6 +521,8 @@ public final class ChatToolRunner {
         private final StringBuilder text = new StringBuilder();
         private final ArrayList<ToolCall> calls = new ArrayList<ToolCall>();
         private String error;
+        private Throwable failure;
+        private boolean contentDelivered;
 
         TurnCollector(StreamListener value) {
             this.delegate = value;
@@ -369,11 +534,15 @@ public final class ChatToolRunner {
             }
             if (InferenceChunk.DELTA.equals(chunk.getType())) {
                 String delta = chunk.getText();
+                if (delta != null && delta.length() > 0) {
+                    contentDelivered = true;
+                }
                 if (delta != null && text.length() < 262144) {
                     int room = 262144 - text.length();
                     text.append(delta, 0, Math.min(delta.length(), room));
                 }
             } else if (InferenceChunk.TOOL_CALL.equals(chunk.getType())) {
+                contentDelivered = true;
                 if (calls.size() >= MAX_CALLS_PER_TURN + 1) {
                     error = "The provider returned too many tool calls in one turn.";
                 } else {
@@ -393,6 +562,7 @@ public final class ChatToolRunner {
         }
 
         public void onError(Throwable failure) {
+            this.failure = failure;
             error = ErrorText.safe(failure == null ? null : failure.getMessage(),
                 "The provider request failed.");
             finished.countDown();
@@ -402,9 +572,10 @@ public final class ChatToolRunner {
             finished.countDown();
         }
 
-        boolean await(InferenceHandle handle, AtomicBoolean cancelled) throws InterruptedException {
+        boolean await(InferenceHandle handle, AtomicBoolean cancelled, long timeoutNanos)
+                throws InterruptedException {
             return ChatToolRunner.awaitCompletion(handle, finished, cancelled,
-                MAX_TURN_WAIT_SECONDS, TimeUnit.SECONDS);
+                Math.max(0L, timeoutNanos), TimeUnit.NANOSECONDS);
         }
 
         String getText() {
@@ -413,6 +584,14 @@ public final class ChatToolRunner {
 
         String getError() {
             return error;
+        }
+
+        Throwable getFailure() {
+            return failure;
+        }
+
+        boolean deliveredContent() {
+            return contentDelivered;
         }
 
         List<ToolCall> getCalls() {

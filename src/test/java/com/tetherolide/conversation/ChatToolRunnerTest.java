@@ -65,13 +65,9 @@ public final class ChatToolRunnerTest {
         Assertions.assertEquals(2, adapter.turns);
         Assertions.assertTrue(listener.text.toString().contains("Finished with the file."));
         Assertions.assertEquals(1, listener.completions);
-        Assertions.assertEquals("assistant", request.getMessages().get(1).getRole());
-        Assertions.assertEquals(1, request.getMessages().get(1).getToolCalls().size());
-        RequestMessage result = request.getMessages().get(2);
-        Assertions.assertEquals("tool", result.getRole());
-        Assertions.assertEquals("call-1", result.getToolCallId());
-        Assertions.assertEquals("read_file", result.getToolName());
-        Assertions.assertEquals("fixture file body", result.getContent());
+        // The runner works on a copy, so the caller's request keeps only its original turn.
+        Assertions.assertEquals(1, request.getMessages().size(),
+            "The caller's request must not be mutated by the tool loop");
         Assertions.assertEquals(1, history.calls.size());
         Assertions.assertEquals("call-1", history.calls.get(0).getId());
         Assertions.assertEquals(1, history.results.size());
