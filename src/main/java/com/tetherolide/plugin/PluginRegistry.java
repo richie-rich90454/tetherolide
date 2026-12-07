@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -32,6 +33,8 @@ public final class PluginRegistry {
     private static final long TOOL_CALL_MILLIS = 30000L;
     private static final int MAX_TOOL_NAMES = 64;
     private static final int MAX_TOOL_NAME_CHARS = 128;
+    private static final int MAX_DEPENDENCY_DEPTH = 16;
+    private static final int MAX_DEPENDENCY_COUNT = 64;
     private static final String TOOL_CAPABILITY = "tool:";
 
     private final Path directory;
@@ -73,6 +76,7 @@ public final class PluginRegistry {
         } finally {
             files.close();
         }
+        resolveDependencies();
     }
 
     /** Reloads manifests and re-registers tools without restarting the application. */
@@ -120,8 +124,32 @@ public final class PluginRegistry {
         return transport != null && transport.isConnected();
     }
 
-    /** Starts a registered plugin after re-checking its integrity and protocol handshake. */
+    /** Starts a registered plugin and its dependencies, dependencies first. */
     public PluginProcess start(String id) throws IOException {
+        if (getDescriptor(id) == null) {
+            throw new IOException("Unknown plugin: " + id);
+        }
+        ArrayList<String> order = startOrder(id);
+        PluginProcess process = null;
+        for (int index = 0; index < order.size(); index++) {
+            String current = order.get(index);
+            try {
+                process = startOne(current);
+            } catch (IOException error) {
+                if (!current.equals(id)) {
+                    PluginDescriptor root = getDescriptor(id);
+                    if (root != null) {
+                        root.markStartFailed("Dependency '" + current + "' failed to start: "
+                            + ErrorText.safe(error.getMessage(), "server error"));
+                    }
+                }
+                throw error;
+            }
+        }
+        return process;
+    }
+
+    private PluginProcess startOne(String id) throws IOException {
         PluginDescriptor descriptor = getDescriptor(id);
         if (descriptor == null) {
             throw new IOException("Unknown plugin: " + id);
@@ -167,6 +195,104 @@ public final class PluginRegistry {
         return process;
     }
 
+    /**
+     * Topological order for starting: every dependency appears before the
+     * plugin that needs it. Fails on missing, cyclic, too deep, too large,
+     * untrusted, integrity-failed or version-incompatible dependencies.
+     */
+    ArrayList<String> startOrder(String id) throws IOException {
+        ArrayList<String> order = new ArrayList<String>();
+        ArrayList<String> path = new ArrayList<String>();
+        HashSet<String> visited = new HashSet<String>();
+        collectStartOrder(id, order, path, visited);
+        return order;
+    }
+
+    private void collectStartOrder(String id, ArrayList<String> order,
+            ArrayList<String> path, HashSet<String> visited) throws IOException {
+        if (path.contains(id)) {
+            throw new IOException("Plugin dependency cycle: " + cycleText(path, id));
+        }
+        if (visited.contains(id)) {
+            return;
+        }
+        if (path.size() >= MAX_DEPENDENCY_DEPTH) {
+            throw new IOException("Plugin dependency graph exceeds maximum depth "
+                + MAX_DEPENDENCY_DEPTH + " at '" + id + "'");
+        }
+        if (visited.size() >= MAX_DEPENDENCY_COUNT) {
+            throw new IOException("Plugin dependency graph exceeds maximum size "
+                + MAX_DEPENDENCY_COUNT + " at '" + id + "'");
+        }
+        PluginDescriptor descriptor = getDescriptor(id);
+        if (descriptor == null) {
+            if (path.isEmpty()) {
+                throw new IOException("Unknown plugin: " + id);
+            }
+            throw new IOException("Missing plugin dependency '" + id + "' required by '"
+                + path.get(path.size() - 1) + "'");
+        }
+        PluginDescriptor.Status status = descriptor.getStatus();
+        if (status == PluginDescriptor.Status.UNTRUSTED) {
+            throw new IOException("Plugin '" + id + "' is untrusted; it was not started");
+        }
+        if (status == PluginDescriptor.Status.INTEGRITY_FAILED) {
+            throw new IOException("Plugin '" + id
+                + "' failed integrity verification; it was not started");
+        }
+        if (status == PluginDescriptor.Status.DEPENDENCY_FAILED) {
+            throw new IOException("Plugin '" + id + "' has unresolved dependencies: "
+                + descriptor.getReason());
+        }
+        visited.add(id);
+        path.add(id);
+        List<String> specs = descriptor.getManifest().getDependencies();
+        for (int index = 0; index < specs.size(); index++) {
+            PluginDependency dependency = PluginDependency.parse(specs.get(index));
+            PluginDescriptor target = getDescriptor(dependency.getId());
+            if (target == null) {
+                throw new IOException("Missing plugin dependency '" + dependency.getId()
+                    + "' required by '" + id + "'");
+            }
+            if (!dependency.isSatisfiedBy(target.getManifest().getVersion())) {
+                throw new IOException("Plugin dependency '" + dependency.getId()
+                    + "' version " + target.getManifest().getVersion()
+                    + " does not satisfy minimum " + dependency.getMinimumVersion()
+                    + " required by '" + id + "'");
+            }
+            collectStartOrder(dependency.getId(), order, path, visited);
+        }
+        path.remove(path.size() - 1);
+        order.add(id);
+    }
+
+    private static String cycleText(ArrayList<String> path, String repeated) {
+        StringBuilder text = new StringBuilder();
+        int from = path.indexOf(repeated);
+        for (int index = from; index < path.size(); index++) {
+            text.append(path.get(index)).append(" -> ");
+        }
+        text.append(repeated);
+        return text.toString();
+    }
+
+    /** Marks every registered plugin whose declared dependencies cannot be resolved. */
+    private void resolveDependencies() {
+        ArrayList<String> ids = new ArrayList<String>(descriptors.keySet());
+        for (int index = 0; index < ids.size(); index++) {
+            PluginDescriptor descriptor = descriptors.get(ids.get(index));
+            if (descriptor.getStatus() != PluginDescriptor.Status.REGISTERED) {
+                continue;
+            }
+            try {
+                startOrder(ids.get(index));
+            } catch (IOException error) {
+                descriptor.markDependencyFailed(error.getMessage());
+            }
+        }
+    }
+
+
     /** Starts trusted plugins and exposes their declared and discovered tools. */
     public void registerTools(ToolRegistry registry) {
         if (registry == null) {
@@ -174,10 +300,10 @@ public final class PluginRegistry {
         }
         // why: a process or transport that died between calls must not leave tools behind
         unregisterDeadTools();
-        List<PluginDescriptor> available = getDescriptors();
-        for (int index = 0; index < available.size(); index++) {
-            PluginDescriptor descriptor = available.get(index);
-            if (!descriptor.isRunnable()) {
+        ArrayList<String> order = registrationOrder();
+        for (int index = 0; index < order.size(); index++) {
+            PluginDescriptor descriptor = getDescriptor(order.get(index));
+            if (descriptor == null || !descriptor.isRunnable()) {
                 continue; // why: untrusted and integrity-failed plugins never start
             }
             if ("stdio".equals(descriptor.getManifest().getTransport())) {
@@ -185,6 +311,47 @@ public final class PluginRegistry {
             } else {
                 registerRemoteTools(registry, descriptor);
             }
+        }
+    }
+
+    /** Topological order over every runnable plugin so dependencies register first. */
+    private ArrayList<String> registrationOrder() {
+        ArrayList<String> order = new ArrayList<String>();
+        ArrayList<String> path = new ArrayList<String>();
+        HashSet<String> visited = new HashSet<String>();
+        for (PluginDescriptor descriptor : descriptors.values()) {
+            if (descriptor.isRunnable()) {
+                collectRegistrationOrder(descriptor.getManifest().getId(), order, path, visited);
+            }
+        }
+        return order;
+    }
+
+    private void collectRegistrationOrder(String id, ArrayList<String> order,
+            ArrayList<String> path, HashSet<String> visited) {
+        if (path.contains(id) || visited.contains(id)) {
+            return;
+        }
+        PluginDescriptor descriptor = getDescriptor(id);
+        if (descriptor == null) {
+            return;
+        }
+        visited.add(id);
+        path.add(id);
+        boolean broken = false;
+        List<String> specs = descriptor.getManifest().getDependencies();
+        for (int index = 0; index < specs.size(); index++) {
+            try {
+                PluginDependency dependency = PluginDependency.parse(specs.get(index));
+                collectRegistrationOrder(dependency.getId(), order, path, visited);
+            } catch (IOException error) {
+                broken = true; // why: broken declarations stay visible on the descriptor
+                break;
+            }
+        }
+        path.remove(path.size() - 1);
+        if (!broken) {
+            order.add(id);
         }
     }
 
@@ -210,6 +377,20 @@ public final class PluginRegistry {
         PluginManifest manifest = descriptor.getManifest();
         if (!manifest.isTrusted()) {
             return; // why: trust is checked before any transport connects
+        }
+        try {
+            ArrayList<String> order = startOrder(id);
+            for (int index = 0; index + 1 < order.size(); index++) {
+                String dependencyId = order.get(index);
+                if (!isRunning(dependencyId)) {
+                    descriptor.markStartFailed("Dependency '" + dependencyId
+                        + "' is not running");
+                    return;
+                }
+            }
+        } catch (IOException error) {
+            descriptor.markStartFailed("Dependencies not resolved: " + safe(error));
+            return;
         }
         PluginTransport transport = null;
         try {
@@ -424,7 +605,54 @@ public final class PluginRegistry {
         return ErrorText.safe(error.getMessage(), "server error");
     }
 
+    /** Stops a plugin after stopping every plugin that depends on it. */
     public boolean stop(String id) {
+        ArrayList<String> order = stopOrder(id);
+        boolean stopped = false;
+        for (int index = 0; index < order.size(); index++) {
+            if (stopOne(order.get(index))) {
+                stopped = true;
+            }
+        }
+        return stopped;
+    }
+
+    /** Reverse topological order: dependents first, the requested plugin last. */
+    ArrayList<String> stopOrder(String id) {
+        ArrayList<String> order = new ArrayList<String>();
+        HashSet<String> visited = new HashSet<String>();
+        collectStopOrder(id, order, visited, 0);
+        return order;
+    }
+
+    private void collectStopOrder(String id, ArrayList<String> order,
+            HashSet<String> visited, int depth) {
+        if (id == null || depth > MAX_DEPENDENCY_DEPTH || !visited.add(id)) {
+            return;
+        }
+        for (PluginDescriptor descriptor : descriptors.values()) {
+            if (dependsOn(descriptor.getManifest(), id)) {
+                collectStopOrder(descriptor.getManifest().getId(), order, visited, depth + 1);
+            }
+        }
+        order.add(id);
+    }
+
+    private static boolean dependsOn(PluginManifest manifest, String id) {
+        List<String> specs = manifest.getDependencies();
+        for (int index = 0; index < specs.size(); index++) {
+            try {
+                if (PluginDependency.parse(specs.get(index)).getId().equals(id)) {
+                    return true;
+                }
+            } catch (IOException error) {
+                // why: an unparseable declaration cannot be a dependency edge
+            }
+        }
+        return false;
+    }
+
+    private boolean stopOne(String id) {
         PluginProcess process;
         PluginTransport transport;
         int unregistered;

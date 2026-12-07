@@ -10,6 +10,7 @@ public final class PluginDescriptor {
         REGISTERED,
         UNTRUSTED,
         INTEGRITY_FAILED,
+        DEPENDENCY_FAILED,
         START_FAILED
     }
 
@@ -57,6 +58,14 @@ public final class PluginDescriptor {
         synchronized (lock) {
             status = Status.START_FAILED;
             reason = message == null ? "Plugin failed to start" : message;
+        }
+    }
+
+    /** Records an unresolved dependency so the plugin is never started silently. */
+    public void markDependencyFailed(String message) {
+        synchronized (lock) {
+            status = Status.DEPENDENCY_FAILED;
+            reason = message == null ? "Plugin dependencies could not be resolved" : message;
         }
     }
 
