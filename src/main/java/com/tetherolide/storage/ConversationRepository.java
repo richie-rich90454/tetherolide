@@ -25,6 +25,11 @@ public final class ConversationRepository {
     /** Terms shorter than this are neither indexed nor searched, on both paths. */
     private static final int MIN_TERM_LENGTH = 2;
 
+    /** Column limits from V10; metadata is truncated here so a write never fails on length. */
+    private static final int MAX_MODEL_ID_CHARS = 256;
+    private static final int MAX_PROVIDER_ACCOUNT_CHARS = 64;
+    private static final int MAX_FINISH_REASON_CHARS = 64;
+
     private final Database database;
 
     public ConversationRepository(Database database) {
@@ -659,8 +664,9 @@ public final class ConversationRepository {
 
             PreparedStatement insert = JdbcSupport.prepare(connection,
                     "MERGE INTO messages (id, conversation_id, sequence_no, parent_message_id, role, "
-                    + "text, content_version, content_json, created_at) KEY(id) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    + "text, content_version, content_json, created_at, model_id, provider_account_id, "
+                    + "prompt_tokens, completion_tokens, cached_tokens, latency_millis, finish_reason) "
+                    + "KEY(id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             try {
                 insert.setBytes(1, StorageIds.toBytes(message.getId()));
                 insert.setBytes(2, StorageIds.toBytes(message.getConversationId()));
@@ -671,6 +677,7 @@ public final class ConversationRepository {
                 insert.setInt(7, message.getContentVersion());
                 insert.setString(8, message.getContentJson());
                 insert.setLong(9, message.getCreatedAt());
+                this.bindMetadata(insert, 10, message);
                 insert.executeUpdate();
             } finally {
                 insert.close();
@@ -793,7 +800,9 @@ public final class ConversationRepository {
             connection = this.database.connection();
             PreparedStatement statement = JdbcSupport.prepare(connection,
                     "SELECT id, conversation_id, sequence_no, parent_message_id, role, text, "
-                    + "content_version, content_json, created_at FROM messages "
+                    + "content_version, content_json, created_at, model_id, provider_account_id, "
+                    + "prompt_tokens, completion_tokens, cached_tokens, latency_millis, finish_reason "
+                    + "FROM messages "
                     + "WHERE conversation_id = ? AND sequence_no < ? "
                     + "ORDER BY sequence_no DESC LIMIT ?");
             try {
@@ -896,7 +905,9 @@ public final class ConversationRepository {
             return messages;
         }
         String sql = "SELECT id, conversation_id, sequence_no, parent_message_id, role, text, "
-                + "content_version, content_json, created_at FROM messages m "
+                + "content_version, content_json, created_at, model_id, provider_account_id, "
+                + "prompt_tokens, completion_tokens, cached_tokens, latency_millis, finish_reason "
+                + "FROM messages m "
                 + "WHERE m.id IN (" + this.matchSql(terms.size()) + ") "
                 + "ORDER BY m.created_at DESC, m.sequence_no DESC LIMIT ? OFFSET ?";
         Connection connection = null;
@@ -1150,7 +1161,41 @@ public final class ConversationRepository {
         message.setContentVersion(result.getInt("content_version"));
         message.setContentJson(result.getString("content_json"));
         message.setCreatedAt(result.getLong("created_at"));
+        message.setModelId(bounded(result.getString("model_id"), MAX_MODEL_ID_CHARS));
+        message.setProviderAccountId(
+            bounded(result.getString("provider_account_id"), MAX_PROVIDER_ACCOUNT_CHARS));
+        message.setPromptTokens(result.getLong("prompt_tokens"));
+        message.setCompletionTokens(result.getLong("completion_tokens"));
+        message.setCachedTokens(result.getLong("cached_tokens"));
+        message.setLatencyMillis(result.getLong("latency_millis"));
+        message.setFinishReason(
+            bounded(result.getString("finish_reason"), MAX_FINISH_REASON_CHARS));
         return message;
+    }
+
+    /** Binds the V10 metadata columns starting at {@code first}; null-safe and bounded. */
+    private void bindMetadata(PreparedStatement statement, int first, ChatMessage message)
+            throws SQLException {
+        statement.setString(first, bounded(message.getModelId(), MAX_MODEL_ID_CHARS));
+        statement.setString(first + 1,
+            bounded(message.getProviderAccountId(), MAX_PROVIDER_ACCOUNT_CHARS));
+        statement.setLong(first + 2, message.getPromptTokens());
+        statement.setLong(first + 3, message.getCompletionTokens());
+        statement.setLong(first + 4, message.getCachedTokens());
+        statement.setLong(first + 5, message.getLatencyMillis());
+        statement.setString(first + 6,
+            bounded(message.getFinishReason(), MAX_FINISH_REASON_CHARS));
+    }
+
+    /** Keeps a metadata string inside its column: null reads as unknown, long values truncate. */
+    private static String bounded(String value, int maxChars) {
+        if (value == null) {
+            return "";
+        }
+        if (value.length() <= maxChars) {
+            return value;
+        }
+        return value.substring(0, maxChars);
     }
 
     private void closeQuietly(Connection connection) {
@@ -1188,8 +1233,9 @@ public final class ConversationRepository {
         BatchWriter(Connection connection) throws SQLException {
             this.messageInsert = JdbcSupport.prepare(connection,
                     "MERGE INTO messages (id, conversation_id, sequence_no, parent_message_id, role, "
-                    + "text, content_version, content_json, created_at) KEY(id) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    + "text, content_version, content_json, created_at, model_id, provider_account_id, "
+                    + "prompt_tokens, completion_tokens, cached_tokens, latency_millis, finish_reason) "
+                    + "KEY(id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             this.conversationUpdate = JdbcSupport.prepare(connection,
                     "UPDATE conversations SET updated_at = ? WHERE id = ?");
             this.postingDelete = JdbcSupport.prepare(connection,
@@ -1217,6 +1263,15 @@ public final class ConversationRepository {
             this.messageInsert.setInt(7, message.getContentVersion());
             this.messageInsert.setString(8, message.getContentJson());
             this.messageInsert.setLong(9, message.getCreatedAt());
+            this.messageInsert.setString(10, bounded(message.getModelId(), MAX_MODEL_ID_CHARS));
+            this.messageInsert.setString(11,
+                bounded(message.getProviderAccountId(), MAX_PROVIDER_ACCOUNT_CHARS));
+            this.messageInsert.setLong(12, message.getPromptTokens());
+            this.messageInsert.setLong(13, message.getCompletionTokens());
+            this.messageInsert.setLong(14, message.getCachedTokens());
+            this.messageInsert.setLong(15, message.getLatencyMillis());
+            this.messageInsert.setString(16,
+                bounded(message.getFinishReason(), MAX_FINISH_REASON_CHARS));
             this.messageInsert.addBatch();
         }
 

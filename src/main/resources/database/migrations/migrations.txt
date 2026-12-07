@@ -8,3 +8,4 @@ V6__model_metadata.sql
 V7__checkpoint_idempotency.sql
 V8__workspace_schema.sql
 V9__hot_query_indexes.sql
+V10__message_metadata.sql

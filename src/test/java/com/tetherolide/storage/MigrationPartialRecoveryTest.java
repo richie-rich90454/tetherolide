@@ -47,7 +47,7 @@ public final class MigrationPartialRecoveryTest {
         this.database.migrate();
         this.database.migrate();
 
-        Assertions.assertEquals(9, this.versionRows());
+        Assertions.assertEquals(10, this.versionRows());
 
         Connection check = this.database.connection();
         try {

@@ -14,6 +14,13 @@ public class ChatMessage {
     private int contentVersion;
     private String contentJson;
     private long createdAt;
+    private String modelId;
+    private String providerAccountId;
+    private long promptTokens;
+    private long completionTokens;
+    private long cachedTokens;
+    private long latencyMillis;
+    private String finishReason;
 
     public ChatMessage() {
         this.id = Ids.newId();
@@ -23,6 +30,13 @@ public class ChatMessage {
         this.contentVersion = 1;
         this.contentJson = "{}";
         this.createdAt = System.currentTimeMillis();
+        this.modelId = "";
+        this.providerAccountId = "";
+        this.promptTokens = 0L;
+        this.completionTokens = 0L;
+        this.cachedTokens = 0L;
+        this.latencyMillis = 0L;
+        this.finishReason = "";
     }
 
     public UUID getId() {
@@ -95,5 +109,61 @@ public class ChatMessage {
 
     public void setCreatedAt(long value) {
         this.createdAt = value;
+    }
+
+    public String getModelId() {
+        return modelId;
+    }
+
+    public void setModelId(String value) {
+        this.modelId = value;
+    }
+
+    public String getProviderAccountId() {
+        return providerAccountId;
+    }
+
+    public void setProviderAccountId(String value) {
+        this.providerAccountId = value;
+    }
+
+    public long getPromptTokens() {
+        return promptTokens;
+    }
+
+    public void setPromptTokens(long value) {
+        this.promptTokens = value;
+    }
+
+    public long getCompletionTokens() {
+        return completionTokens;
+    }
+
+    public void setCompletionTokens(long value) {
+        this.completionTokens = value;
+    }
+
+    public long getCachedTokens() {
+        return cachedTokens;
+    }
+
+    public void setCachedTokens(long value) {
+        this.cachedTokens = value;
+    }
+
+    public long getLatencyMillis() {
+        return latencyMillis;
+    }
+
+    public void setLatencyMillis(long value) {
+        this.latencyMillis = value;
+    }
+
+    public String getFinishReason() {
+        return finishReason;
+    }
+
+    public void setFinishReason(String value) {
+        this.finishReason = value;
     }
 }

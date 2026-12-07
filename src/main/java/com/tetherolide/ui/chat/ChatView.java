@@ -32,6 +32,7 @@ import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.provider.StreamListener;
 import com.tetherolide.provider.ToolCall;
 import com.tetherolide.provider.ToolCallParser;
+import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
@@ -183,6 +184,7 @@ public class ChatView {
     private MessageMetadata pendingAssistantMetadata;
     private long answerStartedAt;
     private String activeModelId = "";
+    private String activeProviderAccountId = "";
     private final ArrayList<String> pendingAttachmentNames = new ArrayList<String>();
     private final ArrayList<UUID> pendingAttachmentIds = new ArrayList<UUID>();
     private final Label chatTitle = new Label("New conversation");
@@ -891,7 +893,10 @@ public class ChatView {
         if (known != null) {
             return known;
         }
-        return new MessageMetadata("", message.getCreatedAt(), 0L, 0L, 0L, 0L, "");
+        // Reloaded rows carry their metadata from the database, not the session cache.
+        return new MessageMetadata(message.getModelId(), message.getCreatedAt(),
+            message.getPromptTokens(), message.getCompletionTokens(),
+            message.getCachedTokens(), message.getLatencyMillis(), message.getFinishReason());
     }
 
     private class MetadataToggleHandler implements EventHandler<ActionEvent> {
@@ -1630,6 +1635,7 @@ public class ChatView {
         activeUserPrompt = text;
         lastUserPrompt = text;
         activeModelId = modelId;
+        activeProviderAccountId = account.getId() == null ? "" : account.getId().toString();
         answerStartedAt = System.currentTimeMillis();
 
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
@@ -1692,6 +1698,7 @@ public class ChatView {
         activeUserPrompt = text;
         activeUserId = lastUserId;
         activeModelId = modelId;
+        activeProviderAccountId = account.getId() == null ? "" : account.getId().toString();
         answerStartedAt = System.currentTimeMillis();
         ChatStreamListener listener = new ChatStreamListener(new UpdateBubble());
         ToolAwareListener aware = new ToolAwareListener(listener);
@@ -1755,7 +1762,7 @@ public class ChatView {
             renderFinalAnswer(answer);
         }
         submitBackground(new PersistAnswer(conversation, answer, usage, failed,
-            answerConversationId));
+            answerConversationId, pendingAssistantMetadata));
     }
 
     private void hideSidebar() {
@@ -2786,22 +2793,31 @@ public class ChatView {
         private final TokenUsage usage;
         private final boolean failed;
         private final UUID answerConversationId;
+        private final MessageMetadata metadata;
+        private final String providerAccountId;
 
         PersistAnswer(Conversation conversationValue, String answerValue,
-                      TokenUsage usageValue, boolean failedValue, UUID answerIdValue) {
+                      TokenUsage usageValue, boolean failedValue, UUID answerIdValue,
+                      MessageMetadata metadataValue) {
             this.conversation = conversationValue;
             this.answer = answerValue;
             this.usage = usageValue;
             this.failed = failedValue;
             this.answerConversationId = answerIdValue;
+            this.metadata = metadataValue;
+            this.providerAccountId = activeProviderAccountId;
         }
 
         public void run() {
             try {
                 ChatMessage stored = null;
                 if (!failed && conversation != null && answer.length() > 0) {
-                    stored = state.getConversations()
-                        .append(conversation.getId(), "assistant", answer);
+                    stored = new ChatMessage();
+                    stored.setConversationId(conversation.getId());
+                    stored.setRole("assistant");
+                    stored.setText(answer);
+                    this.applyMetadata(stored);
+                    new ConversationRepository(state.getDatabase()).appendMessage(stored);
                 }
                 if (usage != null) {
                     state.getCacheMetrics().record(usage);
@@ -2817,6 +2833,19 @@ public class ChatView {
                 Platform.runLater(new AddToolEvent("Could not save response: "
                     + error.getMessage()));
             }
+        }
+
+        private void applyMetadata(ChatMessage message) {
+            if (this.metadata == null) {
+                return;
+            }
+            message.setModelId(this.metadata.getModel());
+            message.setProviderAccountId(this.providerAccountId);
+            message.setPromptTokens(this.metadata.getPromptTokens());
+            message.setCompletionTokens(this.metadata.getCompletionTokens());
+            message.setCachedTokens(this.metadata.getCachedTokens());
+            message.setLatencyMillis(this.metadata.getLatencyMillis());
+            message.setFinishReason(this.metadata.getFinishReason());
         }
     }
 
