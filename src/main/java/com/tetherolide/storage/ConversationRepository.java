@@ -4,6 +4,7 @@ import com.tetherolide.domain.ChatMessage;
 import com.tetherolide.domain.Conversation;
 import com.tetherolide.domain.ConversationCollection;
 import com.tetherolide.domain.MessagePart;
+import com.tetherolide.usage.UsageRecord;
 import java.text.Normalizer;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -813,6 +814,51 @@ public final class ConversationRepository {
         }
         Collections.reverse(messages);
         return messages;
+    }
+
+    /**
+     * Returns at most {@code limit} persisted usage records newer than
+     * {@code sinceMillis}, newest first.
+     *
+     * <p>Usage is folded into {@code agent_runs.metadata_json} by the agent
+     * accounting, so this reads runs joined to their provider account for the
+     * provider label. No schema index covers {@code created_at} alone, so the
+     * statement is a bounded scan: {@code LIMIT} and the statement timeout keep
+     * it off the FX thread-safe budget. A non-positive limit touches nothing.</p>
+     */
+    public List<UsageRecord> usageRecords(long sinceMillis, int limit) {
+        ArrayList<UsageRecord> records = new ArrayList<UsageRecord>();
+        if (limit <= 0) {
+            return records;
+        }
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection,
+                    "SELECT r.id, r.model_id, r.created_at, r.metadata_json, "
+                    + "a.provider_id, a.display_name FROM agent_runs r "
+                    + "LEFT JOIN provider_accounts a ON a.id = r.provider_account_id "
+                    + "WHERE r.created_at >= ? ORDER BY r.created_at DESC, r.id LIMIT ?");
+            try {
+                statement.setLong(1, Math.max(sinceMillis, 0L));
+                statement.setInt(2, limit);
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    UUID runId = StorageIds.fromBytes(result.getBytes(1));
+                    records.add(UsageRecord.fromRun(
+                        runId == null ? "" : runId.toString(),
+                        result.getString(2), result.getString(5),
+                        result.getString(6), result.getLong(3), result.getString(4)));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not read persisted usage", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return records;
     }
 
     public int searchCount(String query) {
