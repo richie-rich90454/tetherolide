@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 
 /** Creates consistent online H2 backups with hashed attachment manifests. */
 public final class BackupService {
@@ -25,6 +26,12 @@ public final class BackupService {
     private static final int DEFAULT_KEEP_COUNT = 5;
     private static final String ATTACHMENT_PREFIX = "attachments/";
     private static final String STAGING_PREFIX = ".tetherolide-restore-";
+    // Why: a backup is untrusted input; these H2 constructs can run Java or reach
+    // the file system even when the statement starts with an allowed keyword.
+    private static final String[] FORBIDDEN_TOKENS = {
+        "ALIAS", "LINKED", "RUNSCRIPT", "TRIGGER", "CSVREAD", "CSVWRITE",
+        "FILE_READ", "FILE_WRITE", "LINK_SCHEMA", "JAVA_OBJECT"
+    };
 
     private final Database database;
     private final Path attachmentsRoot;
@@ -174,14 +181,30 @@ public final class BackupService {
         if (!Files.exists(sqlFile)) {
             throw new IllegalStateException("Backup SQL file is missing: " + sqlFile);
         }
+        String sql;
+        try {
+            sql = new String(Files.readAllBytes(sqlFile), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not read the backed-up SQL: " + error.getMessage(), error);
+        }
+        // Why: H2 RUNSCRIPT executes every statement, including CREATE ALIAS, which
+        // can run arbitrary Java. Only the statements this app's SCRIPT emits run.
+        List<String> statements = splitStatements(sql);
         Connection connection = null;
         try {
             connection = restored.connection();
             Statement statement = JdbcSupport.statement(connection);
             try {
-                String path = sqlFile.toAbsolutePath().normalize().toString()
-                        .replace('\\', '/').replace("'", "''");
-                statement.execute("RUNSCRIPT FROM '" + path + "'");
+                for (int index = 0; index < statements.size(); index++) {
+                    String next = statements.get(index);
+                    if (isIgnoredStatement(next)) {
+                        // The restore connection already creates the app user; a
+                        // backup must not add or change database accounts.
+                        continue;
+                    }
+                    validateStatement(next);
+                    statement.execute(next);
+                }
             } finally {
                 statement.close();
             }
@@ -190,6 +213,164 @@ public final class BackupService {
         } finally {
             this.closeQuietly(connection);
         }
+    }
+
+    private static boolean isIgnoredStatement(String statement) {
+        return startsWithIgnoreCase(statement.trim(), "CREATE USER ");
+    }
+
+    private static void validateStatement(String statement) {
+        String trimmed = statement.trim();
+        if (!isAllowedStatement(trimmed)) {
+            throw new IllegalStateException(
+                    "Backup contains a statement that is not safe to restore: " + summarize(trimmed));
+        }
+        String withoutLiterals = stripLiterals(trimmed).toUpperCase(Locale.ROOT);
+        for (int index = 0; index < FORBIDDEN_TOKENS.length; index++) {
+            if (containsWord(withoutLiterals, FORBIDDEN_TOKENS[index])) {
+                throw new IllegalStateException(
+                        "Backup contains a forbidden operation: " + FORBIDDEN_TOKENS[index]);
+            }
+        }
+    }
+
+    private static boolean isAllowedStatement(String statement) {
+        if (startsWithIgnoreCase(statement, "CREATE TABLE ")
+                || startsWithIgnoreCase(statement, "CREATE CACHED TABLE ")
+                || startsWithIgnoreCase(statement, "CREATE MEMORY TABLE ")
+                || startsWithIgnoreCase(statement, "CREATE INDEX ")
+                || startsWithIgnoreCase(statement, "INSERT INTO ")
+                || startsWithIgnoreCase(statement, "SET WRITE_DELAY ")) {
+            return true;
+        }
+        if (startsWithIgnoreCase(statement, "CREATE UNIQUE")
+                && containsIgnoreCase(statement, " INDEX ")) {
+            return true;
+        }
+        if (startsWithIgnoreCase(statement, "ALTER TABLE ")) {
+            return containsIgnoreCase(statement, " ADD CONSTRAINT ");
+        }
+        return false;
+    }
+
+    private static List<String> splitStatements(String sql) {
+        ArrayList<String> statements = new ArrayList<String>();
+        StringBuilder current = new StringBuilder();
+        int index = 0;
+        while (index < sql.length()) {
+            char character = sql.charAt(index);
+            if (character == '\'' || character == '"') {
+                char quote = character;
+                int end = index + 1;
+                while (end < sql.length()) {
+                    char next = sql.charAt(end);
+                    if (next == quote) {
+                        if (end + 1 < sql.length() && sql.charAt(end + 1) == quote) {
+                            end += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    end++;
+                }
+                int stop = end + 1 > sql.length() ? sql.length() : end + 1;
+                current.append(sql, index, stop);
+                index = stop;
+            } else if (character == '-' && index + 1 < sql.length()
+                    && sql.charAt(index + 1) == '-') {
+                int end = sql.indexOf('\n', index);
+                index = end < 0 ? sql.length() : end;
+            } else if (character == '/' && index + 1 < sql.length()
+                    && sql.charAt(index + 1) == '*') {
+                int end = sql.indexOf("*/", index + 2);
+                index = end < 0 ? sql.length() : end + 2;
+            } else if (character == ';') {
+                String statement = current.toString().trim();
+                if (statement.length() > 0) {
+                    statements.add(statement);
+                }
+                current.setLength(0);
+                index++;
+            } else {
+                current.append(character);
+                index++;
+            }
+        }
+        String last = current.toString().trim();
+        if (last.length() > 0) {
+            statements.add(last);
+        }
+        return statements;
+    }
+
+    /** Blanks out string literals and quoted identifiers so keywords inside data are ignored. */
+    private static String stripLiterals(String sql) {
+        StringBuilder output = new StringBuilder();
+        int index = 0;
+        while (index < sql.length()) {
+            char character = sql.charAt(index);
+            if (character == '\'' || character == '"') {
+                char quote = character;
+                index++;
+                while (index < sql.length()) {
+                    char next = sql.charAt(index);
+                    if (next == quote) {
+                        if (index + 1 < sql.length() && sql.charAt(index + 1) == quote) {
+                            index += 2;
+                            continue;
+                        }
+                        index++;
+                        break;
+                    }
+                    index++;
+                }
+                output.append(' ');
+            } else {
+                output.append(character);
+                index++;
+            }
+        }
+        return output.toString();
+    }
+
+    private static boolean containsWord(String text, String word) {
+        int index = 0;
+        while (index < text.length()) {
+            int found = text.indexOf(word, index);
+            if (found < 0) {
+                return false;
+            }
+            int after = found + word.length();
+            boolean beforeBoundary = found == 0
+                    || (!Character.isLetterOrDigit(text.charAt(found - 1))
+                        && text.charAt(found - 1) != '_');
+            boolean afterBoundary = after >= text.length()
+                    || (!Character.isLetterOrDigit(text.charAt(after))
+                        && text.charAt(after) != '_');
+            if (beforeBoundary && afterBoundary) {
+                return true;
+            }
+            index = after;
+        }
+        return false;
+    }
+
+    private static boolean startsWithIgnoreCase(String text, String prefix) {
+        return text.regionMatches(true, 0, prefix, 0, prefix.length());
+    }
+
+    private static boolean containsIgnoreCase(String text, String part) {
+        return text.toUpperCase(Locale.ROOT).contains(part.toUpperCase(Locale.ROOT));
+    }
+
+    private static String summarize(String statement) {
+        int newline = statement.indexOf('\n');
+        String first = newline < 0 ? statement : statement.substring(0, newline);
+        first = first.trim();
+        if (first.length() > 60) {
+            first = first.substring(0, 60) + "...";
+        }
+        return first;
     }
 
     private void verifyImported(Database restored) {
@@ -215,6 +396,14 @@ public final class BackupService {
                 }
             }
 
+            // Why: a valid backup has no executable objects; anything else came from tampering.
+            requireEmpty(connection, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.ROUTINES "
+                    + "WHERE ROUTINE_SCHEMA <> 'INFORMATION_SCHEMA'", "routine or alias");
+            requireEmpty(connection, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TRIGGERS "
+                    + "WHERE TRIGGER_SCHEMA <> 'INFORMATION_SCHEMA'", "trigger");
+            requireEmpty(connection, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.VIEWS "
+                    + "WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'", "view");
+
             PreparedStatement history = JdbcSupport.prepare(connection,
                     "SELECT version, checksum FROM schema_version ORDER BY version");
             int expected = 1;
@@ -239,6 +428,20 @@ public final class BackupService {
             throw new IllegalStateException("Could not verify the restored database: " + error.getMessage(), error);
         } finally {
             this.closeQuietly(connection);
+        }
+    }
+
+    private static void requireEmpty(Connection connection, String query, String label)
+            throws SQLException {
+        PreparedStatement statement = JdbcSupport.prepare(connection, query);
+        try {
+            ResultSet result = statement.executeQuery();
+            if (result.next() && result.getInt(1) > 0) {
+                throw new IllegalStateException(
+                        "Restored database contains an unexpected " + label);
+            }
+        } finally {
+            statement.close();
         }
     }
 

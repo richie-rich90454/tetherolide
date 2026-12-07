@@ -13,6 +13,9 @@ public final class OAuthSession {
     private final String refreshRef;
     private String tokenType;
     private long expiresAt;
+    // Why: a session loaded from disk has no token response yet; its expiry is
+    // unknown and must not be treated as already expired.
+    private boolean expiryKnown;
 
     public OAuthSession(CredentialStore store, String accessRef, String refreshRef) {
         if (store == null) {
@@ -26,6 +29,7 @@ public final class OAuthSession {
         this.refreshRef = refreshRef == null ? "" : refreshRef;
         this.tokenType = "";
         this.expiresAt = 0L;
+        this.expiryKnown = false;
     }
 
     public void save(TokenResponse response) throws IOException {
@@ -39,6 +43,8 @@ public final class OAuthSession {
         }
         this.tokenType = response.getTokenType();
         this.expiresAt = response.getExpiresAt();
+        // A response without expires_in carries no usable expiry; retry until a 401.
+        this.expiryKnown = response.getExpiresIn() > 0L;
     }
 
     public String accessToken() throws IOException {
@@ -59,7 +65,7 @@ public final class OAuthSession {
     }
 
     public boolean isExpired() {
-        return System.currentTimeMillis() + EXPIRY_SKEW_MILLIS >= expiresAt;
+        return expiryKnown && System.currentTimeMillis() + EXPIRY_SKEW_MILLIS >= expiresAt;
     }
 
     public long getExpiresAt() {
@@ -85,6 +91,8 @@ public final class OAuthSession {
         }
         this.tokenType = "";
         this.expiresAt = 0L;
+        // A cleared session must look expired so callers re-authenticate.
+        this.expiryKnown = true;
     }
 
     public String toString() {

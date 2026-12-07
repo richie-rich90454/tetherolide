@@ -5,9 +5,7 @@ import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 
@@ -22,14 +20,17 @@ public final class CredentialStoreFactory {
         if (directory == null || settings == null) {
             throw new IllegalArgumentException("Credential directory and settings are required");
         }
-        String password = settings.get("credential.password", "");
+        String savedPassword = settings.get("credential.password", "");
+        // Why: a generated key must never be written next to the ciphertext; the
+        // fallback only unlocks with a key the OS vault holds or the user supplies.
+        String password = savedPassword.length() > 0 ? savedPassword : userPassphrase();
         boolean hasEncryptedFiles = hasCredentialFiles(directory);
         if (hasEncryptedFiles && password.length() == 0) {
             throw new IOException("Encrypted credentials exist but their unlock key is unavailable");
         }
         if ("encrypted".equalsIgnoreCase(
                 System.getProperty("tetherolide.credential-store", ""))) {
-            return createEncryptedFallback(directory, settings, password);
+            return createEncryptedFallback(directory, password);
         }
         NativeCredentialStore nativeStore = createNativeStore();
         if (nativeStore != null) {
@@ -40,10 +41,10 @@ public final class CredentialStoreFactory {
             }
         }
         if (nativeStore == null) {
-            return createEncryptedFallback(directory, settings, password);
+            return createEncryptedFallback(directory, password);
         }
         if (!hasEncryptedFiles) {
-            if (password.length() > 0) {
+            if (savedPassword.length() > 0) {
                 settings.put("credential.password", "");
             }
             return nativeStore;
@@ -81,18 +82,12 @@ public final class CredentialStoreFactory {
         }
     }
 
-    private static CredentialStore createEncryptedFallback(Path directory,
-            SettingRepository settings, String savedPassword) throws IOException {
-        String password = savedPassword;
-        if (password.length() == 0) {
-            byte[] randomBytes = new byte[32];
-            new SecureRandom().nextBytes(randomBytes);
-            try {
-                password = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
-            } finally {
-                Arrays.fill(randomBytes, (byte) 0);
-            }
-            settings.put("credential.password", password);
+    private static CredentialStore createEncryptedFallback(Path directory, String password)
+            throws IOException {
+        if (password == null || password.length() == 0) {
+            throw new IOException("The OS credential vault is unavailable. Set "
+                    + "TETHEROLIDE_CREDENTIAL_PASSPHRASE or -Dtetherolide.credential-passphrase "
+                    + "to unlock encrypted credentials; the passphrase is never saved.");
         }
         char[] passwordChars = password.toCharArray();
         try {
@@ -100,6 +95,15 @@ public final class CredentialStoreFactory {
         } finally {
             Arrays.fill(passwordChars, '\0');
         }
+    }
+
+    /** Reads an operator-supplied passphrase that is never written to settings. */
+    private static String userPassphrase() {
+        String value = System.getProperty("tetherolide.credential-passphrase");
+        if (value == null) {
+            value = System.getenv("TETHEROLIDE_CREDENTIAL_PASSPHRASE");
+        }
+        return value == null ? "" : value;
     }
 
     private static boolean hasCredentialFiles(Path directory) throws IOException {

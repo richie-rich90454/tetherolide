@@ -7,9 +7,16 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayDeque;
+import java.util.Locale;
 
 /** Shared path containment and command risk checks. */
 public final class PathGuard {
+
+    private static final String[] RESERVED_DEVICE_NAMES = {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
 
     private PathGuard() {
     }
@@ -35,6 +42,11 @@ public final class PathGuard {
 
     public static Path resolveWithin(Path workspace, String candidate) {
         if (workspace == null || candidate == null || candidate.trim().length() == 0 || hasTraversal(candidate)) {
+            return null;
+        }
+        // Why: on Windows, NUL and file.txt:stream reach devices or hidden streams
+        // outside the workspace even though the textual path stays inside it.
+        if (isWindows() && hasWindowsUnsafeSegment(candidate)) {
             return null;
         }
         Path root;
@@ -87,6 +99,65 @@ public final class PathGuard {
         } catch (IOException error) {
             return null;
         }
+    }
+
+    static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).indexOf("win") >= 0;
+    }
+
+    /**
+     * Flags Windows device names (NUL, CON, COM1...) and alternate data streams
+     * (a colon in any segment other than a leading drive letter).
+     */
+    static boolean hasWindowsUnsafeSegment(String candidate) {
+        if (candidate == null || candidate.length() == 0) {
+            return false;
+        }
+        String normalized = candidate.replace('\\', '/');
+        int start = 0;
+        while (start <= normalized.length()) {
+            int end = normalized.indexOf('/', start);
+            if (end < 0) {
+                end = normalized.length();
+            }
+            String segment = normalized.substring(start, end);
+            if (segment.length() > 0) {
+                boolean driveLetter = start == 0 && segment.length() == 2
+                        && Character.isLetter(segment.charAt(0)) && segment.charAt(1) == ':';
+                if (!driveLetter) {
+                    if (segment.indexOf(':') >= 0) {
+                        return true;
+                    }
+                    if (isReservedWindowsName(segment)) {
+                        return true;
+                    }
+                }
+            }
+            start = end + 1;
+        }
+        return false;
+    }
+
+    static boolean isReservedWindowsName(String segment) {
+        String name = segment;
+        int end = name.length();
+        // Windows ignores trailing dots and spaces, so "NUL." still names the device.
+        while (end > 0 && (name.charAt(end - 1) == '.' || name.charAt(end - 1) == ' ')) {
+            end--;
+        }
+        name = name.substring(0, end);
+        int dot = name.indexOf('.');
+        if (dot >= 0) {
+            // "NUL.txt" is still the NUL device.
+            name = name.substring(0, dot);
+        }
+        name = name.toUpperCase(Locale.ROOT);
+        for (int index = 0; index < RESERVED_DEVICE_NAMES.length; index++) {
+            if (RESERVED_DEVICE_NAMES[index].equals(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean hasShellRisk(String command) {

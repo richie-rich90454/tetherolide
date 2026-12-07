@@ -37,8 +37,8 @@ public class HttpMcpClient implements McpConnection {
     private final HttpMcpConfig config;
     private final TokenSource tokenSource;
     private final AtomicInteger nextId = new AtomicInteger(1);
-    private final ConcurrentHashMap<String, CompletableFuture<HttpResponse<InputStream>>> pending =
-        new ConcurrentHashMap<String, CompletableFuture<HttpResponse<InputStream>>>();
+    private final ConcurrentHashMap<String, PendingRequest> pending =
+        new ConcurrentHashMap<String, PendingRequest>();
     private final ConcurrentHashMap<String, InputStream> streams =
         new ConcurrentHashMap<String, InputStream>();
 
@@ -120,8 +120,11 @@ public class HttpMcpClient implements McpConnection {
         lastRequestId = numericId;
         String message = "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":"
             + McpJson.quote(method) + ",\"params\":" + paramsJson + "}";
+        // Register before sending so a cancel during the send is not lost.
+        PendingRequest pendingRequest = new PendingRequest();
+        pending.put(id, pendingRequest);
         CompletableFuture<HttpResponse<InputStream>> future = post(message, timeoutSeconds);
-        pending.put(id, future);
+        pendingRequest.attach(future);
         InputStream stream = null;
         try {
             HttpResponse<InputStream> response = future.get(timeoutSeconds, TimeUnit.SECONDS);
@@ -204,9 +207,9 @@ public class HttpMcpClient implements McpConnection {
     }
 
     public void cancel(String requestId) {
-        CompletableFuture<HttpResponse<InputStream>> future = pending.get(requestId);
-        if (future != null) {
-            future.cancel(true);
+        PendingRequest pendingRequest = pending.get(requestId);
+        if (pendingRequest != null) {
+            pendingRequest.cancel();
         }
         InputStream stream = streams.get(requestId);
         if (stream != null) {
@@ -405,5 +408,26 @@ public class HttpMcpClient implements McpConnection {
             return false;
         }
         return false;
+    }
+
+    /** Holds a request that may be cancelled before its send future exists. */
+    private static final class PendingRequest {
+
+        private CompletableFuture<HttpResponse<InputStream>> future;
+        private boolean cancelled;
+
+        synchronized void attach(CompletableFuture<HttpResponse<InputStream>> value) {
+            this.future = value;
+            if (this.cancelled) {
+                value.cancel(true);
+            }
+        }
+
+        synchronized void cancel() {
+            this.cancelled = true;
+            if (this.future != null) {
+                this.future.cancel(true);
+            }
+        }
     }
 }

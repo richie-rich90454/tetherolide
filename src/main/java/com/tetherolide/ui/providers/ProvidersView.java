@@ -398,8 +398,17 @@ public class ProvidersView {
             TextInputDialog input = new TextInputDialog();
             ThemeManager.install(input, state);
             input.setTitle("Authorization code");
-            input.setHeaderText("Paste the authorization code from the redirect URL");
-            String code = input.showAndWait().orElse("");
+            input.setHeaderText("Paste the authorization code or the full redirect URL. "
+                + "When the provider returns a state value it must match this request.");
+            String pasted = input.showAndWait().orElse("");
+            String code = authorizationCode(pasted);
+            String returnedState = authorizationState(pasted);
+            if (!stateMatches(stateValue, returnedState)) {
+                signInButton.setDisable(false);
+                Ui.setStatusError(status, "Sign-in rejected: the returned state does not "
+                    + "match this authorization request.");
+                return;
+            }
             if (code.trim().length() == 0) {
                 signInButton.setDisable(false);
                 Ui.setStatus(status, "Sign-in canceled; no authorization code was entered.");
@@ -412,6 +421,58 @@ public class ProvidersView {
         } catch (Exception error) {
             signInButton.setDisable(false);
             Ui.setStatusError(status, "Could not start sign-in: " + error.getMessage());
+        }
+    }
+
+    /** The pasted redirect URL may carry the code; a bare code is accepted too. */
+    static String authorizationCode(String pasted) {
+        String code = parameterValue(pasted, "code");
+        if (code.length() > 0) {
+            return code;
+        }
+        return pasted == null ? "" : pasted.trim();
+    }
+
+    static String authorizationState(String pasted) {
+        return parameterValue(pasted, "state");
+    }
+
+    /** An empty returned state means the provider did not echo one; nothing to compare. */
+    static boolean stateMatches(String expected, String returned) {
+        return returned == null || returned.length() == 0 || returned.equals(expected);
+    }
+
+    private static String parameterValue(String text, String name) {
+        if (text == null || name == null || name.length() == 0) {
+            return "";
+        }
+        int index = 0;
+        while (index < text.length()) {
+            int found = text.indexOf(name, index);
+            if (found < 0) {
+                return "";
+            }
+            int equals = found + name.length();
+            boolean boundary = found == 0
+                || text.charAt(found - 1) == '?' || text.charAt(found - 1) == '&'
+                || text.charAt(found - 1) == '#';
+            if (boundary && equals < text.length() && text.charAt(equals) == '=') {
+                int end = equals + 1;
+                while (end < text.length() && text.charAt(end) != '&' && text.charAt(end) != '#') {
+                    end++;
+                }
+                return decodeQuery(text.substring(equals + 1, end));
+            }
+            index = equals;
+        }
+        return "";
+    }
+
+    private static String decodeQuery(String value) {
+        try {
+            return java.net.URLDecoder.decode(value, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+            return value;
         }
     }
 
