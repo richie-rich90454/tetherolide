@@ -360,5 +360,15 @@
     "modelsPath": "/v1/models",
     "metadataJson": "{\"requiresEndpoint\":true,\"requestTemplate\":\"{\\\"model\\\":${model},\\\"messages\\\":${messages},\\\"tools\\\":${tools},\\\"temperature\\\":${temperature},\\\"max_tokens\\\":${maxTokens},\\\"stream\\\":${stream}}\",\"responseType\":\"sse\",\"fields\":{\"text\":\"choices.0.message.content\",\"textDelta\":\"choices.0.delta.content\",\"toolCall\":\"choices.0.delta.tool_calls\",\"toolCallIndex\":\"index\",\"toolCallId\":\"id\",\"toolCallName\":\"function.name\",\"toolCallArguments\":\"function.arguments\",\"usagePrompt\":\"usage.prompt_tokens\",\"usageCompletion\":\"usage.completion_tokens\",\"usageCached\":\"usage.prompt_tokens_details.cached_tokens\",\"finish\":\"choices.0.finish_reason\",\"error\":\"error.message\",\"errorCode\":\"error.code\"}}",
     "builtIn": true
+  },
+  {
+    "id": "aws-bedrock",
+    "displayName": "AWS Bedrock (Converse API)",
+    "protocol": "bedrock",
+    "baseUrl": "https://bedrock-runtime.{region}.amazonaws.com",
+    "authType": "aws-sigv4",
+    "modelsPath": "/models",
+    "metadataJson": "{\"signing\":\"aws-sigv4\",\"region\":\"us-east-1\",\"service\":\"bedrock\",\"accessKeyRef\":\"aws-access-key-id\",\"secretKeyRef\":\"aws-secret-access-key\",\"sessionTokenRef\":\"aws-session-token\",\"documented\":true}",
+    "builtIn": true
   }
 ]

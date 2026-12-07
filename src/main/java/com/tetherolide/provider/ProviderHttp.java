@@ -6,6 +6,7 @@ import com.tetherolide.platform.RuntimeProfile;
 import com.tetherolide.platform.TaskExecutor;
 import com.tetherolide.platform.VirtualThreadExecutor;
 import com.tetherolide.provider.auth.AuthHeader;
+import com.tetherolide.provider.auth.AwsSignatureV4;
 import com.tetherolide.security.CredentialStore;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
@@ -148,6 +150,25 @@ final class ProviderHttp {
                 .timeout(Duration.ofSeconds(180));
         if (secret != null && secret.length() > 0) {
             builder.header(header.getName(), header.value(secret));
+        }
+        return builder;
+    }
+
+    /**
+     * Builds a request signed with AWS Signature Version 4. The signer is
+     * applied to the real request path, so the Authorization, x-amz-date and
+     * x-amz-content-sha256 headers are part of every signed call.
+     */
+    static HttpRequest.Builder awsSigned(String target, String method, byte[] payload,
+            Map<String, String> headers, AwsSignatureV4 signer) {
+        if (signer == null) {
+            throw new IllegalArgumentException("AWS signer is required");
+        }
+        Map<String, String> signed = signer.sign(method, target, headers, payload, now());
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(target))
+                .timeout(Duration.ofSeconds(180));
+        for (Map.Entry<String, String> entry : signed.entrySet()) {
+            builder.header(entry.getKey(), entry.getValue());
         }
         return builder;
     }
