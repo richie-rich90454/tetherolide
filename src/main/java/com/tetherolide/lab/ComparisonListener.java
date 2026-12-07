@@ -15,6 +15,7 @@ public final class ComparisonListener implements StreamListener {
     private final long startNanos = System.nanoTime();
     private volatile TokenUsage usage;
     private volatile String error = "";
+    private volatile String finishReason = "";
     private volatile boolean completed;
     private volatile boolean cancelled;
 
@@ -35,6 +36,10 @@ public final class ComparisonListener implements StreamListener {
             this.error = chunk.getText() == null ? "Provider error" : chunk.getText();
             this.finished.countDown();
         } else if (InferenceChunk.DONE.equals(type)) {
+            String reason = chunk.getFinishReason();
+            if (reason != null) {
+                this.finishReason = reason;
+            }
             this.completed = true;
             this.finished.countDown();
         }
@@ -80,6 +85,10 @@ public final class ComparisonListener implements StreamListener {
 
     public String getError() {
         return this.error;
+    }
+
+    public String getFinishReason() {
+        return this.finishReason;
     }
 
     public boolean isCompleted() {

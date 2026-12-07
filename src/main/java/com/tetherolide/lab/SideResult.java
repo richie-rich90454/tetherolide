@@ -13,12 +13,14 @@ public class SideResult {
     private boolean cancelled;
     private String modelId;
     private String providerId;
+    private String finishReason;
 
     public SideResult() {
         this.output = "";
         this.error = "";
         this.modelId = "";
         this.providerId = "";
+        this.finishReason = "";
     }
 
     public String getOutput() {
@@ -83,5 +85,13 @@ public class SideResult {
 
     public void setProviderId(String value) {
         this.providerId = value == null ? "" : value;
+    }
+
+    public String getFinishReason() {
+        return this.finishReason;
+    }
+
+    public void setFinishReason(String value) {
+        this.finishReason = value == null ? "" : value;
     }
 }

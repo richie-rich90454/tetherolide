@@ -4,10 +4,14 @@ import com.tetherolide.app.AppState;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
-import com.tetherolide.domain.TokenUsage;
+import com.tetherolide.lab.ComparisonCost;
+import com.tetherolide.lab.ComparisonDiff;
+import com.tetherolide.lab.ComparisonEntry;
+import com.tetherolide.lab.ComparisonExport;
 import com.tetherolide.lab.ComparisonRequest;
 import com.tetherolide.lab.ComparisonResult;
 import com.tetherolide.lab.ComparisonSide;
+import com.tetherolide.lab.ComparisonStore;
 import com.tetherolide.lab.ModelLabService;
 import com.tetherolide.lab.PromptPreset;
 import com.tetherolide.lab.PromptPresetStore;
@@ -43,6 +47,9 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.Callback;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -57,7 +64,8 @@ public class ModelsView {
 
     private static final int FIRST = 0;
     private static final int SECOND = 1;
-    private static final int OUTPUT_PREVIEW_CHARS = 2000;
+    private static final int MAX_DIFF_ROWS = 200;
+    private static final int MAX_STORED_ROWS = 5;
     private static final double COMPACT_WIDTH = 900;
 
     private final AppState state;
@@ -90,6 +98,9 @@ public class ModelsView {
     private final ObservableList<String> presetNames = FXCollections.observableArrayList();
     private final ComboBox<String> presetChoice = new ComboBox<String>(presetNames);
     private final ArrayList<PromptPreset> presets = new ArrayList<PromptPreset>();
+    private final ComparisonStore comparisonStore;
+    private final VBox storedArea = new VBox(6);
+    private final ArrayList<ComparisonEntry> storedEntries = new ArrayList<ComparisonEntry>();
     private final Label status = Ui.status("");
     // A bounded queue keeps repeated clicks from accumulating network work.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
@@ -98,12 +109,17 @@ public class ModelsView {
     private final Button compareButton;
     private final Button savePresetButton;
     private final Button addManualButton;
+    private final Button exportMarkdownButton;
+    private final Button exportJsonButton;
     private final Button refreshCatalogButton = Ui.button("Refresh", "subtle-button",
         new RefreshCatalogHandler());
     private final Button refreshHealthButton = Ui.button("Check health", "subtle-button",
         new RefreshHealthHandler());
     private final ArrayList<StackRow> responsiveRows = new ArrayList<StackRow>();
     private final ArrayList<StackRow> resultRows = new ArrayList<StackRow>();
+    private ComparisonResult lastResult;
+    private ModelDescriptor lastFirstModel;
+    private ModelDescriptor lastSecondModel;
     private double currentWidth;
 
     public ModelsView(AppState stateValue) {
@@ -111,6 +127,14 @@ public class ModelsView {
         this.compareButton = Ui.button("Compare", "primary-button", new CompareHandler());
         this.savePresetButton = Ui.button("Save preset", "subtle-button", new SavePresetHandler());
         this.addManualButton = Ui.button("Add model", "primary-button", new AddManualModelHandler());
+        this.exportMarkdownButton = Ui.button("Export Markdown", "subtle-button",
+            new ExportMarkdownHandler());
+        this.exportJsonButton = Ui.button("Export JSON", "subtle-button",
+            new ExportJsonHandler());
+        this.exportMarkdownButton.setDisable(true);
+        this.exportJsonButton.setDisable(true);
+        this.comparisonStore = new ComparisonStore(
+            stateValue.getDataDirectory().resolve("comparisons.json"));
 
         FocusSupport.install(compareButton, "Compare the selected models");
         FocusSupport.install(savePresetButton, "Save the current prompt as a preset");
@@ -169,6 +193,7 @@ public class ModelsView {
         setCatalogLoading(true);
         submit(new LoadCatalogTask());
         submit(new LoadPresetsTask());
+        submit(new LoadComparisonsTask());
     }
 
     public Parent root() {
@@ -186,7 +211,8 @@ public class ModelsView {
             "Send one prompt to two account and model pairs and measure both sides.",
             comparisonContent());
         SectionCard results = new SectionCard("Comparison results",
-            "Latency, tokens, errors and a bounded output preview for each side.", resultArea);
+            "Latency, tokens, errors and a bounded output preview for each side.",
+            new VBox(12, resultArea, storedArea));
 
         VBox page = new VBox(18);
         page.getStyleClass().addAll("page", "page-inner");
@@ -222,7 +248,7 @@ public class ModelsView {
         VBox promptBox = new VBox(4, fieldLabel("Prompt", prompt), prompt);
         StackRow presetRow = row(8, presetChoice, presetName, savePresetButton);
         VBox presetBox = new VBox(4, fieldLabel("Prompt presets", presetChoice), presetRow.node());
-        StackRow actions = row(8, compareButton,
+        StackRow actions = row(8, compareButton, exportMarkdownButton, exportJsonButton,
             Ui.button("Clear results", "ghost-button", new ClearResultsHandler()));
         return new VBox(12, choices.node(), promptBox, presetBox, actions.node(), comparisonArea);
     }
@@ -755,61 +781,115 @@ public class ModelsView {
         }
     }
 
-    private void showResult(ComparisonResult result) {
+    private void showResult(ComparisonResult result, ModelDescriptor firstModel,
+                            ModelDescriptor secondModel) {
         resultArea.getChildren().clear();
         resultRows.clear();
-        resultArea.getChildren().add(sideCard("First", result.getFirst()));
-        resultArea.getChildren().add(sideCard("Second", result.getSecond()));
+        SideResult first = result.getFirst();
+        SideResult second = result.getSecond();
+
+        resultArea.getChildren().add(resultRow(16, columnHeader("First", first),
+            columnHeader("Second", second)).node());
+        resultArea.getChildren().add(metricRow("Latency",
+            first.getLatencyMillis() + " ms", second.getLatencyMillis() + " ms").node());
+        resultArea.getChildren().add(metricRow("Prompt tokens",
+            Long.toString(promptTokens(first)), Long.toString(promptTokens(second))).node());
+        resultArea.getChildren().add(metricRow("Completion tokens",
+            Long.toString(completionTokens(first)),
+            Long.toString(completionTokens(second))).node());
+        resultArea.getChildren().add(metricRow("Total tokens",
+            Long.toString(totalTokens(first)), Long.toString(totalTokens(second))).node());
+        resultArea.getChildren().add(metricRow("Cached tokens",
+            Long.toString(cachedTokens(first)), Long.toString(cachedTokens(second))).node());
+        resultArea.getChildren().add(metricRow("Finish reason",
+            text(first.getFinishReason()), text(second.getFinishReason())).node());
+        resultArea.getChildren().add(metricRow("Estimated cost",
+            ComparisonCost.estimate(firstModel, first.getUsage()).getLabel(),
+            ComparisonCost.estimate(secondModel, second.getUsage()).getLabel()).node());
+        if (first.getError().length() > 0 || second.getError().length() > 0) {
+            resultArea.getChildren().add(metricRow("Error",
+                text(first.getError()), text(second.getError())).node());
+        }
+
+        Label diffTitle = new Label("Output diff");
+        diffTitle.getStyleClass().add("card-title");
+        resultArea.getChildren().add(diffTitle);
+        ArrayList<ComparisonDiff.DiffLine> lines =
+            ComparisonDiff.diff(first.getOutput(), second.getOutput());
+        int shown = Math.min(lines.size(), MAX_DIFF_ROWS);
+        for (int index = 0; index < shown; index++) {
+            resultArea.getChildren().add(diffRow(lines.get(index)).node());
+        }
+        if (lines.size() > shown) {
+            resultArea.getChildren().add(
+                Ui.muted("Diff truncated after " + MAX_DIFF_ROWS + " lines."));
+        }
+        if (shown == 0) {
+            resultArea.getChildren().add(Ui.muted("No output to compare."));
+        }
     }
 
-    private VBox sideCard(String title, SideResult side) {
-        VBox card = new VBox(8);
-        card.getStyleClass().add("card");
+    private StackRow resultRow(double spacing, Node first, Node second) {
+        StackRow created = new StackRow(spacing, first, second);
+        created.apply(this.currentWidth);
+        this.resultRows.add(created);
+        return created;
+    }
 
-        Label heading = new Label(title + " — " + text(side.getProviderId())
+    private VBox columnHeader(String title, SideResult side) {
+        Label heading = new Label(title + " - " + text(side.getProviderId())
             + " / " + text(side.getModelId()));
         heading.getStyleClass().add("card-title");
-        card.getChildren().add(heading);
+        heading.setWrapText(true);
+        Label state = Ui.muted(stateLabel(side));
+        return new VBox(2, heading, state);
+    }
 
-        HBox badges = new HBox(8);
-        badges.getChildren().add(Ui.chip(stateLabel(side)));
-        badges.getChildren().add(Ui.chip("latency " + side.getLatencyMillis() + " ms"));
-        card.getChildren().add(badges);
+    private StackRow metricRow(String name, String first, String second) {
+        return resultRow(16, metricCell(name, first), metricCell(name, second));
+    }
 
-        TokenUsage usage = side.getUsage();
-        long promptTokens = usage == null ? 0L : usage.getPromptTokens();
-        long completionTokens = usage == null ? 0L : usage.getCompletionTokens();
-        long cachedTokens = usage == null ? 0L : usage.getCachedTokens();
-        StackRow stats = new StackRow(16,
-            tile("Latency", Long.toString(side.getLatencyMillis()) + " ms"),
-            tile("Prompt tokens", Long.toString(promptTokens)),
-            tile("Completion tokens", Long.toString(completionTokens)),
-            tile("Total tokens", Long.toString(usage == null ? 0L : usage.getTotalTokens())),
-            tile("Cached tokens", Long.toString(cachedTokens)));
-        stats.apply(currentWidth);
-        resultRows.add(stats);
-        card.getChildren().add(stats.node());
+    private VBox metricCell(String name, String value) {
+        Label number = new Label(value);
+        number.getStyleClass().add("stat-value");
+        number.setWrapText(true);
+        Label caption = new Label(name);
+        caption.getStyleClass().add("stat-label");
+        return new VBox(2, number, caption);
+    }
 
-        String error = side.getError();
-        if (error.length() > 0) {
-            Label errorLabel = Ui.muted("Error: " + error);
-            errorLabel.getStyleClass().add("card-hint");
-            card.getChildren().add(errorLabel);
-        }
+    private StackRow diffRow(ComparisonDiff.DiffLine line) {
+        Label left = diffLabel(line.getLeftText(), line.isChanged());
+        Label right = diffLabel(line.getRightText(), line.isChanged());
+        HBox.setHgrow(left, Priority.ALWAYS);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        left.setMaxWidth(Double.MAX_VALUE);
+        right.setMaxWidth(Double.MAX_VALUE);
+        return resultRow(16, left, right);
+    }
 
-        String output = side.getOutput();
-        boolean truncated = output.length() > OUTPUT_PREVIEW_CHARS;
-        String preview = truncated ? output.substring(0, OUTPUT_PREVIEW_CHARS) : output;
-        Label outputLabel = new Label(preview.length() == 0 ? "No output returned." : preview);
-        outputLabel.setWrapText(true);
-        card.getChildren().add(outputLabel);
-        if (truncated) {
-            // The cap keeps long generations from flooding the result view.
-            Label note = Ui.muted("Output truncated after " + OUTPUT_PREVIEW_CHARS + " characters.");
-            note.getStyleClass().add("card-hint");
-            card.getChildren().add(note);
-        }
-        return card;
+    private Label diffLabel(String text, boolean changed) {
+        Label label = new Label(changed ? "~ " + text : "  " + text);
+        label.setWrapText(true);
+        label.getStyleClass().add("list-title");
+        label.getStyleClass().add(changed ? "diff-changed" : "diff-same");
+        return label;
+    }
+
+    private static long promptTokens(SideResult side) {
+        return side.getUsage() == null ? 0L : side.getUsage().getPromptTokens();
+    }
+
+    private static long completionTokens(SideResult side) {
+        return side.getUsage() == null ? 0L : side.getUsage().getCompletionTokens();
+    }
+
+    private static long cachedTokens(SideResult side) {
+        return side.getUsage() == null ? 0L : side.getUsage().getCachedTokens();
+    }
+
+    private static long totalTokens(SideResult side) {
+        return side.getUsage() == null ? 0L : side.getUsage().getTotalTokens();
     }
 
     private String stateLabel(SideResult side) {
@@ -823,14 +903,6 @@ public class ModelsView {
             return "completed";
         }
         return "incomplete";
-    }
-
-    private VBox tile(String name, String value) {
-        Label number = new Label(value);
-        number.getStyleClass().add("stat-value");
-        Label caption = new Label(name);
-        caption.getStyleClass().add("stat-label");
-        return new VBox(4, number, caption);
     }
 
     private void applyPresets(List<PromptPreset> loaded) {
@@ -979,7 +1051,9 @@ public class ModelsView {
             }
             Ui.setStatus(status, "Comparing in the background...");
             compareButton.setDisable(true);
-            if (!submit(new CompareTask(request))) {
+            ModelDescriptor firstModel = selectedModel(FIRST);
+            ModelDescriptor secondModel = selectedModel(SECOND);
+            if (!submit(new CompareTask(request, firstModel, secondModel))) {
                 compareButton.setDisable(false);
             }
         }
@@ -1028,6 +1102,167 @@ public class ModelsView {
             resultArea.getChildren().setAll(resultEmpty);
             Ui.setStatus(status, "Results cleared.");
         }
+    }
+
+    private class ExportMarkdownHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            exportLastResult(true);
+        }
+    }
+
+    private class ExportJsonHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            exportLastResult(false);
+        }
+    }
+
+    private void exportLastResult(boolean markdown) {
+        if (lastResult == null) {
+            Ui.setStatus(status, "Run a comparison first.");
+            return;
+        }
+        String content = markdown
+            ? ComparisonExport.toMarkdown(lastResult) : ComparisonExport.toJson(lastResult);
+        String name = "comparison-" + System.currentTimeMillis()
+            + (markdown ? ".md" : ".json");
+        Path directory = state.getDataDirectory().resolve("exports");
+        Ui.setStatus(status, "Exporting comparison...");
+        submit(new ExportTask(directory, name, content));
+    }
+
+    private class ExportTask implements Runnable {
+
+        private final Path directory;
+        private final String name;
+        private final String content;
+
+        ExportTask(Path directoryValue, String nameValue, String contentValue) {
+            this.directory = directoryValue;
+            this.name = nameValue;
+            this.content = contentValue;
+        }
+
+        public void run() {
+            // File writes are disk I/O, so they stay off the JavaFX thread.
+            try {
+                Files.createDirectories(this.directory);
+                Path target = this.directory.resolve(this.name);
+                Files.write(target, this.content.getBytes(StandardCharsets.UTF_8));
+                Platform.runLater(new ExportFinished(target.toString(), null));
+            } catch (IOException error) {
+                Platform.runLater(new ExportFinished(null, error.getMessage()));
+            }
+        }
+    }
+
+    private class ExportFinished implements Runnable {
+
+        private final String path;
+        private final String message;
+
+        ExportFinished(String pathValue, String messageValue) {
+            this.path = pathValue;
+            this.message = messageValue;
+        }
+
+        public void run() {
+            if (this.message != null) {
+                Ui.setStatusError(status, "Export failed: " + this.message);
+                return;
+            }
+            Ui.setStatusSuccess(status, "Exported to " + this.path);
+        }
+    }
+
+    private class LoadComparisonsTask implements Runnable {
+        public void run() {
+            // Comparison history is disk I/O, so it stays off the JavaFX thread.
+            try {
+                List<ComparisonEntry> loaded = comparisonStore.load();
+                Platform.runLater(new ComparisonsLoaded(loaded, null));
+            } catch (IOException error) {
+                Platform.runLater(new ComparisonsLoaded(null,
+                    "Could not load comparisons: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class SaveComparisonsTask implements Runnable {
+
+        private final ComparisonResult result;
+
+        SaveComparisonsTask(ComparisonResult resultValue) {
+            this.result = resultValue;
+        }
+
+        public void run() {
+            try {
+                ComparisonEntry first = ComparisonEntry.fromSide(this.result.getFirst(),
+                    this.result.getCreatedAt());
+                ComparisonEntry second = ComparisonEntry.fromSide(this.result.getSecond(),
+                    this.result.getCreatedAt());
+                comparisonStore.append(first);
+                List<ComparisonEntry> bounded = comparisonStore.append(second);
+                Platform.runLater(new ComparisonsLoaded(bounded, null));
+            } catch (IOException error) {
+                Platform.runLater(new ComparisonsLoaded(null,
+                    "Could not save comparison: " + error.getMessage()));
+            }
+        }
+    }
+
+    private class ComparisonsLoaded implements Runnable {
+
+        private final List<ComparisonEntry> loaded;
+        private final String message;
+
+        ComparisonsLoaded(List<ComparisonEntry> loadedValue, String messageValue) {
+            this.loaded = loadedValue;
+            this.message = messageValue;
+        }
+
+        public void run() {
+            if (this.loaded != null) {
+                storedEntries.clear();
+                storedEntries.addAll(this.loaded);
+                renderStored();
+            }
+            if (this.message != null) {
+                Ui.setStatusError(status, this.message);
+            }
+        }
+    }
+
+    private void renderStored() {
+        storedArea.getChildren().clear();
+        if (storedEntries.size() == 0) {
+            storedArea.getChildren().add(Ui.muted("Stored comparisons: none yet."));
+            return;
+        }
+        storedArea.getChildren().add(Ui.muted("Stored comparisons: "
+            + storedEntries.size() + " (newest first, bounded history)"));
+        int shown = 0;
+        for (int index = storedEntries.size() - 1; index >= 0 && shown < MAX_STORED_ROWS;
+             index--) {
+            ComparisonEntry entry = storedEntries.get(index);
+            Label line = new Label(entry.getModelId() + " - " + entry.getLatencyMillis()
+                + " ms, " + entry.getTotalTokens() + " tokens, finish "
+                + text(entry.getFinishReason()) + " at " + timeLabel(entry.getTimestamp()));
+            line.getStyleClass().add("list-title");
+            line.setWrapText(true);
+            storedArea.getChildren().add(line);
+            if (entry.getOutput().length() > 0) {
+                Label preview = Ui.muted(shorten(entry.getOutput()));
+                preview.setWrapText(true);
+                storedArea.getChildren().add(preview);
+            }
+            shown++;
+        }
+    }
+
+    private static String shorten(String text) {
+        String single = text.replace('\n', ' ');
+        return single.length() > 120 ? single.substring(0, 120) + "..." : single;
     }
 
     private class AddManualModelHandler implements EventHandler<ActionEvent> {
@@ -1101,9 +1336,14 @@ public class ModelsView {
     private class CompareTask implements Runnable {
 
         private final ComparisonRequest request;
+        private final ModelDescriptor firstModel;
+        private final ModelDescriptor secondModel;
 
-        CompareTask(ComparisonRequest requestValue) {
+        CompareTask(ComparisonRequest requestValue, ModelDescriptor firstModelValue,
+                    ModelDescriptor secondModelValue) {
             this.request = requestValue;
+            this.firstModel = firstModelValue;
+            this.secondModel = secondModelValue;
         }
 
         public void run() {
@@ -1111,7 +1351,8 @@ public class ModelsView {
             try {
                 ModelLabService lab = state.getModelLab();
                 ComparisonResult result = lab.compare(this.request);
-                Platform.runLater(new ComparisonPosted(result));
+                Platform.runLater(new ComparisonPosted(result, this.firstModel,
+                    this.secondModel));
             } catch (Exception error) {
                 String message = error.getMessage();
                 if (message == null || message.length() == 0) {
@@ -1125,15 +1366,26 @@ public class ModelsView {
     private class ComparisonPosted implements Runnable {
 
         private final ComparisonResult result;
+        private final ModelDescriptor firstModel;
+        private final ModelDescriptor secondModel;
 
-        ComparisonPosted(ComparisonResult resultValue) {
+        ComparisonPosted(ComparisonResult resultValue, ModelDescriptor firstModelValue,
+                          ModelDescriptor secondModelValue) {
             this.result = resultValue;
+            this.firstModel = firstModelValue;
+            this.secondModel = secondModelValue;
         }
 
         public void run() {
             compareButton.setDisable(false);
-            showResult(this.result);
+            lastResult = this.result;
+            lastFirstModel = this.firstModel;
+            lastSecondModel = this.secondModel;
+            exportMarkdownButton.setDisable(false);
+            exportJsonButton.setDisable(false);
+            showResult(this.result, this.firstModel, this.secondModel);
             Ui.setStatusSuccess(status, "Comparison complete.");
+            submit(new SaveComparisonsTask(this.result));
         }
     }
 

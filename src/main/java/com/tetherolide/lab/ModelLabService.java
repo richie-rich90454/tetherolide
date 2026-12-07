@@ -224,6 +224,7 @@ public class ModelLabService implements AutoCloseable {
             outcome.setUsage(usage);
         }
         outcome.setLatencyMillis(listener.elapsedMillis());
+        outcome.setFinishReason(listener.getFinishReason());
         outcome.setCompleted(listener.isCompleted());
         String error = listener.getError();
         if (error.length() > 0 && outcome.getError().length() == 0) {
