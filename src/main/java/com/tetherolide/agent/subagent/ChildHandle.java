@@ -8,8 +8,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 class ChildHandle {
 
     private final AgentRun run;
-    private final SubagentRequest request;
-    private final SubagentListener listener;
+    private SubagentRequest request;
+    private SubagentListener listener;
     private final AtomicBoolean finished = new AtomicBoolean(false);
     private AgentExecutionTask task;
     private SubagentRunWrapper wrapper;
@@ -59,5 +59,13 @@ class ChildHandle {
 
     boolean finish() {
         return finished.compareAndSet(false, true);
+    }
+
+    /** Drops the heavy runner graph after completion while keeping the result for aggregation. */
+    void release() {
+        this.task = null;
+        this.wrapper = null;
+        this.request = null;
+        this.listener = null;
     }
 }

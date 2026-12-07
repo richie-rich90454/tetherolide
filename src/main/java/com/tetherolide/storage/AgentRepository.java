@@ -93,7 +93,18 @@ public final class AgentRepository implements AgentStore {
 
     @Override
     public List<AgentRun> loadResumableRuns() {
+        return loadResumableRuns(Integer.MAX_VALUE);
+    }
+
+    /**
+     * Returns at most {@code limit} resumable runs in the same order as the unbounded query.
+     * A non-positive limit yields an empty list without touching the database.
+     */
+    public List<AgentRun> loadResumableRuns(int limit) {
         ArrayList<AgentRun> runs = new ArrayList<AgentRun>();
+        if (limit <= 0) {
+            return runs;
+        }
         Connection connection = null;
         try {
             connection = this.database.connection();
@@ -102,8 +113,9 @@ public final class AgentRepository implements AgentStore {
                     + "task, state, checkpoint_id, created_at, updated_at, metadata_json "
                     + "FROM agent_runs "
                     + "WHERE state NOT IN ('COMPLETED', 'FAILED', 'CANCELLED') "
-                    + "ORDER BY updated_at DESC, id");
+                    + "ORDER BY updated_at DESC, id LIMIT ?");
             try {
+                statement.setInt(1, limit);
                 ResultSet result = statement.executeQuery();
                 while (result.next()) {
                     runs.add(this.readRun(result));

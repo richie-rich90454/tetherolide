@@ -54,6 +54,9 @@ import java.util.List;
 /** Composition root: owns every long-lived service and its lifecycle. */
 public class AppState {
 
+    // Diagnostics samples every two seconds; expensive sources stay cached for ten.
+    private static final long SOURCE_CACHE_MILLIS = 10000L;
+
     private final Path dataDirectory;
     private final Path workspace;
     private final Database database;
@@ -313,20 +316,45 @@ public class AppState {
     private class LocalDiagnosticsSources
             implements com.tetherolide.diagnostics.DiagnosticsSources {
 
+        private int cachedAccountCount;
+        private long accountCountReadAt;
+        private boolean hasAccountCount;
+        private int cachedModelCount;
+        private long modelCountReadAt;
+        private boolean hasModelCount;
+        private long cachedStorageBytes;
+        private long storageReadAt;
+        private boolean hasStorageBytes;
+
         public int activeStreamCount() {
             return modelLab.activeCount();
         }
 
-        public int providerAccountCount() {
-            return providers.listAccounts().size();
+        public synchronized int providerAccountCount() {
+            long now = System.currentTimeMillis();
+            if (hasAccountCount && now - accountCountReadAt < SOURCE_CACHE_MILLIS) {
+                return cachedAccountCount;
+            }
+            int measured = providers.listAccounts().size();
+            cachedAccountCount = measured;
+            accountCountReadAt = now;
+            hasAccountCount = true;
+            return measured;
         }
 
-        public int discoveredModelCount() {
+        public synchronized int discoveredModelCount() {
+            long now = System.currentTimeMillis();
+            if (hasModelCount && now - modelCountReadAt < SOURCE_CACHE_MILLIS) {
+                return cachedModelCount;
+            }
             List<com.tetherolide.domain.ProviderAccount> all = providers.listAccounts();
             int total = 0;
             for (int index = 0; index < all.size(); index++) {
                 total += providers.models(all.get(index).getId()).size();
             }
+            cachedModelCount = total;
+            modelCountReadAt = now;
+            hasModelCount = true;
             return total;
         }
 
@@ -338,8 +366,16 @@ public class AppState {
             return tools.all().size();
         }
 
-        public long storageBytes() {
-            return directorySize(dataDirectory);
+        public synchronized long storageBytes() {
+            long now = System.currentTimeMillis();
+            if (hasStorageBytes && now - storageReadAt < SOURCE_CACHE_MILLIS) {
+                return cachedStorageBytes;
+            }
+            long measured = directorySize(dataDirectory);
+            cachedStorageBytes = measured;
+            storageReadAt = now;
+            hasStorageBytes = true;
+            return measured;
         }
 
         public int schemaVersionCount() {

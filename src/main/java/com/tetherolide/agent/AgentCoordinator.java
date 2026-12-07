@@ -6,6 +6,7 @@ import com.tetherolide.domain.AgentRun;
 import com.tetherolide.domain.AgentState;
 import com.tetherolide.domain.AgentStore;
 import com.tetherolide.domain.Checkpoint;
+import com.tetherolide.storage.AgentRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -78,8 +79,17 @@ public class AgentCoordinator {
     }
 
     public List<AgentRun> recentRuns(int limit) {
-        List<AgentRun> runs = store.loadResumableRuns();
         ArrayList<AgentRun> result = new ArrayList<AgentRun>();
+        if (limit <= 0) {
+            return result;
+        }
+        List<AgentRun> runs;
+        if (store instanceof AgentRepository) {
+            // The JDBC store applies the limit in SQL instead of materializing every run.
+            runs = ((AgentRepository) store).loadResumableRuns(limit);
+        } else {
+            runs = store.loadResumableRuns();
+        }
         int count = Math.min(limit, runs.size());
         for (int index = 0; index < count; index++) {
             result.add(runs.get(index));

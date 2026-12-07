@@ -101,7 +101,9 @@ public class DiagnosticsView {
         inner.getChildren().add(new SectionCard("Error history",
             "The ten most recent sanitized messages held in memory.", errorContent()));
         Label note = new Label("When supported, process RSS is read from the operating "
-            + "system and cached for ten seconds. Every measurement stays on this device.");
+            + "system and cached for ten seconds; storage usage and provider counts are "
+            + "also cached for up to ten seconds, so a value can lag a sample. "
+            + "Every measurement stays on this device.");
         note.getStyleClass().add("footer-hint");
         note.setWrapText(true);
         inner.getChildren().add(note);

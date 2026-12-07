@@ -111,7 +111,8 @@ public class AgentExecutionTask implements Runnable {
         listener.onState(run);
 
         plan = AgentPlan.loadFromMetadata(run.getMetadataJson());
-        loadCompletedSteps();
+        // One event-log pass rebuilds both the executed tool keys and completed plan steps.
+        Set<String> executedKeys = loadResumeState();
         if (plan == null && request.getResumeRun() != null) {
             // A resume cannot ask the model to restate a plan that may already exist.
             ensurePlan("");
@@ -123,7 +124,6 @@ public class AgentExecutionTask implements Runnable {
         first.setText(request.getTask() == null ? "" : request.getTask());
         messages.add(first);
 
-        Set<String> executedKeys = loadExecutedKeys();
         int iteration = 0;
         int executedIterations = 0;
         int toolCalls = 0;
@@ -614,11 +614,12 @@ public class AgentExecutionTask implements Runnable {
         return value < 0 ? 0 : value;
     }
 
-    private Set<String> loadExecutedKeys() {
+    private Set<String> loadResumeState() {
         HashSet<String> keys = new HashSet<String>();
         List<AgentEvent> events = store.loadEvents(run.getId());
         for (int index = 0; index < events.size(); index++) {
-            String payload = events.get(index).getPayloadJson();
+            AgentEvent event = events.get(index);
+            String payload = event.getPayloadJson();
             int position = payload.indexOf("\"key\":\"");
             if (position >= 0) {
                 int start = position + 7;
@@ -627,24 +628,15 @@ public class AgentExecutionTask implements Runnable {
                     keys.add(payload.substring(start, end));
                 }
             }
-        }
-        return keys;
-    }
-
-    private void loadCompletedSteps() {
-        List<AgentEvent> events = store.loadEvents(run.getId());
-        for (int index = 0; index < events.size(); index++) {
-            AgentEvent event = events.get(index);
-            if (!"plan_step_completed".equals(event.getEventType())) {
-                continue;
-            }
-            String id = AgentJson.field(event.getPayloadJson(), "id");
-            if (id.length() > 0) {
-                completedStepIds.add(id);
+            if ("plan_step_completed".equals(event.getEventType())) {
+                String id = AgentJson.field(payload, "id");
+                if (id.length() > 0) {
+                    completedStepIds.add(id);
+                }
             }
         }
         if (plan == null) {
-            return;
+            return keys;
         }
         List<PlanStep> steps = plan.getSteps();
         for (int index = 0; index < steps.size(); index++) {
@@ -653,6 +645,7 @@ public class AgentExecutionTask implements Runnable {
                 completedStepIds.add(step.getId());
             }
         }
+        return keys;
     }
 
     private void ensurePlan(String modelText) {

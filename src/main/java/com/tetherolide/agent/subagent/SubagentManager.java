@@ -226,6 +226,8 @@ public class SubagentManager {
         if (listener != null) {
             listener.onComplete(result);
         }
+        // why: keep the small result for aggregation but drop the runner graph it no longer needs.
+        handle.release();
     }
 
     void onRunFinished(UUID runId) {
