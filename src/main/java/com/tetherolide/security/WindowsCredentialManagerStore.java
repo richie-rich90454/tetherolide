@@ -145,22 +145,28 @@ public final class WindowsCredentialManagerStore implements NativeCredentialStor
             Pointer[] pointers = credentialsPointer.getPointerArray(0, credentialCount);
             ArrayList<String> references = new ArrayList<String>(credentialCount);
             for (int index = 0; index < pointers.length; index++) {
-                CredentialRecord credential = new CredentialRecord(pointers[index]);
-                credential.read();
-                if (credential.targetName != null) {
-                    String target = credential.targetName.getWideString(0);
-                    if (target.startsWith(TARGET_PREFIX)) {
-                        String reference = decodeReference(target.substring(TARGET_PREFIX.length()));
-                        if (reference != null) {
-                            references.add(reference);
-                        }
-                    }
-                }
+                addReference(pointers[index], references);
             }
             Collections.sort(references);
             return references;
         } finally {
             nativeApi.CredFree(credentialsPointer);
+        }
+    }
+
+    private void addReference(Pointer pointer, ArrayList<String> references) {
+        CredentialRecord credential = new CredentialRecord(pointer);
+        credential.read();
+        if (credential.targetName == null) {
+            return;
+        }
+        String target = credential.targetName.getWideString(0);
+        if (!target.startsWith(TARGET_PREFIX)) {
+            return;
+        }
+        String reference = decodeReference(target.substring(TARGET_PREFIX.length()));
+        if (reference != null) {
+            references.add(reference);
         }
     }
 

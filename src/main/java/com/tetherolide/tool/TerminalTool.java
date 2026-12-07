@@ -65,32 +65,13 @@ public final class TerminalTool extends ToolBase {
             return plan;
         }
         String command = arguments.require("command");
-        if (command != null) {
-            if (PathGuard.hasShellRisk(command)) {
-                plan.failure = ToolResult.failure(
-                        "shell metacharacters are not accepted; use explicit arguments");
-                return plan;
-            }
-            plan.argv.addAll(CommandLine.tokenize(command));
-        } else {
-            String executable = arguments.require("executable");
-            if (executable == null) {
-                plan.failure = badArguments("command or executable is required");
-                return plan;
-            }
-            plan.argv.add(executable);
+        resolveCommand(plan, arguments, command);
+        if (plan.failure != null) {
+            return plan;
         }
-        for (int index = 0; index < 256; index++) {
-            String extra = arguments.get("arg" + index);
-            if (extra == null) {
-                break;
-            }
-            if (PathGuard.hasShellRisk(extra)) {
-                plan.failure = ToolResult.failure(
-                        "shell metacharacters are not accepted; use plain arguments");
-                return plan;
-            }
-            plan.argv.add(extra);
+        appendArgs(plan, arguments);
+        if (plan.failure != null) {
+            return plan;
         }
         if (plan.argv.isEmpty()) {
             plan.failure = badArguments("no executable was supplied");
@@ -102,25 +83,62 @@ public final class TerminalTool extends ToolBase {
         if (directory != null && directory.length() > 0) {
             plan.options.setWorkingDirectory(directory);
         }
+        applyEnvironment(plan, arguments);
+        return plan;
+    }
+
+    private void resolveCommand(Plan plan, Arguments arguments, String command) {
+        if (command != null) {
+            if (PathGuard.hasShellRisk(command)) {
+                plan.failure = ToolResult.failure(
+                        "shell metacharacters are not accepted; use explicit arguments");
+                return;
+            }
+            plan.argv.addAll(CommandLine.tokenize(command));
+            return;
+        }
+        String executable = arguments.require("executable");
+        if (executable == null) {
+            plan.failure = badArguments("command or executable is required");
+            return;
+        }
+        plan.argv.add(executable);
+    }
+
+    private void appendArgs(Plan plan, Arguments arguments) {
+        for (int index = 0; index < 256; index++) {
+            String extra = arguments.get("arg" + index);
+            if (extra == null) {
+                return;
+            }
+            if (PathGuard.hasShellRisk(extra)) {
+                plan.failure = ToolResult.failure(
+                        "shell metacharacters are not accepted; use plain arguments");
+                return;
+            }
+            plan.argv.add(extra);
+        }
+    }
+
+    private void applyEnvironment(Plan plan, Arguments arguments) {
         for (int index = 0; index < MAX_ENVIRONMENT_ARGUMENTS; index++) {
             String entry = arguments.get("env" + index);
             if (entry == null) {
-                break;
+                return;
             }
             int equals = entry.indexOf('=');
             if (equals <= 0) {
                 plan.failure = badArguments("env" + index + " must be NAME=VALUE");
-                return plan;
+                return;
             }
             try {
                 plan.options.putEnvironment(entry.substring(0, equals),
                         entry.substring(equals + 1));
             } catch (IllegalArgumentException error) {
                 plan.failure = badArguments(error.getMessage());
-                return plan;
+                return;
             }
         }
-        return plan;
     }
 
     private ToolResult result(CommandOutput output, int timeout) {

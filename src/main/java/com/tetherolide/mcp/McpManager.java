@@ -1148,46 +1148,9 @@ public final class McpManager {
         try {
             JsonParser parser = new JsonFactory().createParser(json);
             try {
-                ParsedTool current = null;
-                String fieldName = "";
-                boolean inToolsArray = false;
-                int objectDepth = 0;
+                ToolParseState state = new ToolParseState(tools);
                 while (parser.nextToken() != null) {
-                    JsonToken token = parser.currentToken();
-                    if (token == JsonToken.START_ARRAY) {
-                        inToolsArray = true;
-                    } else if (token == JsonToken.END_ARRAY) {
-                        inToolsArray = false;
-                    } else if (token == JsonToken.START_OBJECT && inToolsArray) {
-                        objectDepth++;
-                        if (objectDepth == 1) {
-                            current = new ParsedTool();
-                        }
-                    } else if (token == JsonToken.END_OBJECT && inToolsArray && objectDepth > 0) {
-                        if (objectDepth == 1 && current != null
-                                && current.info.getName().length() > 0) {
-                            if (tools.size() < McpDiscovery.MAX_LIST_ITEMS) {
-                                tools.add(current);
-                            }
-                            current = null;
-                        }
-                        objectDepth--;
-                    } else if (token == JsonToken.FIELD_NAME) {
-                        fieldName = parser.currentName();
-                        if (current != null && objectDepth == 1
-                                && "inputSchema".equals(fieldName)) {
-                            JsonToken value = parser.nextToken();
-                            current.inputSchema = readSchema(parser, value);
-                            fieldName = "";
-                        }
-                    } else if (token == JsonToken.VALUE_STRING && current != null
-                            && objectDepth == 1) {
-                        if ("name".equals(fieldName)) {
-                            current.info.setName(parser.getText());
-                        } else if ("description".equals(fieldName)) {
-                            current.info.setDescription(parser.getText());
-                        }
-                    }
+                    handleToolToken(parser.currentToken(), parser, state);
                 }
             } finally {
                 parser.close();
@@ -1196,6 +1159,70 @@ public final class McpManager {
             return tools;
         }
         return tools;
+    }
+
+    private static void handleToolToken(JsonToken token, JsonParser parser, ToolParseState state)
+            throws IOException {
+        if (token == JsonToken.START_ARRAY) {
+            state.inToolsArray = true;
+        } else if (token == JsonToken.END_ARRAY) {
+            state.inToolsArray = false;
+        } else if (token == JsonToken.START_OBJECT && state.inToolsArray) {
+            startTool(state);
+        } else if (token == JsonToken.END_OBJECT && state.inToolsArray && state.objectDepth > 0) {
+            endTool(state);
+        } else if (token == JsonToken.FIELD_NAME) {
+            readToolField(parser, state);
+        } else if (token == JsonToken.VALUE_STRING && state.current != null
+                && state.objectDepth == 1) {
+            if ("name".equals(state.fieldName)) {
+                state.current.info.setName(parser.getText());
+            } else if ("description".equals(state.fieldName)) {
+                state.current.info.setDescription(parser.getText());
+            }
+        }
+    }
+
+    private static void startTool(ToolParseState state) {
+        state.objectDepth++;
+        if (state.objectDepth == 1) {
+            state.current = new ParsedTool();
+        }
+    }
+
+    private static void endTool(ToolParseState state) {
+        if (state.objectDepth == 1 && state.current != null
+                && state.current.info.getName().length() > 0) {
+            if (state.tools.size() < McpDiscovery.MAX_LIST_ITEMS) {
+                state.tools.add(state.current);
+            }
+            state.current = null;
+        }
+        state.objectDepth--;
+    }
+
+    private static void readToolField(JsonParser parser, ToolParseState state) throws IOException {
+        state.fieldName = parser.currentName();
+        if (state.current != null && state.objectDepth == 1
+                && "inputSchema".equals(state.fieldName)) {
+            JsonToken value = parser.nextToken();
+            state.current.inputSchema = readSchema(parser, value);
+            state.fieldName = "";
+        }
+    }
+
+    /** Mutable cursor for one tools/list JSON walk. */
+    private static final class ToolParseState {
+
+        private final ArrayList<ParsedTool> tools;
+        private ParsedTool current;
+        private String fieldName = "";
+        private boolean inToolsArray;
+        private int objectDepth;
+
+        private ToolParseState(ArrayList<ParsedTool> toolsValue) {
+            this.tools = toolsValue;
+        }
     }
 
     static String readSchema(JsonParser parser, JsonToken token) throws IOException {

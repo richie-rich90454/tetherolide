@@ -135,26 +135,27 @@ public final class HttpPluginTransport implements PluginTransport {
             }
             return readJson(stream, id, future);
         } catch (CancellationException error) {
-            lastError = "Plugin request canceled: " + id;
-            throw new IOException(lastError);
+            throw failure("Plugin request canceled: " + id);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            lastError = "Plugin request interrupted";
-            throw new IOException(lastError);
+            throw failure("Plugin request interrupted");
         } catch (TimeoutException error) {
-            lastError = "Plugin request timed out after " + timeoutMillis + " ms";
-            throw new IOException(lastError);
+            throw failure("Plugin request timed out after " + timeoutMillis + " ms");
         } catch (IOException error) {
             lastError = error.getMessage();
             throw error;
         } catch (Exception error) {
-            lastError = "Plugin request failed: " + error.getMessage();
-            throw new IOException(lastError);
+            throw failure("Plugin request failed: " + error.getMessage());
         } finally {
             streams.remove(id);
             pending.remove(id);
             closeStream(stream);
         }
+    }
+
+    private IOException failure(String message) {
+        lastError = message;
+        return new IOException(message);
     }
 
     /** Sends one JSON-RPC notification and ignores any response body. */

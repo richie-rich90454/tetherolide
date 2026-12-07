@@ -53,7 +53,21 @@ public final class GitTool extends ToolBase {
         if (pathArgument == null && arguments.get("path") != null && arguments.get("path").length() > 0) {
             return ToolResult.failure("path escapes the workspace or contains traversal");
         }
+        ToolResult problem = appendAction(argv, action, arguments, pathArgument);
+        if (problem != null) {
+            return problem;
+        }
 
+        int timeout = arguments.integer("timeout", 30, 120);
+        CommandOutput output = CommandRunner.run(this.workspace, argv, timeout);
+        if (action.equals("conflicts")) {
+            return conflictsResult(output, timeout);
+        }
+        return result(output, action, timeout);
+    }
+
+    private ToolResult appendAction(List<String> argv, String action, Arguments arguments,
+            String pathArgument) {
         if (action.equals("status")) {
             argv.add("status");
             argv.add("--porcelain");
@@ -74,73 +88,101 @@ public final class GitTool extends ToolBase {
             argv.add("--name-only");
             argv.add("--diff-filter=U");
         } else if (action.equals("add")) {
-            argv.add("add");
-            argv.add("--");
-            List<String> paths = pathList(arguments, pathArgument);
-            if (paths.isEmpty()) {
-                return badArguments("add requires path or paths");
-            }
-            argv.addAll(paths);
+            return appendAdd(argv, arguments, pathArgument);
         } else if (action.equals("commit")) {
-            String message = arguments.require("message");
-            if (message == null) {
-                message = arguments.require("m");
-            }
-            if (message == null) {
-                return badArguments("commit requires a message");
-            }
-            argv.add("commit");
-            argv.add("-m");
-            argv.add(message);
-        } else if (action.equals("branch-create") || action.equals("branch_create")
-                || action.equals("create-branch")) {
-            String name = refArgument(arguments);
-            if (name == null) {
-                return badArguments("branch-create requires name");
-            }
-            if (!isSafeRef(name)) {
-                return ToolResult.failure("unsafe branch name");
-            }
-            argv.add("branch");
-            argv.add(name);
+            return appendCommit(argv, arguments);
+        } else if (isBranchCreate(action)) {
+            return appendBranchCreate(argv, arguments);
         } else if (action.equals("checkout") || action.equals("switch")) {
-            String name = refArgument(arguments);
-            if (name == null) {
-                return badArguments(action + " requires name");
-            }
-            if (!isSafeRef(name)) {
-                return ToolResult.failure("unsafe branch name");
-            }
-            argv.add(action.equals("switch") ? "switch" : "checkout");
-            argv.add(name);
+            return appendCheckout(argv, action, arguments);
         } else if (action.equals("show")) {
-            String ref = arguments.require("ref");
-            if (ref == null) {
-                ref = "HEAD";
-            }
-            if (!isSafeRef(ref)) {
-                return ToolResult.failure("unsafe revision");
-            }
-            argv.add("show");
-            argv.add("--no-color");
-            argv.add(ref);
+            return appendShow(argv, arguments);
         } else if (action.equals("blame")) {
-            if (pathArgument == null) {
-                return badArguments("blame requires path");
-            }
-            argv.add("blame");
-            argv.add("--");
-            argv.add(pathArgument);
+            return appendBlame(argv, pathArgument);
         } else {
             return badArguments("unsupported git action: " + action);
         }
+        return null;
+    }
 
-        int timeout = arguments.integer("timeout", 30, 120);
-        CommandOutput output = CommandRunner.run(this.workspace, argv, timeout);
-        if (action.equals("conflicts")) {
-            return conflictsResult(output, timeout);
+    private boolean isBranchCreate(String action) {
+        return action.equals("branch-create") || action.equals("branch_create")
+                || action.equals("create-branch");
+    }
+
+    private ToolResult appendAdd(List<String> argv, Arguments arguments, String pathArgument) {
+        argv.add("add");
+        argv.add("--");
+        List<String> paths = pathList(arguments, pathArgument);
+        if (paths.isEmpty()) {
+            return badArguments("add requires path or paths");
         }
-        return result(output, action, timeout);
+        argv.addAll(paths);
+        return null;
+    }
+
+    private ToolResult appendCommit(List<String> argv, Arguments arguments) {
+        String message = arguments.require("message");
+        if (message == null) {
+            message = arguments.require("m");
+        }
+        if (message == null) {
+            return badArguments("commit requires a message");
+        }
+        argv.add("commit");
+        argv.add("-m");
+        argv.add(message);
+        return null;
+    }
+
+    private ToolResult appendBranchCreate(List<String> argv, Arguments arguments) {
+        String name = refArgument(arguments);
+        if (name == null) {
+            return badArguments("branch-create requires name");
+        }
+        if (!isSafeRef(name)) {
+            return ToolResult.failure("unsafe branch name");
+        }
+        argv.add("branch");
+        argv.add(name);
+        return null;
+    }
+
+    private ToolResult appendCheckout(List<String> argv, String action, Arguments arguments) {
+        String name = refArgument(arguments);
+        if (name == null) {
+            return badArguments(action + " requires name");
+        }
+        if (!isSafeRef(name)) {
+            return ToolResult.failure("unsafe branch name");
+        }
+        argv.add(action.equals("switch") ? "switch" : "checkout");
+        argv.add(name);
+        return null;
+    }
+
+    private ToolResult appendShow(List<String> argv, Arguments arguments) {
+        String ref = arguments.require("ref");
+        if (ref == null) {
+            ref = "HEAD";
+        }
+        if (!isSafeRef(ref)) {
+            return ToolResult.failure("unsafe revision");
+        }
+        argv.add("show");
+        argv.add("--no-color");
+        argv.add(ref);
+        return null;
+    }
+
+    private ToolResult appendBlame(List<String> argv, String pathArgument) {
+        if (pathArgument == null) {
+            return badArguments("blame requires path");
+        }
+        argv.add("blame");
+        argv.add("--");
+        argv.add(pathArgument);
+        return null;
     }
 
     private ToolResult conflictsResult(CommandOutput output, int timeout) {
@@ -181,49 +223,10 @@ public final class GitTool extends ToolBase {
                 failure.setDataJson(conflictsData(output, fileCount, stageCount, true));
                 return failure;
             }
-            StringBuilder entries = new StringBuilder();
-            String[] stageLines = stageOutput.getOutput().split("\n");
-            int entriesAdded = 0;
-            for (int stageIndex = 0; stageIndex < stageLines.length; stageIndex++) {
-                String line = stageLines[stageIndex].trim();
-                if (line.length() == 0) {
-                    continue;
-                }
-                int tab = line.indexOf('\t');
-                if (tab < 0) {
-                    continue;
-                }
-                String[] fields = line.substring(0, tab).trim().split(" +");
-                if (fields.length < 3) {
-                    continue;
-                }
-                int stage;
-                try {
-                    stage = Integer.parseInt(fields[2]);
-                } catch (NumberFormatException error) {
-                    continue;
-                }
-                if (stageCount >= MAX_STAGE_ENTRIES) {
-                    truncated = true;
-                    break;
-                }
-                if (entriesAdded > 0) {
-                    entries.append(',');
-                }
-                entries.append("{\"stage\":").append(stage)
-                        .append(",\"mode\":\"").append(Json.escape(fields[0])).append('"')
-                        .append(",\"object\":\"").append(Json.escape(fields[1])).append("\"}");
-                entriesAdded++;
-                stageCount++;
-            }
-            if (stageOutput.isTruncated()) {
-                truncated = true;
-            }
-            if (files.length() > 0) {
-                files.append(',');
-            }
-            files.append("{\"path\":\"").append(Json.escape(file))
-                    .append("\",\"stages\":[").append(entries).append("]}");
+            StageEntries entries = stageEntries(stageOutput, stageCount);
+            stageCount = entries.total;
+            truncated = truncated || entries.truncated;
+            appendFileEntry(files, file, entries.text);
             fileCount++;
         }
 
@@ -232,6 +235,72 @@ public final class GitTool extends ToolBase {
         ToolResult success = ToolResult.success(data);
         success.setDataJson(conflictsData(output, fileCount, stageCount, truncated));
         return success;
+    }
+
+    private void appendFileEntry(StringBuilder files, String file, String entries) {
+        if (files.length() > 0) {
+            files.append(',');
+        }
+        files.append("{\"path\":\"").append(Json.escape(file))
+                .append("\",\"stages\":[").append(entries).append("]}");
+    }
+
+    private StageEntries stageEntries(CommandOutput stageOutput, int stageCount) {
+        StringBuilder entries = new StringBuilder();
+        int entriesAdded = 0;
+        int total = stageCount;
+        boolean truncated = false;
+        String[] stageLines = stageOutput.getOutput().split("\n");
+        for (int stageIndex = 0; stageIndex < stageLines.length; stageIndex++) {
+            String line = stageLines[stageIndex].trim();
+            if (line.length() == 0) {
+                continue;
+            }
+            int tab = line.indexOf('\t');
+            if (tab < 0) {
+                continue;
+            }
+            String[] fields = line.substring(0, tab).trim().split(" +");
+            if (fields.length < 3) {
+                continue;
+            }
+            int stage;
+            try {
+                stage = Integer.parseInt(fields[2]);
+            } catch (NumberFormatException error) {
+                continue;
+            }
+            if (total >= MAX_STAGE_ENTRIES) {
+                truncated = true;
+                break;
+            }
+            if (entriesAdded > 0) {
+                entries.append(',');
+            }
+            entries.append("{\"stage\":").append(stage)
+                    .append(",\"mode\":\"").append(Json.escape(fields[0])).append('"')
+                    .append(",\"object\":\"").append(Json.escape(fields[1])).append("\"}");
+            entriesAdded++;
+            total++;
+        }
+        if (stageOutput.isTruncated()) {
+            truncated = true;
+        }
+        return new StageEntries(entries.toString(), total, truncated);
+    }
+
+    /** Parsed ls-files -u output for one conflicted file. */
+    private static final class StageEntries {
+
+        private final String text;
+        private final int total;
+        private final boolean truncated;
+
+        private StageEntries(String textValue, int totalValue, boolean truncatedValue) {
+            this.text = textValue;
+            this.total = totalValue;
+            this.truncated = truncatedValue;
+        }
     }
 
     private List<String> stageArgv(String file) {

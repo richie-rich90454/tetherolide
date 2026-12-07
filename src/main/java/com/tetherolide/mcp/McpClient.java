@@ -160,19 +160,7 @@ public class McpClient implements McpEndpoint {
                 String line = readBoundedLine(reader);
                 while (line != null && connected) {
                     if (line.length() > 0 && line.charAt(0) == '{') {
-                        String id = McpJson.field(line, "id");
-                        CompletableFuture<String> future =
-                            id.length() == 0 ? null : pending.remove(id);
-                        if (future != null) {
-                            if (hasTopLevelField(line, "error")) {
-                                future.completeExceptionally(new IOException("MCP error: "
-                                    + ErrorText.safe(extractRaw(line, "error"), "server error")));
-                            } else {
-                                future.complete(extractRaw(line, "result"));
-                            }
-                        } else if (id.length() == 0) {
-                            forwardNotification(line);
-                        }
+                        dispatchLine(line);
                     }
                     line = readBoundedLine(reader);
                 }
@@ -187,6 +175,21 @@ public class McpClient implements McpEndpoint {
                 lastError = message;
                 connected = false;
                 failPending(message);
+            }
+        }
+
+        private void dispatchLine(String line) {
+            String id = McpJson.field(line, "id");
+            CompletableFuture<String> future = id.length() == 0 ? null : pending.remove(id);
+            if (future != null) {
+                if (hasTopLevelField(line, "error")) {
+                    future.completeExceptionally(new IOException("MCP error: "
+                        + ErrorText.safe(extractRaw(line, "error"), "server error")));
+                } else {
+                    future.complete(extractRaw(line, "result"));
+                }
+            } else if (id.length() == 0) {
+                forwardNotification(line);
             }
         }
     }

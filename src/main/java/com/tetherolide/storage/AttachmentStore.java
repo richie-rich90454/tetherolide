@@ -42,21 +42,36 @@ public final class AttachmentStore {
 
     /** Streams a source file into content-addressed storage and records its metadata. */
     public Attachment store(Path source, String fileName, String mediaType) throws IOException {
+        createAttachmentsRoot();
+        Path temporary = Files.createTempFile(this.attachmentsRoot, "upload-", ".tmp");
+        MessageDigest digest = sha256OrDelete(temporary);
+        long size = copyAndDigest(source, temporary, digest);
+        byte[] hash = digest.digest();
+        String hex = HexFormat.of().formatHex(hash);
+        String storageKey = hex.substring(0, 2) + "/" + hex.substring(2);
+        Path target = this.attachmentsRoot.resolve(storageKey);
+        Attachment attachment = describe(hex, size, mediaType, storageKey, fileName);
+        return persist(attachment, hash, temporary, target);
+    }
+
+    private void createAttachmentsRoot() throws IOException {
         try {
             Files.createDirectories(this.attachmentsRoot);
         } catch (IOException error) {
             throw new IOException("Could not create attachments directory: " + this.attachmentsRoot, error);
         }
+    }
 
-        Path temporary = Files.createTempFile(this.attachmentsRoot, "upload-", ".tmp");
-        MessageDigest digest;
+    private MessageDigest sha256OrDelete(Path temporary) throws IOException {
         try {
-            digest = MessageDigest.getInstance("SHA-256");
+            return MessageDigest.getInstance("SHA-256");
         } catch (Exception error) {
             Files.deleteIfExists(temporary);
             throw new IOException("SHA-256 is unavailable", error);
         }
+    }
 
+    private long copyAndDigest(Path source, Path temporary, MessageDigest digest) throws IOException {
         long size = 0;
         InputStream input = Files.newInputStream(source);
         OutputStream output = Files.newOutputStream(temporary);
@@ -73,19 +88,22 @@ public final class AttachmentStore {
             input.close();
             output.close();
         }
+        return size;
+    }
 
-        byte[] hash = digest.digest();
-        String hex = HexFormat.of().formatHex(hash);
-        String storageKey = hex.substring(0, 2) + "/" + hex.substring(2);
-        Path target = this.attachmentsRoot.resolve(storageKey);
-
+    private Attachment describe(String hex, long size, String mediaType, String storageKey,
+            String fileName) {
         Attachment attachment = new Attachment();
         attachment.setSha256(hex);
         attachment.setSizeBytes(size);
         attachment.setMediaType(mediaType == null ? "application/octet-stream" : mediaType);
         attachment.setStorageKey(storageKey);
         attachment.setFileName(fileName == null ? "" : fileName);
+        return attachment;
+    }
 
+    private Attachment persist(Attachment attachment, byte[] hash, Path temporary, Path target)
+            throws IOException {
         // Why: the writer lock covers the duplicate check, the file move, and the row
         // insert so garbage collection can never delete a file this store just wrote.
         WriteTransaction transaction = null;
@@ -97,30 +115,8 @@ public final class AttachmentStore {
                 transaction.commit();
                 return duplicate;
             }
-
-            Files.createDirectories(target.getParent());
-            try {
-                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException error) {
-                // Some file systems cannot atomically move across directories.
-                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
-                    "INSERT INTO attachments (id, sha256, size_bytes, media_type, storage_key, "
-                    + "file_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(attachment.getId()));
-                statement.setBytes(2, hash);
-                statement.setLong(3, size);
-                statement.setString(4, attachment.getMediaType());
-                statement.setString(5, storageKey);
-                statement.setString(6, attachment.getFileName());
-                statement.setLong(7, attachment.getCreatedAt());
-                statement.executeUpdate();
-            } finally {
-                statement.close();
-            }
+            moveIntoPlace(temporary, target);
+            insertRow(transaction.connection(), attachment, hash);
             transaction.commit();
         } catch (SQLException error) {
             if (transaction != null) {
@@ -138,6 +134,35 @@ public final class AttachmentStore {
             }
         }
         return attachment;
+    }
+
+    private void moveIntoPlace(Path temporary, Path target) throws IOException {
+        Files.createDirectories(target.getParent());
+        try {
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException error) {
+            // Some file systems cannot atomically move across directories.
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private void insertRow(Connection connection, Attachment attachment, byte[] hash)
+            throws SQLException {
+        PreparedStatement statement = JdbcSupport.prepare(connection,
+                "INSERT INTO attachments (id, sha256, size_bytes, media_type, storage_key, "
+                + "file_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        try {
+            statement.setBytes(1, StorageIds.toBytes(attachment.getId()));
+            statement.setBytes(2, hash);
+            statement.setLong(3, attachment.getSizeBytes());
+            statement.setString(4, attachment.getMediaType());
+            statement.setString(5, attachment.getStorageKey());
+            statement.setString(6, attachment.getFileName());
+            statement.setLong(7, attachment.getCreatedAt());
+            statement.executeUpdate();
+        } finally {
+            statement.close();
+        }
     }
 
     public Path open(UUID id) {

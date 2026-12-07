@@ -134,6 +134,19 @@ public final class DiffTool extends ToolBase {
      * so a 2000 by 2000 pair needs about 16 MB.
      */
     private DiffResult unified(String[] left, String[] right, String leftLabel, String rightLabel) {
+        Ops ops = buildOps(left, right, lcsTable(left, right));
+        int[] changes = collectChanges(ops.kind, ops.size);
+        int added = countKind(ops.kind, ops.size, '+');
+        int removed = countKind(ops.kind, ops.size, '-');
+
+        HunkWriter writer = new HunkWriter();
+        writer.append("--- a/" + leftLabel);
+        writer.append("+++ b/" + rightLabel);
+        writeHunks(ops, changes, writer);
+        return new DiffResult(writer.text(), added, removed, writer.isTruncated());
+    }
+
+    private int[][] lcsTable(String[] left, String[] right) {
         int leftCount = left.length;
         int rightCount = right.length;
         int[][] table = new int[leftCount + 1][rightCount + 1];
@@ -146,7 +159,12 @@ public final class DiffTool extends ToolBase {
                 }
             }
         }
+        return table;
+    }
 
+    private Ops buildOps(String[] left, String[] right, int[][] table) {
+        int leftCount = left.length;
+        int rightCount = right.length;
         int maxOps = leftCount + rightCount;
         char[] kind = new char[maxOps];
         String[] line = new String[maxOps];
@@ -184,88 +202,125 @@ public final class DiffTool extends ToolBase {
             size++;
             column++;
         }
+        return new Ops(kind, line, size);
+    }
 
-        HunkWriter writer = new HunkWriter();
-        writer.append("--- a/" + leftLabel);
-        writer.append("+++ b/" + rightLabel);
-
-        int[] changes = new int[size];
-        int changeCount = 0;
-        int added = 0;
-        int removed = 0;
+    private int[] collectChanges(char[] kind, int size) {
+        int[] changes = new int[countChanges(kind, size)];
+        int position = 0;
         for (int index = 0; index < size; index++) {
             if (kind[index] != ' ') {
-                changes[changeCount] = index;
-                changeCount++;
-                if (kind[index] == '+') {
-                    added++;
-                } else {
-                    removed++;
-                }
+                changes[position] = index;
+                position++;
             }
         }
+        return changes;
+    }
 
-        int groupStart = 0;
-        int emitted = 0;
-        int oldSeen = 0;
-        int newSeen = 0;
-        while (groupStart < changeCount) {
-            int groupEnd = groupStart;
-            while (groupEnd + 1 < changeCount && changes[groupEnd + 1] - changes[groupEnd] <= 2 * CONTEXT + 1) {
-                groupEnd++;
+    private int countChanges(char[] kind, int size) {
+        int count = 0;
+        for (int index = 0; index < size; index++) {
+            if (kind[index] != ' ') {
+                count++;
             }
+        }
+        return count;
+    }
+
+    private int countKind(char[] kind, int size, char wanted) {
+        int count = 0;
+        for (int index = 0; index < size; index++) {
+            if (kind[index] == wanted) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void writeHunks(Ops ops, int[] changes, HunkWriter writer) {
+        HunkCursor cursor = new HunkCursor();
+        int groupStart = 0;
+        while (groupStart < changes.length) {
+            int groupEnd = groupEnd(changes, groupStart);
             int start = changes[groupStart] - CONTEXT;
-            if (start < emitted) {
-                start = emitted;
+            if (start < cursor.emitted) {
+                start = cursor.emitted;
             }
             if (start < 0) {
                 start = 0;
             }
             int end = changes[groupEnd] + CONTEXT + 1;
-            if (end > size) {
-                end = size;
+            if (end > ops.size) {
+                end = ops.size;
             }
-
-            while (emitted < start) {
-                if (kind[emitted] == ' ' || kind[emitted] == '-') {
-                    oldSeen++;
-                }
-                if (kind[emitted] == ' ' || kind[emitted] == '+') {
-                    newSeen++;
-                }
-                emitted++;
-            }
-
-            int oldCount = 0;
-            int newCount = 0;
-            for (int index = start; index < end; index++) {
-                if (kind[index] == ' ' || kind[index] == '-') {
-                    oldCount++;
-                }
-                if (kind[index] == ' ' || kind[index] == '+') {
-                    newCount++;
-                }
-            }
-            int oldStart = oldCount == 0 ? oldSeen : oldSeen + 1;
-            int newStart = newCount == 0 ? newSeen : newSeen + 1;
+            cursor.advanceTo(ops.kind, start);
+            int oldCount = countSide(ops.kind, start, end, true);
+            int newCount = countSide(ops.kind, start, end, false);
+            int oldStart = oldCount == 0 ? cursor.oldSeen : cursor.oldSeen + 1;
+            int newStart = newCount == 0 ? cursor.newSeen : cursor.newSeen + 1;
             writer.append("@@ -" + oldStart + "," + oldCount + " +" + newStart + "," + newCount + " @@");
             for (int index = start; index < end; index++) {
-                writer.append(kind[index] + line[index]);
+                writer.append(ops.kind[index] + ops.line[index]);
             }
-
-            while (emitted < end) {
-                if (kind[emitted] == ' ' || kind[emitted] == '-') {
-                    oldSeen++;
-                }
-                if (kind[emitted] == ' ' || kind[emitted] == '+') {
-                    newSeen++;
-                }
-                emitted++;
-            }
+            cursor.advanceTo(ops.kind, end);
             groupStart = groupEnd + 1;
         }
+    }
 
-        return new DiffResult(writer.text(), added, removed, writer.isTruncated());
+    private int groupEnd(int[] changes, int groupStart) {
+        int groupEnd = groupStart;
+        while (groupEnd + 1 < changes.length
+                && changes[groupEnd + 1] - changes[groupEnd] <= 2 * CONTEXT + 1) {
+            groupEnd++;
+        }
+        return groupEnd;
+    }
+
+    private int countSide(char[] kind, int start, int end, boolean oldSide) {
+        int count = 0;
+        for (int index = start; index < end; index++) {
+            if (oldSide && (kind[index] == ' ' || kind[index] == '-')) {
+                count++;
+            }
+            if (!oldSide && (kind[index] == ' ' || kind[index] == '+')) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** Parallel change kinds and output lines produced by the diff walk. */
+    private static final class Ops {
+
+        private final char[] kind;
+        private final String[] line;
+        private final int size;
+
+        private Ops(char[] kindValue, String[] lineValue, int sizeValue) {
+            this.kind = kindValue;
+            this.line = lineValue;
+            this.size = sizeValue;
+        }
+    }
+
+    /** Running hunk counters shared across emitted groups. */
+    private static final class HunkCursor {
+
+        private int emitted;
+        private int oldSeen;
+        private int newSeen;
+
+        private void advanceTo(char[] kind, int limit) {
+            while (this.emitted < limit) {
+                if (kind[this.emitted] == ' ' || kind[this.emitted] == '-') {
+                    this.oldSeen++;
+                }
+                if (kind[this.emitted] == ' ' || kind[this.emitted] == '+') {
+                    this.newSeen++;
+                }
+                this.emitted++;
+            }
+        }
     }
 
     /** Bounded text collector; every line is capped and the total is capped. */

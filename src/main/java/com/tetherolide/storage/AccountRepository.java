@@ -178,44 +178,7 @@ public final class AccountRepository {
                     + "KEY(account_id, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                     + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ");
             try {
-                ModelCapabilities capabilities = model.getCapabilities();
-                if (capabilities == null) {
-                    capabilities = new ModelCapabilities();
-                }
-                statement.setString(1, model.getAccountId());
-                statement.setString(2, model.getId());
-                statement.setString(3, model.getProviderId());
-                statement.setString(4, model.getDisplayName());
-                statement.setLong(5, model.getContextWindow());
-                statement.setBoolean(6, capabilities.isStreaming());
-                statement.setBoolean(7, capabilities.isTools());
-                statement.setBoolean(8, capabilities.isStructuredOutput());
-                statement.setBoolean(9, capabilities.isReasoning());
-                statement.setBoolean(10, capabilities.isVision());
-                statement.setBoolean(11, capabilities.isPromptCaching());
-                statement.setBoolean(12, capabilities.isStreamingKnown());
-                statement.setBoolean(13, capabilities.isToolsKnown());
-                statement.setBoolean(14, capabilities.isStructuredOutputKnown());
-                statement.setBoolean(15, capabilities.isReasoningKnown());
-                statement.setBoolean(16, capabilities.isVisionKnown());
-                statement.setBoolean(17, capabilities.isPromptCachingKnown());
-                statement.setString(18, capabilities.getUnknownFieldsJson());
-                statement.setString(19, model.getMetadataJson());
-                statement.setBoolean(20, capabilities.isAudio());
-                statement.setBoolean(21, capabilities.isVideo());
-                statement.setBoolean(22, capabilities.isDocument());
-                statement.setBoolean(23, capabilities.isAudioKnown());
-                statement.setBoolean(24, capabilities.isVideoKnown());
-                statement.setBoolean(25, capabilities.isDocumentKnown());
-                statement.setString(26, model.getInputModalities());
-                statement.setString(27, model.getOutputModalities());
-                statement.setString(28, model.getTokenizerId());
-                statement.setString(29, model.getCacheBehavior());
-                statement.setString(30, model.getInputPricePerMillion());
-                statement.setString(31, model.getOutputPricePerMillion());
-                statement.setString(32, model.getPricingCurrency());
-                statement.setString(33, model.getAvailabilityStatus());
-                statement.setInt(34, model.getMetadataSchemaVersion());
+                bindModel(statement, model);
                 statement.executeUpdate();
             } finally {
                 statement.close();
@@ -231,6 +194,47 @@ public final class AccountRepository {
                 transaction.close();
             }
         }
+    }
+
+    private void bindModel(PreparedStatement statement, ModelDescriptor model) throws SQLException {
+        ModelCapabilities capabilities = model.getCapabilities();
+        if (capabilities == null) {
+            capabilities = new ModelCapabilities();
+        }
+        statement.setString(1, model.getAccountId());
+        statement.setString(2, model.getId());
+        statement.setString(3, model.getProviderId());
+        statement.setString(4, model.getDisplayName());
+        statement.setLong(5, model.getContextWindow());
+        statement.setBoolean(6, capabilities.isStreaming());
+        statement.setBoolean(7, capabilities.isTools());
+        statement.setBoolean(8, capabilities.isStructuredOutput());
+        statement.setBoolean(9, capabilities.isReasoning());
+        statement.setBoolean(10, capabilities.isVision());
+        statement.setBoolean(11, capabilities.isPromptCaching());
+        statement.setBoolean(12, capabilities.isStreamingKnown());
+        statement.setBoolean(13, capabilities.isToolsKnown());
+        statement.setBoolean(14, capabilities.isStructuredOutputKnown());
+        statement.setBoolean(15, capabilities.isReasoningKnown());
+        statement.setBoolean(16, capabilities.isVisionKnown());
+        statement.setBoolean(17, capabilities.isPromptCachingKnown());
+        statement.setString(18, capabilities.getUnknownFieldsJson());
+        statement.setString(19, model.getMetadataJson());
+        statement.setBoolean(20, capabilities.isAudio());
+        statement.setBoolean(21, capabilities.isVideo());
+        statement.setBoolean(22, capabilities.isDocument());
+        statement.setBoolean(23, capabilities.isAudioKnown());
+        statement.setBoolean(24, capabilities.isVideoKnown());
+        statement.setBoolean(25, capabilities.isDocumentKnown());
+        statement.setString(26, model.getInputModalities());
+        statement.setString(27, model.getOutputModalities());
+        statement.setString(28, model.getTokenizerId());
+        statement.setString(29, model.getCacheBehavior());
+        statement.setString(30, model.getInputPricePerMillion());
+        statement.setString(31, model.getOutputPricePerMillion());
+        statement.setString(32, model.getPricingCurrency());
+        statement.setString(33, model.getAvailabilityStatus());
+        statement.setInt(34, model.getMetadataSchemaVersion());
     }
 
     public List<ModelDescriptor> models(UUID accountId) {

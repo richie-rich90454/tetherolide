@@ -135,18 +135,22 @@ public class AppState {
         this.tokenizers = new TokenizerRegistry(null);
         this.plugins = new PluginRegistry(dataDirectory.resolve("plugins"));
         plugins.setTokenSource(tokenSource);
-        try {
-            plugins.loadDirectory();
-            plugins.registerTools(tools);
-        } catch (java.io.IOException error) {
-            settings.put("plugin.load.error", error.getMessage());
-        }
+        loadPlugins();
         // Construct only: a check is user-initiated so startup stays local and fast.
         this.updates = new UpdateService(settings, UpdateService.currentVersion());
         this.executor = RuntimeProfile.detect().createExecutor();
         diagnostics.setSources(new LocalDiagnosticsSources());
         this.theme = settings.get("theme", "dark");
         this.backupScheduler.start();
+    }
+
+    private void loadPlugins() {
+        try {
+            this.plugins.loadDirectory();
+            this.plugins.registerTools(this.tools);
+        } catch (java.io.IOException error) {
+            this.settings.put("plugin.load.error", error.getMessage());
+        }
     }
 
     public static AppState create(Path dataDirectory) throws Exception {

@@ -48,30 +48,30 @@ public final class PluginJson {
         try {
             JsonParser parser = FACTORY.createParser(json);
             try {
-                while (parser.nextToken() != null) {
-                    if (parser.currentToken() != JsonToken.FIELD_NAME) {
-                        continue;
-                    }
-                    String name = parser.currentName();
-                    JsonToken value = parser.nextToken();
-                    if (!key.equals(name)) {
-                        if (value == JsonToken.START_OBJECT || value == JsonToken.START_ARRAY) {
-                            parser.skipChildren(); // why: nested fields are never top-level fields
-                        }
-                        continue;
-                    }
-                    if (isScalar(value)) {
-                        return parser.getText();
-                    }
-                    if (value == JsonToken.START_OBJECT || value == JsonToken.START_ARRAY) {
-                        parser.skipChildren();
-                    }
-                    return "";
-                }
+                return scanField(parser, key);
             } finally {
                 parser.close();
             }
         } catch (IOException error) {
+            return "";
+        }
+    }
+
+    private static String scanField(JsonParser parser, String key) throws IOException {
+        while (parser.nextToken() != null) {
+            if (parser.currentToken() != JsonToken.FIELD_NAME) {
+                continue;
+            }
+            String name = parser.currentName();
+            JsonToken value = parser.nextToken();
+            if (!key.equals(name)) {
+                skipNested(parser, value);
+                continue;
+            }
+            if (isScalar(value)) {
+                return parser.getText();
+            }
+            skipNested(parser, value);
             return "";
         }
         return "";
@@ -85,38 +85,51 @@ public final class PluginJson {
         try {
             JsonParser parser = FACTORY.createParser(json);
             try {
-                while (parser.nextToken() != null) {
-                    if (parser.currentToken() != JsonToken.FIELD_NAME) {
-                        continue;
-                    }
-                    String name = parser.currentName();
-                    JsonToken value = parser.nextToken();
-                    if (value == null) {
-                        return "";
-                    }
-                    if (!key.equals(name)) {
-                        if (value == JsonToken.START_OBJECT || value == JsonToken.START_ARRAY) {
-                            parser.skipChildren(); // why: nested values must not be mistaken for root values
-                        }
-                        continue;
-                    }
-                    StringWriter output = new StringWriter();
-                    JsonGenerator generator = FACTORY.createGenerator(output);
-                    try {
-                        generator.copyCurrentStructure(parser);
-                        generator.flush();
-                    } finally {
-                        generator.close();
-                    }
-                    return output.toString();
-                }
+                return scanRaw(parser, key);
             } finally {
                 parser.close();
             }
         } catch (IOException error) {
             return "";
         }
+    }
+
+    private static String scanRaw(JsonParser parser, String key) throws IOException {
+        while (parser.nextToken() != null) {
+            if (parser.currentToken() != JsonToken.FIELD_NAME) {
+                continue;
+            }
+            String name = parser.currentName();
+            JsonToken value = parser.nextToken();
+            if (value == null) {
+                return "";
+            }
+            if (!key.equals(name)) {
+                skipNested(parser, value);
+                continue;
+            }
+            return copyStructure(parser);
+        }
         return "";
+    }
+
+    private static void skipNested(JsonParser parser, JsonToken value) throws IOException {
+        // why: nested values must not be mistaken for root values
+        if (value == JsonToken.START_OBJECT || value == JsonToken.START_ARRAY) {
+            parser.skipChildren();
+        }
+    }
+
+    private static String copyStructure(JsonParser parser) throws IOException {
+        StringWriter output = new StringWriter();
+        JsonGenerator generator = FACTORY.createGenerator(output);
+        try {
+            generator.copyCurrentStructure(parser);
+            generator.flush();
+        } finally {
+            generator.close();
+        }
+        return output.toString();
     }
 
     private static boolean isScalar(JsonToken token) {

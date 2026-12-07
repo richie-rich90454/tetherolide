@@ -169,12 +169,10 @@ public class HttpMcpClient implements McpEndpoint {
             }
             return readJson(stream, id, future);
         } catch (CancellationException error) {
-            lastError = "MCP request cancelled: " + id;
-            throw new IOException(lastError);
+            throw failure("MCP request cancelled: " + id);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            lastError = "MCP request interrupted";
-            throw new IOException(lastError);
+            throw failure("MCP request interrupted");
         } catch (IOException error) {
             lastError = error.getMessage();
             if (!(error instanceof McpRemoteError)) {
@@ -185,8 +183,7 @@ public class HttpMcpClient implements McpEndpoint {
         } catch (Exception error) {
             // A timeout or failed send means the endpoint is no longer usable as-is.
             connected = false;
-            lastError = "MCP request failed: " + error.getMessage();
-            throw new IOException(lastError);
+            throw failure("MCP request failed: " + error.getMessage());
         } finally {
             streams.remove(id);
             pending.remove(id);
@@ -200,6 +197,11 @@ public class HttpMcpClient implements McpEndpoint {
                 }
             }
         }
+    }
+
+    private IOException failure(String message) {
+        lastError = message;
+        return new IOException(message);
     }
 
     public void notify(String method, String paramsJson) throws IOException {

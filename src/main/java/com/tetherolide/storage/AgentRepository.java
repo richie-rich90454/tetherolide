@@ -332,42 +332,10 @@ public final class AgentRepository implements AgentStore {
                 return;
             }
 
-            long nextSequence = 1;
-            PreparedStatement lookup = JdbcSupport.prepare(connection,
-                    "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM agent_checkpoints WHERE run_id = ?");
-            try {
-                lookup.setBytes(1, StorageIds.toBytes(checkpoint.getRunId()));
-                ResultSet result = lookup.executeQuery();
-                if (result.next()) {
-                    nextSequence = result.getLong(1);
-                }
-            } finally {
-                lookup.close();
-            }
+            long nextSequence = nextCheckpointSequence(connection, checkpoint);
             checkpoint.setSequence(nextSequence);
 
-            PreparedStatement insert = JdbcSupport.prepare(connection,
-                    "INSERT INTO agent_checkpoints (id, run_id, sequence_no, state_json, "
-                    + "idempotency_key, created_at) VALUES (?, ?, ?, ?, ?, ?)");
-            try {
-                insert.setBytes(1, StorageIds.toBytes(checkpoint.getId()));
-                insert.setBytes(2, StorageIds.toBytes(checkpoint.getRunId()));
-                insert.setLong(3, checkpoint.getSequence());
-                insert.setString(4, checkpoint.getStateJson());
-                // Empty means "not idempotent"; NULL keeps such rows distinct under the unique index.
-                insert.setString(5, idempotencyKey == null || idempotencyKey.length() == 0
-                    ? null : idempotencyKey);
-                insert.setLong(6, checkpoint.getCreatedAt());
-                insert.executeUpdate();
-            } catch (SQLException conflict) {
-                // A concurrent writer inserted the same key first; fold into that row instead.
-                if (idempotencyKey == null || idempotencyKey.length() == 0
-                        || !mergeCheckpoint(connection, checkpoint, idempotencyKey)) {
-                    throw conflict;
-                }
-            } finally {
-                insert.close();
-            }
+            insertCheckpoint(connection, checkpoint, idempotencyKey);
 
             updateRunCheckpoint(connection, checkpoint);
             transaction.commit();
@@ -380,6 +348,49 @@ public final class AgentRepository implements AgentStore {
             if (transaction != null) {
                 transaction.close();
             }
+        }
+    }
+
+    private long nextCheckpointSequence(Connection connection, Checkpoint checkpoint)
+            throws SQLException {
+        long nextSequence = 1;
+        PreparedStatement lookup = JdbcSupport.prepare(connection,
+                "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM agent_checkpoints WHERE run_id = ?");
+        try {
+            lookup.setBytes(1, StorageIds.toBytes(checkpoint.getRunId()));
+            ResultSet result = lookup.executeQuery();
+            if (result.next()) {
+                nextSequence = result.getLong(1);
+            }
+        } finally {
+            lookup.close();
+        }
+        return nextSequence;
+    }
+
+    private void insertCheckpoint(Connection connection, Checkpoint checkpoint,
+            String idempotencyKey) throws SQLException {
+        PreparedStatement insert = JdbcSupport.prepare(connection,
+                "INSERT INTO agent_checkpoints (id, run_id, sequence_no, state_json, "
+                + "idempotency_key, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+        try {
+            insert.setBytes(1, StorageIds.toBytes(checkpoint.getId()));
+            insert.setBytes(2, StorageIds.toBytes(checkpoint.getRunId()));
+            insert.setLong(3, checkpoint.getSequence());
+            insert.setString(4, checkpoint.getStateJson());
+            // Empty means "not idempotent"; NULL keeps such rows distinct under the unique index.
+            insert.setString(5, idempotencyKey == null || idempotencyKey.length() == 0
+                ? null : idempotencyKey);
+            insert.setLong(6, checkpoint.getCreatedAt());
+            insert.executeUpdate();
+        } catch (SQLException conflict) {
+            // A concurrent writer inserted the same key first; fold into that row instead.
+            if (idempotencyKey == null || idempotencyKey.length() == 0
+                    || !mergeCheckpoint(connection, checkpoint, idempotencyKey)) {
+                throw conflict;
+            }
+        } finally {
+            insert.close();
         }
     }
 

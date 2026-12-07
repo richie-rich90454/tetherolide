@@ -573,24 +573,9 @@ public final class PluginRegistry {
         try {
             JsonParser parser = new JsonFactory().createParser(json);
             try {
-                boolean inTools = false;
-                int objectDepth = 0;
+                ToolNameState state = new ToolNameState(names);
                 while (parser.nextToken() != null) {
-                    JsonToken token = parser.currentToken();
-                    if (token == JsonToken.START_ARRAY && "tools".equals(parser.currentName())) {
-                        inTools = true;
-                    } else if (token == JsonToken.END_ARRAY && inTools) {
-                        inTools = false;
-                    } else if (inTools && token == JsonToken.START_OBJECT) {
-                        objectDepth++;
-                    } else if (inTools && token == JsonToken.END_OBJECT) {
-                        objectDepth--;
-                    } else if (inTools && objectDepth == 1 && token == JsonToken.FIELD_NAME
-                            && "name".equals(parser.currentName())) {
-                        if (parser.nextToken() == JsonToken.VALUE_STRING) {
-                            addName(names, parser.getText());
-                        }
-                    }
+                    handleNameToken(parser, state);
                 }
             } finally {
                 parser.close();
@@ -599,6 +584,37 @@ public final class PluginRegistry {
             return names;
         }
         return names;
+    }
+
+    private static void handleNameToken(JsonParser parser, ToolNameState state)
+            throws IOException {
+        JsonToken token = parser.currentToken();
+        if (token == JsonToken.START_ARRAY && "tools".equals(parser.currentName())) {
+            state.inTools = true;
+        } else if (token == JsonToken.END_ARRAY && state.inTools) {
+            state.inTools = false;
+        } else if (state.inTools && token == JsonToken.START_OBJECT) {
+            state.objectDepth++;
+        } else if (state.inTools && token == JsonToken.END_OBJECT) {
+            state.objectDepth--;
+        } else if (state.inTools && state.objectDepth == 1 && token == JsonToken.FIELD_NAME
+                && "name".equals(parser.currentName())) {
+            if (parser.nextToken() == JsonToken.VALUE_STRING) {
+                addName(state.names, parser.getText());
+            }
+        }
+    }
+
+    /** Mutable cursor for one plugin tools JSON walk. */
+    private static final class ToolNameState {
+
+        private final ArrayList<String> names;
+        private boolean inTools;
+        private int objectDepth;
+
+        private ToolNameState(ArrayList<String> namesValue) {
+            this.names = namesValue;
+        }
     }
 
     private static String safe(IOException error) {

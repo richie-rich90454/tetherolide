@@ -283,48 +283,73 @@ public final class BackupService {
         int index = 0;
         while (index < sql.length()) {
             char character = sql.charAt(index);
-            if (character == '\'' || character == '"') {
-                char quote = character;
-                int end = index + 1;
-                while (end < sql.length()) {
-                    char next = sql.charAt(end);
-                    if (next == quote) {
-                        if (end + 1 < sql.length() && sql.charAt(end + 1) == quote) {
-                            end += 2;
-                            continue;
-                        }
-                        break;
-                    }
-                    end++;
-                }
-                int stop = end + 1 > sql.length() ? sql.length() : end + 1;
+            if (isQuote(character)) {
+                int stop = skipQuoted(sql, index);
                 current.append(sql, index, stop);
                 index = stop;
-            } else if (character == '-' && index + 1 < sql.length()
-                    && sql.charAt(index + 1) == '-') {
-                int end = sql.indexOf('\n', index);
-                index = end < 0 ? sql.length() : end;
-            } else if (character == '/' && index + 1 < sql.length()
-                    && sql.charAt(index + 1) == '*') {
-                int end = sql.indexOf("*/", index + 2);
-                index = end < 0 ? sql.length() : end + 2;
+            } else if (isLineComment(sql, index)) {
+                index = skipLineComment(sql, index);
+            } else if (isBlockComment(sql, index)) {
+                index = skipBlockComment(sql, index);
             } else if (character == ';') {
-                String statement = current.toString().trim();
-                if (statement.length() > 0) {
-                    statements.add(statement);
-                }
-                current.setLength(0);
+                addStatement(statements, current);
                 index++;
             } else {
                 current.append(character);
                 index++;
             }
         }
-        String last = current.toString().trim();
-        if (last.length() > 0) {
-            statements.add(last);
-        }
+        addStatement(statements, current);
         return statements;
+    }
+
+    private static boolean isQuote(char character) {
+        return character == '\'' || character == '"';
+    }
+
+    private static int skipQuoted(String sql, int index) {
+        char quote = sql.charAt(index);
+        int end = index + 1;
+        while (end < sql.length()) {
+            char next = sql.charAt(end);
+            if (next == quote) {
+                if (end + 1 < sql.length() && sql.charAt(end + 1) == quote) {
+                    end += 2;
+                    continue;
+                }
+                break;
+            }
+            end++;
+        }
+        return end + 1 > sql.length() ? sql.length() : end + 1;
+    }
+
+    private static boolean isLineComment(String sql, int index) {
+        return sql.charAt(index) == '-' && index + 1 < sql.length()
+                && sql.charAt(index + 1) == '-';
+    }
+
+    private static int skipLineComment(String sql, int index) {
+        int end = sql.indexOf('\n', index);
+        return end < 0 ? sql.length() : end;
+    }
+
+    private static boolean isBlockComment(String sql, int index) {
+        return sql.charAt(index) == '/' && index + 1 < sql.length()
+                && sql.charAt(index + 1) == '*';
+    }
+
+    private static int skipBlockComment(String sql, int index) {
+        int end = sql.indexOf("*/", index + 2);
+        return end < 0 ? sql.length() : end + 2;
+    }
+
+    private static void addStatement(List<String> statements, StringBuilder current) {
+        String statement = current.toString().trim();
+        if (statement.length() > 0) {
+            statements.add(statement);
+        }
+        current.setLength(0);
     }
 
     /** Blanks out string literals and quoted identifiers so keywords inside data are ignored. */
@@ -333,21 +358,8 @@ public final class BackupService {
         int index = 0;
         while (index < sql.length()) {
             char character = sql.charAt(index);
-            if (character == '\'' || character == '"') {
-                char quote = character;
-                index++;
-                while (index < sql.length()) {
-                    char next = sql.charAt(index);
-                    if (next == quote) {
-                        if (index + 1 < sql.length() && sql.charAt(index + 1) == quote) {
-                            index += 2;
-                            continue;
-                        }
-                        index++;
-                        break;
-                    }
-                    index++;
-                }
+            if (isQuote(character)) {
+                index = skipQuoted(sql, index);
                 output.append(' ');
             } else {
                 output.append(character);

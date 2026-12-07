@@ -42,30 +42,39 @@ public final class McpJson {
         try {
             JsonParser parser = new JsonFactory().createParser(json);
             try {
-                while (parser.nextToken() != null) {
-                    if (parser.currentToken() == JsonToken.FIELD_NAME && key.equals(parser.currentName())) {
-                        JsonToken value = parser.nextToken();
-                        if (value == JsonToken.VALUE_STRING) {
-                            return parser.getText();
-                        }
-                        if (value == JsonToken.VALUE_NUMBER_INT) {
-                            return parser.getText();
-                        }
-                        if (value == JsonToken.VALUE_TRUE) {
-                            return "true";
-                        }
-                        if (value == JsonToken.VALUE_FALSE) {
-                            return "false";
-                        }
-                    }
-                }
+                return scanForField(parser, key);
             } finally {
                 parser.close();
             }
         } catch (IOException error) {
             return "";
         }
+    }
+
+    private static String scanForField(JsonParser parser, String key) throws IOException {
+        while (parser.nextToken() != null) {
+            if (parser.currentToken() == JsonToken.FIELD_NAME && key.equals(parser.currentName())) {
+                String text = valueText(parser);
+                if (text != null) {
+                    return text;
+                }
+            }
+        }
         return "";
+    }
+
+    private static String valueText(JsonParser parser) throws IOException {
+        JsonToken value = parser.nextToken();
+        if (value == JsonToken.VALUE_STRING || value == JsonToken.VALUE_NUMBER_INT) {
+            return parser.getText();
+        }
+        if (value == JsonToken.VALUE_TRUE) {
+            return "true";
+        }
+        if (value == JsonToken.VALUE_FALSE) {
+            return "false";
+        }
+        return null;
     }
 
     public static List<McpServerConfig> parseConfigs(String json) {
