@@ -2,7 +2,9 @@ package com.tetherolide.ui.chat;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.agent.ApprovalHandler;
+import com.tetherolide.cache.CacheKeyPlan;
 import com.tetherolide.context.ContextBuilder;
+import com.tetherolide.context.ContextRequest;
 import com.tetherolide.context.ContextRetriever;
 import com.tetherolide.context.ContextSnapshot;
 import com.tetherolide.context.IncrementalSummarizer;
@@ -231,6 +233,7 @@ public class ChatView {
     private volatile String pendingText;
     private volatile boolean pendingToolsSupported;
     private volatile ContextReport lastContextReport;
+    private CacheKeyPlan previousCacheKeyPlan = CacheKeyPlan.empty();
     private String appliedSystemInstruction = "";
 
     public ChatView(AppState stateValue) {
@@ -2365,8 +2368,20 @@ public class ChatView {
                     tools = state.toolsFor(workspace);
                     toolsJson = ChatToolRunner.toolSchemas(tools, adapter);
                 }
-                ContextSnapshot context = builder.build(systemInstruction, "", toolsJson,
-                    summary, retrieved, history, 32000);
+                ContextRequest contextRequest = new ContextRequest();
+                contextRequest.setSystemInstruction(systemInstruction);
+                contextRequest.setWorkspaceInstruction("");
+                contextRequest.setToolsJson(toolsJson);
+                contextRequest.setSummary(summary);
+                contextRequest.setRetrieved(retrieved);
+                contextRequest.setHistory(history);
+                contextRequest.setMaxContextTokens(32000);
+                ContextSnapshot context = builder.build(contextRequest);
+                CacheKeyPlan keyPlan = CacheKeyPlan.derive(previousCacheKeyPlan,
+                    account.getProviderId(), resolvedModel, systemInstruction, toolsJson,
+                    workspace);
+                previousCacheKeyPlan = keyPlan;
+                state.getCacheMetrics().recordKeyPlan(keyPlan);
                 request.setSystemInstruction(context.getPrefix());
                 if (toolsJson.length() > 0) {
                     request.setToolsJson(toolsJson);

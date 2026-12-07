@@ -60,6 +60,25 @@ public class CacheMetrics {
         }
     }
 
+    /**
+     * Reports the changed components of a cache key plan as prefix invalidation
+     * reasons. Only component names are kept, never instruction text or hashes.
+     * An unchanged key reports nothing because nothing was invalidated. This is a
+     * fingerprint of the request; it does not claim the provider retained a cache.
+     */
+    public synchronized void recordKeyPlan(CacheKeyPlan plan) {
+        if (plan == null) {
+            recordInvalidation(null);
+            return;
+        }
+        ArrayList<String> reasons = new ArrayList<String>();
+        List<String> changed = plan.getChangedComponents();
+        for (int index = 0; index < changed.size(); index++) {
+            reasons.add("prefix component changed: " + changed.get(index));
+        }
+        recordInvalidation(reasons);
+    }
+
     public synchronized long getRequests() {
         return requests;
     }

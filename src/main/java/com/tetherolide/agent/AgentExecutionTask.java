@@ -4,8 +4,10 @@ import com.tetherolide.agent.subagent.SubagentListener;
 import com.tetherolide.agent.subagent.SubagentManager;
 import com.tetherolide.agent.subagent.SubagentRequest;
 import com.tetherolide.agent.subagent.SubagentResult;
+import com.tetherolide.cache.CacheKeyPlan;
 import com.tetherolide.cache.CacheMetrics;
 import com.tetherolide.context.ContextBuilder;
+import com.tetherolide.context.ContextRequest;
 import com.tetherolide.context.ContextSnapshot;
 import com.tetherolide.context.IncrementalSummarizer;
 import com.tetherolide.domain.AgentEvent;
@@ -72,6 +74,7 @@ public class AgentExecutionTask implements Runnable {
     private final ArrayList<ChatMessage> resumedHistory = new ArrayList<ChatMessage>();
     private DelegationSummary recoveredDelegation;
     private DelegationSummary lastDelegationSummary;
+    private CacheKeyPlan previousCacheKeyPlan = CacheKeyPlan.empty();
     private int lastMessageCount;
 
     public AgentExecutionTask(AgentRequest requestValue, AgentStore storeValue,
@@ -193,9 +196,20 @@ public class AgentExecutionTask implements Runnable {
                 IncrementalSummarizer summarizer = new IncrementalSummarizer(builder.adapter(), 256);
                 summary = summarizer.summaryFor(messages, 256);
             }
-            ContextSnapshot context = builder.build(agentInstructions(),
-                workspaceInstruction, toolsJson, summary, null, messages,
-                budget.getMaxOutputTokens() * 4);
+            String systemInstruction = agentInstructions();
+            ContextRequest contextRequest = new ContextRequest();
+            contextRequest.setSystemInstruction(systemInstruction);
+            contextRequest.setWorkspaceInstruction(workspaceInstruction);
+            contextRequest.setToolsJson(toolsJson);
+            contextRequest.setSummary(summary);
+            contextRequest.setHistory(messages);
+            contextRequest.setMaxContextTokens(budget.getMaxOutputTokens() * 4);
+            ContextSnapshot context = builder.build(contextRequest);
+            CacheKeyPlan keyPlan = CacheKeyPlan.derive(previousCacheKeyPlan,
+                request.getAccount().getProviderId(), request.getModelId(),
+                systemInstruction, toolsJson, safe(request.getWorkspace()));
+            previousCacheKeyPlan = keyPlan;
+            metrics.recordKeyPlan(keyPlan);
             InferenceRequest inference = new InferenceRequest();
             inference.setAccount(request.getAccount());
             inference.setModelId(request.getModelId());
