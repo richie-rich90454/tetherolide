@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** JSON-RPC 2.0 client for an out-of-process MCP server over stdio. */
-public class McpClient implements McpConnection {
+public class McpClient implements McpEndpoint {
 
     private static final int MAX_LINE_CHARS = 256 * 1024;
     private final McpServerConfig config;
@@ -32,6 +32,10 @@ public class McpClient implements McpConnection {
     private Thread readerThread;
     private volatile boolean connected;
     private volatile String lastError;
+    private volatile String negotiatedVersion = "";
+    private volatile String capabilitiesJson = "{}";
+    private volatile String lastNotificationRaw = "";
+    private volatile McpNotificationListener notificationListener;
 
     public McpClient(McpServerConfig configValue) {
         this.config = configValue;
@@ -39,6 +43,27 @@ public class McpClient implements McpConnection {
 
     public boolean isConnected() {
         return connected;
+    }
+
+    /** Protocol revision the server accepted; falls back to the requested one. */
+    public String getNegotiatedVersion() {
+        return negotiatedVersion;
+    }
+
+    public String getCapabilitiesJson() {
+        return capabilitiesJson;
+    }
+
+    public String getLastNotificationRaw() {
+        return lastNotificationRaw;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public void setNotificationListener(McpNotificationListener listener) {
+        this.notificationListener = listener;
     }
 
     public void connect() throws IOException {
@@ -65,8 +90,16 @@ public class McpClient implements McpConnection {
         connected = true;
         String params = "{\"protocolVersion\":" + McpJson.quote(config.getProtocolVersion())
             + ",\"capabilities\":{},\"clientInfo\":{\"name\":\"Tetherolide\",\"version\":\"0.1.0\"}}";
-        request("initialize", params, 15);
+        String result = request("initialize", params, 15);
+        recordNegotiation(result, config.getProtocolVersion());
         notify("notifications/initialized", "{}");
+    }
+
+    /** Accepts the server's chosen revision and keeps the raw capability object. */
+    private void recordNegotiation(String result, String requested) {
+        String version = McpJson.field(result, "protocolVersion");
+        negotiatedVersion = version.length() > 0 ? version : requested;
+        capabilitiesJson = extractRaw(result, "capabilities");
     }
 
     public String request(String method, String paramsJson, int timeoutSeconds)
@@ -109,6 +142,7 @@ public class McpClient implements McpConnection {
 
     public void close() {
         connected = false;
+        failPending("MCP connection closed");
         if (process != null) {
             process.destroy();
         }
@@ -127,7 +161,8 @@ public class McpClient implements McpConnection {
                 while (line != null && connected) {
                     if (line.length() > 0 && line.charAt(0) == '{') {
                         String id = McpJson.field(line, "id");
-                        CompletableFuture<String> future = pending.remove(id);
+                        CompletableFuture<String> future =
+                            id.length() == 0 ? null : pending.remove(id);
                         if (future != null) {
                             if (hasTopLevelField(line, "error")) {
                                 future.completeExceptionally(new IOException("MCP error: "
@@ -135,9 +170,17 @@ public class McpClient implements McpConnection {
                             } else {
                                 future.complete(extractRaw(line, "result"));
                             }
+                        } else if (id.length() == 0) {
+                            forwardNotification(line);
                         }
                     }
                     line = readBoundedLine(reader);
+                }
+                if (connected) {
+                    // EOF without close(): the child process died, so callers must not keep waiting.
+                    connected = false;
+                    lastError = "MCP server closed the connection";
+                    failPending(lastError);
                 }
             } catch (IOException error) {
                 String message = ErrorText.safe(error.getMessage(), "MCP read failed");
@@ -145,6 +188,19 @@ public class McpClient implements McpConnection {
                 connected = false;
                 failPending(message);
             }
+        }
+    }
+
+    /** Keeps the raw server message and hands the params to the listener unchanged. */
+    private void forwardNotification(String line) {
+        String method = McpJson.field(line, "method");
+        if (method.length() == 0) {
+            return;
+        }
+        lastNotificationRaw = line;
+        McpNotificationListener listener = notificationListener;
+        if (listener != null) {
+            listener.onNotification(method, extractRaw(line, "params"));
         }
     }
 

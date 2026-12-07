@@ -4,8 +4,9 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.tetherolide.mcp.McpClient;
-import com.tetherolide.mcp.McpConnection;
+import com.tetherolide.mcp.McpEndpoint;
 import com.tetherolide.mcp.McpJson;
+import com.tetherolide.mcp.McpNotificationListener;
 import com.tetherolide.policy.ErrorText;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -28,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Streamable HTTP JSON-RPC client for MCP servers; reads JSON or SSE responses. */
-public class HttpMcpClient implements McpConnection {
+public class HttpMcpClient implements McpEndpoint {
 
     private static final int MAX_LINE_BYTES = 256 * 1024;
     private static final int DEFAULT_CONNECT_TIMEOUT_SECONDS = 5;
@@ -50,6 +51,10 @@ public class HttpMcpClient implements McpConnection {
     private volatile int lastRequestId;
     private volatile boolean connected;
     private volatile String lastError = "";
+    private volatile String negotiatedVersion = "";
+    private volatile String capabilitiesJson = "{}";
+    private volatile String lastNotificationRaw = "";
+    private volatile McpNotificationListener notificationListener;
 
     public HttpMcpClient(HttpMcpConfig configValue, TokenSource tokenSourceValue) {
         this.config = configValue;
@@ -64,6 +69,25 @@ public class HttpMcpClient implements McpConnection {
         return connected;
     }
 
+    public String getNegotiatedVersion() {
+        return negotiatedVersion;
+    }
+
+    public String getCapabilitiesJson() {
+        return capabilitiesJson;
+    }
+
+    public String getLastNotificationRaw() {
+        return lastNotificationRaw;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public void setNotificationListener(McpNotificationListener listener) {
+        this.notificationListener = listener;
+    }
 
     public void connect() throws IOException {
         if (!config.isEnabled()) {
@@ -94,6 +118,9 @@ public class HttpMcpClient implements McpConnection {
         String params = "{\"protocolVersion\":" + McpJson.quote(config.getProtocolVersion())
             + ",\"capabilities\":{},\"clientInfo\":{\"name\":\"Tetherolide\",\"version\":\"0.1.0\"}}";
         String reply = request("initialize", params, DEFAULT_REQUEST_TIMEOUT_SECONDS);
+        String version = McpJson.field(reply, "protocolVersion");
+        negotiatedVersion = version.length() > 0 ? version : config.getProtocolVersion();
+        capabilitiesJson = McpClient.extractRaw(reply, "capabilities");
         notify("notifications/initialized", "{}");
         return reply;
     }
@@ -150,8 +177,14 @@ public class HttpMcpClient implements McpConnection {
             throw new IOException(lastError);
         } catch (IOException error) {
             lastError = error.getMessage();
+            if (!(error instanceof McpRemoteError)) {
+                // Transport or stream failure: the endpoint must be re-established.
+                connected = false;
+            }
             throw error;
         } catch (Exception error) {
+            // A timeout or failed send means the endpoint is no longer usable as-is.
+            connected = false;
             lastError = "MCP request failed: " + error.getMessage();
             throw new IOException(lastError);
         } finally {
@@ -251,7 +284,8 @@ public class HttpMcpClient implements McpConnection {
             .timeout(Duration.ofSeconds(timeoutSeconds))
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", config.getProtocolVersion());
+            .header("MCP-Protocol-Version", negotiatedVersion.length() > 0
+                ? negotiatedVersion : config.getProtocolVersion());
         if (sessionId.length() > 0) {
             builder.header("Mcp-Session-Id", sessionId);
         }
@@ -295,7 +329,8 @@ public class HttpMcpClient implements McpConnection {
         }
         String reply = resultFrom(body.toString(), id);
         if (reply == null) {
-            throw new IOException("MCP response missing for request " + id);
+            // A complete body without our id is a protocol answer, not a dead socket.
+            throw new McpRemoteError("MCP response missing for request " + id);
         }
         return reply;
     }
@@ -314,7 +349,15 @@ public class HttpMcpClient implements McpConnection {
             }
             if (line.length() == 0) {
                 if (data.length() > 0) {
-                    String reply = resultFrom(data.toString(), id);
+                    String message = data.toString();
+                    String messageId = McpJson.field(message, "id");
+                    String method = McpJson.field(message, "method");
+                    if (messageId.length() == 0 && method.length() > 0) {
+                        forwardNotification(message);
+                        data.setLength(0);
+                        continue;
+                    }
+                    String reply = resultFrom(message, id);
                     if (reply != null) {
                         return reply;
                     }
@@ -341,12 +384,32 @@ public class HttpMcpClient implements McpConnection {
             throw new IOException("MCP request cancelled: " + id);
         }
         if (data.length() > 0) {
-            String reply = resultFrom(data.toString(), id);
-            if (reply != null) {
-                return reply;
+            String message = data.toString();
+            String messageId = McpJson.field(message, "id");
+            String method = McpJson.field(message, "method");
+            if (messageId.length() == 0 && method.length() > 0) {
+                forwardNotification(message);
+            } else {
+                String reply = resultFrom(message, id);
+                if (reply != null) {
+                    return reply;
+                }
             }
         }
         throw new IOException("MCP event stream ended without a response for request " + id);
+    }
+
+    /** Keeps the raw server message and forwards its params without reshaping them. */
+    private void forwardNotification(String message) {
+        String method = McpJson.field(message, "method");
+        if (method.length() == 0) {
+            return;
+        }
+        lastNotificationRaw = message;
+        McpNotificationListener listener = notificationListener;
+        if (listener != null) {
+            listener.onNotification(method, McpClient.extractRaw(message, "params"));
+        }
     }
 
     private static String readBoundedLine(BufferedInputStream input) throws IOException {
@@ -376,7 +439,7 @@ public class HttpMcpClient implements McpConnection {
             return null;
         }
         if (hasTopLevelField(json, "error")) {
-            throw new IOException("MCP error: "
+            throw new McpRemoteError("MCP error: "
                     + ErrorText.safe(McpClient.extractRaw(json, "error"), "server error"));
         }
         if (!hasTopLevelField(json, "result")) {

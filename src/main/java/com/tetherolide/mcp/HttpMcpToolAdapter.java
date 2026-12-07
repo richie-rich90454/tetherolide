@@ -7,13 +7,18 @@ import com.tetherolide.tool.ToolResult;
 /** Exposes one HTTP/SSE MCP tool through the native tool contract. */
 public class HttpMcpToolAdapter implements Tool {
 
-    private final HttpMcpClient client;
+    private final McpEndpoint endpoint;
     private final McpToolInfo info;
     private final boolean trusted;
 
     public HttpMcpToolAdapter(HttpMcpClient clientValue, McpToolInfo infoValue,
             boolean trustedValue) {
-        this.client = clientValue;
+        this((McpEndpoint) clientValue, infoValue, trustedValue);
+    }
+
+    public HttpMcpToolAdapter(McpEndpoint endpointValue, McpToolInfo infoValue,
+            boolean trustedValue) {
+        this.endpoint = endpointValue;
         this.info = infoValue;
         this.trusted = trustedValue;
     }
@@ -34,13 +39,13 @@ public class HttpMcpToolAdapter implements Tool {
         if (!trusted) {
             return ToolResult.failure("Untrusted MCP tools are denied by policy");
         }
-        if (!client.isConnected()) {
+        if (endpoint == null) {
             return ToolResult.failure("MCP server is not connected");
         }
         try {
             String params = "{\"name\":" + McpJson.quote(info.getName())
                 + ",\"arguments\":" + argumentsJson + "}";
-            String result = client.request("tools/call", params, 30);
+            String result = endpoint.request("tools/call", params, 30);
             return ToolResult.success(result);
         } catch (Exception error) {
             return ToolResult.failure(error.getMessage());
