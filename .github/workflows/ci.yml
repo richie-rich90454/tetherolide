@@ -251,3 +251,129 @@ jobs:
           path: ${{ runner.temp }}/tetherolide-platform-logs/**
           if-no-files-found: warn
           retention-days: 7
+
+  platform-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            runtime_profile: '17'
+            javafx_profile: ''
+          - os: windows-latest
+            platform: windows-x64
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
+          - os: macos-15-intel
+            platform: mac-x64
+            runtime_profile: '17'
+            javafx_profile: ''
+          - os: macos-15-intel
+            platform: mac-x64
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
+          - os: macos-15
+            platform: mac-aarch64
+            runtime_profile: '17'
+            javafx_profile: ''
+          - os: macos-15
+            platform: mac-aarch64
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
+          - os: ubuntu-24.04
+            platform: linux-x64
+            runtime_profile: '17'
+            javafx_profile: ''
+          - os: ubuntu-24.04
+            platform: linux-x64
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+            runtime_profile: '17'
+            javafx_profile: ''
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+            runtime_profile: '25'
+            javafx_profile: '-Pjavafx25'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up matching JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.runtime_profile }}
+          cache: maven
+
+      - name: Build application for the runtime profile
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cmd.exe /c "mvnw.cmd -B clean package -DskipTests ${{ matrix.javafx_profile }}"
+          else
+            bash ./mvnw -B clean package -DskipTests ${{ matrix.javafx_profile }}
+          fi
+
+      - name: Build Windows app image
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\scripts\package\package-windows.ps1 -RuntimeProfile ${{ matrix.runtime_profile }} -OutputDirectory target\dist
+
+      - name: Build macOS and Linux app image
+        if: runner.os != 'Windows'
+        shell: pwsh
+        run: ./scripts/build/package-unix.ps1 -RuntimeProfile ${{ matrix.runtime_profile }} -OutputDirectory target/dist
+
+      - name: Verify bundled app image, notices, and checksums
+        shell: pwsh
+        run: |
+          $distribution = Join-Path $env:GITHUB_WORKSPACE 'target/dist'
+          if ($IsWindows) {
+              $imageName = 'Tetherolide'
+              $launcherRelative = 'Tetherolide/Tetherolide.exe'
+          } elseif ($IsMacOS) {
+              $imageName = 'Tetherolide.app'
+              $launcherRelative = 'Tetherolide.app/Contents/MacOS/Tetherolide'
+          } else {
+              $imageName = 'Tetherolide'
+              $launcherRelative = 'Tetherolide/bin/Tetherolide'
+          }
+          $image = Join-Path $distribution $imageName
+          $launcher = Join-Path $distribution $launcherRelative
+          if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+              throw "Missing packaged launcher for ${{ matrix.platform }} Java ${{ matrix.runtime_profile }}: $launcher"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $image 'NOTICE') -PathType Leaf)) {
+              throw 'Packaged application is missing NOTICE'
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $image 'LICENSE') -PathType Leaf)) {
+              throw 'Packaged application is missing LICENSE'
+          }
+          if ((Test-Path (Join-Path $distribution 'staging-${{ matrix.runtime_profile }}')) -or
+              (Test-Path (Join-Path $distribution 'runtime-${{ matrix.runtime_profile }}'))) {
+              throw 'Intermediate packaging files leaked into the deliverable directory'
+          }
+          $sumFile = Join-Path $distribution 'SHA256SUMS.txt'
+          $sumLines = @(Get-Content -LiteralPath $sumFile)
+          if ($sumLines.Count -lt 50) {
+              throw "Expected checksums for the complete runtime image; found $($sumLines.Count) entries"
+          }
+          $launcherChecksum = $false
+          foreach ($line in $sumLines) {
+              $parts = $line -split '  ', 2
+              if ($parts.Count -ne 2) { throw "Malformed SHA256SUMS entry: $line" }
+              $relative = $parts[1].Replace('/', [IO.Path]::DirectorySeparatorChar)
+              $file = Join-Path $distribution $relative
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                  throw "Checksum refers to a missing packaged file: $relative"
+              }
+              $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+              if ($actual -ne $parts[0]) { throw "Checksum mismatch for packaged file: $relative" }
+              if ($parts[1] -eq $launcherRelative) { $launcherChecksum = $true }
+          }
+          if (-not $launcherChecksum) { throw 'The packaged launcher is not included in SHA256SUMS.txt' }
+          Write-Host "Verified $($sumLines.Count) ${{ matrix.platform }} Java ${{ matrix.runtime_profile }} package files and checksums."
