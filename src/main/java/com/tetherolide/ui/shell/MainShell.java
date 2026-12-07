@@ -15,6 +15,8 @@ import com.tetherolide.ui.palette.PaletteActions;
 import com.tetherolide.ui.palette.PaletteEntry;
 import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.ui.usage.UsageView;
+import com.tetherolide.update.UpdateCheckResult;
+import com.tetherolide.update.UpdateNotice;
 import javafx.animation.FadeTransition;
 import javafx.animation.ParallelTransition;
 import javafx.animation.TranslateTransition;
@@ -346,6 +348,58 @@ public final class MainShell {
             refreshCurrentView();
         } else if ("open-settings".equals(commandId)) {
             show("Settings");
+        } else if ("check-updates".equals(commandId)) {
+            checkForUpdates();
+        }
+    }
+
+    /**
+     * Runs the existing update check on the app executor. The result is only
+     * reported; nothing is ever downloaded or installed. No check runs at startup.
+     */
+    private void checkForUpdates() {
+        try {
+            state.getExecutor().submit(new CheckForUpdatesTask());
+        } catch (RuntimeException error) {
+            postNotification(NotificationSeverity.ERROR, "Update check unavailable",
+                error.getMessage(), "Settings");
+        }
+    }
+
+    private class CheckForUpdatesTask implements Runnable {
+        public void run() {
+            UpdateCheckResult result;
+            try {
+                result = state.getUpdates().check();
+            } catch (RuntimeException error) {
+                result = UpdateCheckResult.unavailable(
+                    state.getUpdates().getCurrentVersion(),
+                    "Update check failed: " + error.getMessage());
+            }
+            Platform.runLater(new CheckForUpdatesFinished(result));
+        }
+    }
+
+    private class CheckForUpdatesFinished implements Runnable {
+        private final UpdateCheckResult result;
+
+        CheckForUpdatesFinished(UpdateCheckResult resultValue) {
+            this.result = resultValue;
+        }
+
+        public void run() {
+            NotificationSeverity severity = NotificationSeverity.INFO;
+            String workspace = null;
+            if (result.getStatus() == UpdateCheckResult.Status.AVAILABLE) {
+                severity = NotificationSeverity.SUCCESS;
+            } else if (result.getStatus() == UpdateCheckResult.Status.UNAVAILABLE) {
+                severity = NotificationSeverity.WARNING;
+                workspace = "Settings";
+            } else if (result.getStatus() == UpdateCheckResult.Status.NOT_CONFIGURED) {
+                workspace = "Settings";
+            }
+            postNotification(severity, UpdateNotice.title(result),
+                UpdateNotice.detail(result), workspace);
         }
     }
 
@@ -714,6 +768,8 @@ public final class MainShell {
                 "Command", "refresh-view"));
             entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Open settings",
                 "Command", "open-settings"));
+            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Check for updates",
+                "Command", "check-updates"));
             return entries;
         }
 
