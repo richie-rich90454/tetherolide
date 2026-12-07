@@ -2,6 +2,12 @@ package com.tetherolide.ui.diagnostics;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.diagnostics.DiagnosticsSnapshot;
+import com.tetherolide.diagnostics.SelfTestChecks;
+import com.tetherolide.diagnostics.SelfTestReport;
+import com.tetherolide.diagnostics.SelfTestResult;
+import com.tetherolide.diagnostics.SelfTestRunner;
+import com.tetherolide.diagnostics.SelfTestStatus;
+import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -74,6 +80,12 @@ public class DiagnosticsView {
     private final Label sampleStatus = Ui.status("");
     private final Button refreshButton = Ui.button("Refresh now", "subtle-button",
         new RefreshHandler());
+    private final Button selfTestButton = Ui.button("Run self-test", "subtle-button",
+        new SelfTestHandler());
+    private final VBox selfTestResults = new VBox(6);
+    private final Label selfTestSummary = Ui.status("");
+    private final java.util.concurrent.atomic.AtomicBoolean selfTestRunning =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
     private final Timeline timer;
     private final java.util.concurrent.atomic.AtomicBoolean sampling =
         new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -83,6 +95,7 @@ public class DiagnosticsView {
         timer = new Timeline(new KeyFrame(Duration.seconds(2), new RefreshHandler()));
         timer.setCycleCount(Timeline.INDEFINITE);
         FocusSupport.install(refreshButton, "Refresh diagnostics now");
+        FocusSupport.install(selfTestButton, "Run the local self-test");
         refresh();
     }
 
@@ -105,6 +118,8 @@ public class DiagnosticsView {
             tileGrid(PROVIDER_NAMES, providerValues)));
         inner.getChildren().add(new SectionCard("Storage and extensions",
             "Values are read from the local process and database.", detailContent()));
+        inner.getChildren().add(new SectionCard("Self-test",
+            "Bounded local checks; nothing leaves this device.", selfTestContent()));
         inner.getChildren().add(new SectionCard("Error history",
             "The ten most recent sanitized messages held in memory.", errorContent()));
         Label note = new Label("When supported, process RSS is read from the operating "
@@ -164,6 +179,10 @@ public class DiagnosticsView {
             row("Total errors", errorCountValue),
             row("Last error", lastErrorValue),
             errorList);
+    }
+
+    private VBox selfTestContent() {
+        return new VBox(10, new HBox(10, selfTestButton), selfTestSummary, selfTestResults);
     }
 
     private HBox row(String captionText, Label value) {
@@ -288,6 +307,111 @@ public class DiagnosticsView {
     private class RefreshHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             refresh();
+        }
+    }
+
+    private void runSelfTest() {
+        if (!selfTestRunning.compareAndSet(false, true)) {
+            return;
+        }
+        selfTestButton.setDisable(true);
+        selfTestResults.getChildren().clear();
+        Ui.setStatus(selfTestSummary, "Running self-test...");
+        try {
+            state.getExecutor().submit(new SelfTestTask());
+        } catch (RuntimeException error) {
+            selfTestRunning.set(false);
+            selfTestButton.setDisable(false);
+            Ui.setStatusError(selfTestSummary, "Executor busy: " + error.getMessage());
+        }
+    }
+
+    private class SelfTestHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            runSelfTest();
+        }
+    }
+
+    private class SelfTestTask implements Runnable {
+        public void run() {
+            SelfTestReport report = null;
+            String failure = null;
+            try {
+                List<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
+                if (state.getProviders() != null) {
+                    accounts = state.getProviders().listAccounts();
+                }
+                SelfTestChecks checks = new SelfTestChecks(state.getDatabase(),
+                    state.getDataDirectory(), state.getDataDirectory().resolve("plugins"),
+                    accounts);
+                SelfTestRunner runner = new SelfTestRunner();
+                checks.addTo(runner);
+                report = runner.run();
+            } catch (Exception error) {
+                failure = error.getMessage();
+                if (failure == null) {
+                    failure = error.toString();
+                }
+            }
+            if (report != null) {
+                javafx.application.Platform.runLater(new ApplySelfTest(report));
+            } else {
+                javafx.application.Platform.runLater(new SelfTestFailed(failure));
+            }
+        }
+    }
+
+    private class SelfTestFailed implements Runnable {
+        private final String message;
+
+        SelfTestFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            selfTestRunning.set(false);
+            selfTestButton.setDisable(false);
+            Ui.setStatusError(selfTestSummary, "Self-test failed: " + this.message);
+        }
+    }
+
+    private class ApplySelfTest implements Runnable {
+        private final SelfTestReport report;
+
+        ApplySelfTest(SelfTestReport value) {
+            this.report = value;
+        }
+
+        public void run() {
+            selfTestRunning.set(false);
+            selfTestButton.setDisable(false);
+            selfTestResults.getChildren().clear();
+            List<SelfTestResult> results = report.getResults();
+            for (int index = 0; index < results.size(); index++) {
+                SelfTestResult result = results.get(index);
+                Label line = new Label(resultText(result));
+                line.setWrapText(true);
+                line.getStyleClass().add("label-muted");
+                if (result.getStatus() == SelfTestStatus.FAIL) {
+                    line.getStyleClass().add("status-error");
+                } else if (result.getStatus() == SelfTestStatus.PASS) {
+                    line.getStyleClass().add("status-success");
+                }
+                selfTestResults.getChildren().add(line);
+            }
+            SelfTestStatus overall = report.getOverallStatus();
+            if (overall == SelfTestStatus.FAIL) {
+                Ui.setStatusError(selfTestSummary, report.getSummary());
+            } else if (overall == SelfTestStatus.PASS) {
+                Ui.setStatusSuccess(selfTestSummary, report.getSummary());
+            } else {
+                Ui.setStatus(selfTestSummary, report.getSummary());
+            }
+        }
+
+        private String resultText(SelfTestResult result) {
+            return result.getStatus().name() + "  " + result.getName() + " - "
+                + result.getMessage() + " (" + result.getElapsedMillis() + " ms)";
         }
     }
 
