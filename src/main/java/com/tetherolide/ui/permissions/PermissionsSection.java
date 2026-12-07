@@ -86,7 +86,7 @@ public class PermissionsSection {
         box.getChildren().add(Ui.muted(
                 "Built-in rules protect credentials, outside-workspace paths and untrusted "
                 + "MCP tools and cannot be removed. User rules apply immediately and are "
-                + "stored in settings; after a restart they reload when this page opens."));
+                + "stored in settings; they are reloaded at startup."));
         box.getChildren().add(ruleList);
         HBox ruleActions = new HBox(8, removeButton, resetButton, ruleStatus);
         HBox.setHgrow(ruleStatus, Priority.ALWAYS);

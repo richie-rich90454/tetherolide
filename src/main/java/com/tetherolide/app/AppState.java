@@ -107,6 +107,8 @@ public class AppState {
         this.providers = new ProviderService(accountRepository, credentials);
         this.permissions = new DefaultPermissionEngine(
             new AuditLog(dataDirectory.resolve("audit")));
+        this.permissions.replaceUserRules(com.tetherolide.policy.UserRuleStore.decode(
+            settings.get(com.tetherolide.policy.UserRuleStore.SETTINGS_KEY, "")));
         this.tools = buildTools(workspace);
         com.tetherolide.mcp.http.CredentialTokenSource tokenSource =
             new com.tetherolide.mcp.http.CredentialTokenSource(credentials);
