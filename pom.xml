@@ -29,7 +29,7 @@
     <junit.version>5.14.5</junit.version>
     <jna.version>5.19.1</jna.version>
     <compiler.plugin.version>3.16.0</compiler.plugin.version>
-    <surefire.plugin.version>3.6.1</surefire.plugin.version>
+    <surefire.plugin.version>3.7.0</surefire.plugin.version>
   </properties>
 
   <!-- Transitive version control. The recorded dependency tree (docs/RUNTIME_COMPATIBILITY.md)
@@ -190,7 +190,7 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-toolchains-plugin</artifactId>
-            <version>3.2.0</version>
+            <version>3.3.0</version>
             <executions>
               <execution>
                 <goals>
