@@ -430,5 +430,75 @@
     "modelsPath": "/models",
     "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://api.runpod.ai/v2/{endpoint_id}/openai/v1\",\"chatPath\":\"/chat/completions\",\"placeholder\":true}",
     "builtIn": true
+  },
+  {
+    "id": "baseten",
+    "displayName": "Baseten",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://inference.baseten.co",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"chatPath\":\"/v1/chat/completions\",\"authHeader\":\"Authorization: Bearer {api-key}\",\"documented\":\"https://docs.baseten.co/inference/model-apis\",\"note\":\"Shared Model APIs host; dedicated deployments use https://model-{model-id}.api.baseten.co/environments/production/sync/v1\"}",
+    "builtIn": true
+  },
+  {
+    "id": "friendli",
+    "displayName": "Friendli AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.friendli.ai/serverless/v1",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"chatPath\":\"/chat/completions\",\"authHeader\":\"Authorization: Bearer {api-key}\",\"documented\":\"https://friendli.ai/docs/guides/openai-compatibility\",\"note\":\"Dedicated endpoints use https://api.friendli.ai/dedicated/v1\"}",
+    "builtIn": true
+  },
+  {
+    "id": "tencent-hunyuan",
+    "displayName": "Tencent Hunyuan",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.hunyuan.cloud.tencent.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"chatPath\":\"/v1/chat/completions\",\"authHeader\":\"Authorization: Bearer {api-key}\",\"documented\":\"https://cloud.tencent.com/document/api/1729/111007\"}",
+    "builtIn": true
+  },
+  {
+    "id": "naver-hyperclova-x",
+    "displayName": "Naver HyperCLOVA X",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://clovastudio.stream.ntruss.com/v1/openai",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"chatPath\":\"/chat/completions\",\"authHeader\":\"Authorization: Bearer {api-key}\",\"documented\":\"https://api.ncloud-docs.com/docs/en/clovastudio-openaicompatibility\",\"note\":\"Government cloud uses https://clovastudio.stream.gov-ntruss.com/v1/openai\"}",
+    "builtIn": true
+  },
+  {
+    "id": "modal",
+    "displayName": "Modal",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://{workspace}--{app}-{function}.modal.run/v1\",\"chatPath\":\"/chat/completions\",\"authHeader\":\"Authorization: Bearer {MODAL_PROXY_TOKEN_ID}.{MODAL_PROXY_TOKEN_SECRET}\",\"documented\":\"https://modal.com/docs/guide/endpoints\",\"placeholder\":true,\"note\":\"Endpoint URL comes from the Modal dashboard or 'modal endpoint info'\"}",
+    "builtIn": true
+  },
+  {
+    "id": "lepton-ai",
+    "displayName": "Lepton AI",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://{model}.lepton.run/api/v1\",\"chatPath\":\"/chat/completions\",\"authHeader\":\"Authorization: Bearer {api-key}\",\"documented\":\"https://www.lepton.ai\",\"placeholder\":true,\"note\":\"Serverless deployments are addressed per model\"}",
+    "builtIn": true
+  },
+  {
+    "id": "databricks-model-serving",
+    "displayName": "Databricks Model Serving",
+    "protocol": "openai-compatible",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/models",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://{workspace}.cloud.databricks.com/serving-endpoints\",\"chatPath\":\"/chat/completions\",\"authHeader\":\"Authorization: Bearer {databricks-pat}\",\"documented\":\"https://docs.databricks.com/aws/en/machine-learning/foundation-models/external-models-tutorial\",\"placeholder\":true,\"note\":\"No shared public host; the model id is the serving endpoint name\"}",
+    "builtIn": true
   }
 ]
