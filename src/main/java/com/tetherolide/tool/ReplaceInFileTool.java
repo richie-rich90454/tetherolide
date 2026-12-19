@@ -1,8 +1,9 @@
 package com.tetherolide.tool;
 
+import com.tetherolide.policy.SecurePathAccess;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Literal text replacement in a workspace file. */
@@ -41,15 +42,15 @@ public final class ReplaceInFileTool extends ToolBase {
         if (requested == null || from == null || to == null) {
             return badArguments("path, old and new are required");
         }
-        Path target = resolve(requested);
-        if (target == null) {
-            return ToolResult.failure("path escapes the workspace or contains traversal");
-        }
-        try {
-            if (!Files.isRegularFile(target) || Files.size(target) > MAX_BYTES) {
+        try (SecurePathAccess access = openAccess()) {
+            Path target = access.resolve(requested);
+            if (target == null) {
+                return ToolResult.failure("path escapes the workspace or contains traversal");
+            }
+            if (!access.isRegularFile(target) || access.size(target) > MAX_BYTES) {
                 return ToolResult.failure("target is not a regular file within the size limit");
             }
-            String source = new String(Files.readAllBytes(target), StandardCharsets.UTF_8);
+            String source = new String(access.readAll(target, MAX_BYTES), StandardCharsets.UTF_8);
             String updated;
             int replacements;
             String allValue = arguments.get("all");
@@ -67,7 +68,7 @@ public final class ReplaceInFileTool extends ToolBase {
                 }
                 updated = source.replace(from, to);
             }
-            FileWriteSupport.writeAtomic(target, updated);
+            access.writeAtomic(target, updated.getBytes(StandardCharsets.UTF_8));
             ToolResult result = ToolResult.success("replaced " + replacements + " occurrence(s) in "
                     + relative(target));
             result.setDataJson("{\"replacements\":" + replacements + "}");

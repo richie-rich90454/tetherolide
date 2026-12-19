@@ -45,24 +45,36 @@ public final class BackupService {
     private final Path attachmentsRoot;
     private final AttachmentStore attachmentStore;
     private final int keepCount;
+    private final DatabaseKey backupKey;
 
     public BackupService(Database database) {
-        this(database, database.dataDirectory().resolve("attachments"), DEFAULT_KEEP_COUNT);
+        this(database, database.dataDirectory().resolve("attachments"), DEFAULT_KEEP_COUNT, null);
     }
 
     public BackupService(Database database, Path attachmentsRoot) {
-        this(database, attachmentsRoot, DEFAULT_KEEP_COUNT);
+        this(database, attachmentsRoot, DEFAULT_KEEP_COUNT, null);
     }
 
     public BackupService(Database database, Path attachmentsRoot, int keepCount) {
+        this(database, attachmentsRoot, keepCount, null);
+    }
+
+    public BackupService(Database database, Path attachmentsRoot, DatabaseKey backupKey) {
+        this(database, attachmentsRoot, DEFAULT_KEEP_COUNT, backupKey);
+    }
+
+    public BackupService(Database database, Path attachmentsRoot, int keepCount,
+            DatabaseKey backupKey) {
         this.database = database;
         this.attachmentsRoot = attachmentsRoot.toAbsolutePath().normalize();
         this.attachmentStore = new AttachmentStore(this.attachmentsRoot, database);
         this.keepCount = keepCount < 1 ? 1 : keepCount;
+        this.backupKey = backupKey;
     }
 
     /** Writes one backup directory and returns its path. */
     public Path backup(Path destinationDirectory) {
+        KeyLease lease = leaseBackupKey();
         try {
             Files.createDirectories(destinationDirectory);
             String name = "backup-" + System.currentTimeMillis();
@@ -74,15 +86,54 @@ public final class BackupService {
             }
             Files.createDirectories(backupDirectory);
 
-            Path sqlFile = backupDirectory.resolve("database.sql");
-            this.writeDatabaseBackup(sqlFile);
-            this.writeManifest(backupDirectory, sqlFile);
+            Path sqlFile = backupDirectory.resolve(DATABASE_SQL);
+            this.writeDatabaseBackup(sqlFile, lease.key());
+            this.writeManifest(backupDirectory, sqlFile, lease.key());
             this.rotate(destinationDirectory);
             return backupDirectory;
         } catch (SQLException error) {
             throw new IllegalStateException("Database backup failed: " + error.getMessage(), error);
         } catch (Exception error) {
             throw new IllegalStateException("Backup failed: " + error.getMessage(), error);
+        } finally {
+            lease.close();
+        }
+    }
+
+    /**
+     * A separate backup key when configured; otherwise, for an encrypted
+     * database, the database key itself so a backup is never plaintext.
+     * Null means a plaintext database with no backup key.
+     */
+    private KeyLease leaseBackupKey() {
+        if (this.backupKey != null) {
+            return new KeyLease(this.backupKey, false);
+        }
+        if (this.database.isEncrypted()) {
+            return new KeyLease(this.database.duplicateKey(), true);
+        }
+        return new KeyLease(null, false);
+    }
+
+    /** Owns a derived key only when it was duplicated for this operation. */
+    private static final class KeyLease implements AutoCloseable {
+
+        private final DatabaseKey key;
+        private final boolean owned;
+
+        KeyLease(DatabaseKey keyValue, boolean ownedValue) {
+            this.key = keyValue;
+            this.owned = ownedValue;
+        }
+
+        DatabaseKey key() {
+            return this.key;
+        }
+
+        public void close() {
+            if (this.owned && this.key != null) {
+                this.key.close();
+            }
         }
     }
 
@@ -90,9 +141,13 @@ public final class BackupService {
     public void verify(Path backupDirectory) {
         Path root = backupDirectory.toAbsolutePath().normalize();
         this.requireSupportedSchema(this.manifestSchemaVersion(root), "Backup");
-        List<String> lines = this.readManifest(root);
+        this.verifyCipherMetadata(root);
+        List<String> lines = readManifest(root);
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
+            if (isMetadataLine(line)) {
+                continue;
+            }
             int split = line.indexOf("  ");
             if (split < 0) {
                 throw new IllegalStateException("Malformed backup manifest entry: " + line);
@@ -113,6 +168,44 @@ public final class BackupService {
                 throw new IllegalStateException("Backup hash mismatch for " + relative);
             }
         }
+    }
+
+    /** Fails when the manifest says AES-GCM but the available key has another identifier. */
+    private void verifyCipherMetadata(Path backupDirectory) {
+        String cipher = manifestValue(backupDirectory, "cipher");
+        if (cipher.length() == 0 || "none".equalsIgnoreCase(cipher)) {
+            return;
+        }
+        KeyLease lease = leaseBackupKey();
+        try {
+            if (lease.key() == null) {
+                throw new IllegalStateException("Backup is encrypted but no backup key is available");
+            }
+            String recorded = manifestValue(backupDirectory, "keyId");
+            if (!recorded.equals(lease.key().keyId())) {
+                throw new IllegalStateException("The backup key does not match this backup "
+                        + "(expected keyId " + recorded + ")");
+            }
+        } finally {
+            lease.close();
+        }
+    }
+
+    private static boolean isMetadataLine(String line) {
+        String trimmed = line.trim();
+        return trimmed.length() == 0 || trimmed.startsWith("#")
+                || trimmed.startsWith("cipher:") || trimmed.startsWith("keyId:");
+    }
+
+    private static String manifestValue(Path backupDirectory, String name) {
+        List<String> lines = readManifest(backupDirectory);
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index).trim();
+            if (line.startsWith(name + ":")) {
+                return line.substring(name.length() + 1).trim();
+            }
+        }
+        return "";
     }
 
     /**
@@ -144,18 +237,21 @@ public final class BackupService {
             throw new IllegalStateException("Restore target is not empty: " + target);
         }
 
+        KeyLease lease = leaseBackupKey();
         Path staging = null;
         try {
             Files.createDirectories(target.getParent());
             staging = Files.createTempDirectory(target.getParent(), STAGING_PREFIX);
-            Database restored = new Database(staging);
+            // The restored database keeps the live encryption key so it can be reopened.
+            Database restored = new Database(staging, this.database.duplicateKey());
             try {
-                this.runScript(root.resolve(DATABASE_SQL), restored);
+                this.importDatabaseScript(root, restored, lease.key());
                 this.verifyImported(restored);
                 this.migrateRestored(restored, staging);
             } finally {
                 restored.close();
             }
+            this.copyEncryptionMarker(staging);
             this.restoreAttachments(root, staging);
             this.swap(staging, target);
             staging = null;
@@ -165,9 +261,62 @@ public final class BackupService {
             }
             throw new IllegalStateException("Restore failed: " + error.getMessage(), error);
         } finally {
+            lease.close();
             if (staging != null) {
                 this.deleteTree(staging.toFile());
             }
+        }
+    }
+
+    /** Keeps the restored directory encrypted exactly like the live one. */
+    private void copyEncryptionMarker(Path staging) {
+        if (!this.database.isEncrypted()) {
+            return;
+        }
+        Path marker = this.database.dataDirectory().resolve(DatabaseEncryption.FILE_NAME);
+        if (!Files.isRegularFile(marker)) {
+            throw new IllegalStateException("The live encryption marker is missing: " + marker);
+        }
+        try {
+            Files.copy(marker, staging.resolve(DatabaseEncryption.FILE_NAME),
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not copy the encryption marker: "
+                    + error.getMessage(), error);
+        }
+    }
+
+    /** Reads database.sql, decrypting it first when the manifest records AES-GCM. */
+    private void importDatabaseScript(Path backupDirectory, Database restored, DatabaseKey key) {
+        importSqlText(readBackupSql(backupDirectory, key), restored);
+    }
+
+    /** Reads database.sql, decrypting it first when the manifest records AES-GCM. */
+    static String readBackupSql(Path backupDirectory, DatabaseKey key) {
+        Path sqlFile = backupDirectory.resolve(DATABASE_SQL);
+        String cipher = manifestValue(backupDirectory, "cipher");
+        if (cipher.length() == 0 || "none".equalsIgnoreCase(cipher)) {
+            try {
+                return new String(Files.readAllBytes(sqlFile), StandardCharsets.UTF_8);
+            } catch (IOException error) {
+                throw new IllegalStateException("Could not read the backed-up SQL: "
+                        + error.getMessage(), error);
+            }
+        }
+        if (key == null) {
+            throw new IllegalStateException("Backup is encrypted but no backup key is available");
+        }
+        byte[] decrypted;
+        try {
+            decrypted = BackupCipher.decrypt(Files.readAllBytes(sqlFile), key);
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not read the encrypted backup: "
+                    + error.getMessage(), error);
+        }
+        try {
+            return new String(decrypted, StandardCharsets.UTF_8);
+        } finally {
+            java.util.Arrays.fill(decrypted, (byte) 0);
         }
     }
 
@@ -185,7 +334,7 @@ public final class BackupService {
         this.verifyImported(restored);
     }
 
-    private void writeDatabaseBackup(Path sqlFile) throws SQLException {
+    private void writeDatabaseBackup(Path sqlFile, DatabaseKey key) throws SQLException {
         Connection connection = this.database.connection();
         try {
             Statement statement = JdbcSupport.statement(connection);
@@ -199,9 +348,34 @@ public final class BackupService {
         } finally {
             connection.close();
         }
+        if (key != null) {
+            encryptSqlFile(sqlFile, key);
+        }
     }
 
-    private void runScript(Path sqlFile, Database restored) {
+    /** Encrypts the SQL export in place; removes it rather than leave plaintext behind. */
+    private static void encryptSqlFile(Path sqlFile, DatabaseKey key) {
+        byte[] plaintext = null;
+        try {
+            plaintext = Files.readAllBytes(sqlFile);
+            Files.write(sqlFile, BackupCipher.encrypt(plaintext, key));
+        } catch (Exception error) {
+            try {
+                Files.deleteIfExists(sqlFile);
+            } catch (IOException ignored) {
+                // The backup directory is discarded on failure by the caller.
+            }
+            throw new IllegalStateException("Backup encryption failed and the plaintext "
+                    + "export was removed: " + error.getMessage(), error);
+        } finally {
+            if (plaintext != null) {
+                java.util.Arrays.fill(plaintext, (byte) 0);
+            }
+        }
+    }
+
+    /** Shared allow-listed importer used by restore and by the encryption migrator. */
+    static void importSql(Path sqlFile, Database restored) {
         if (!Files.exists(sqlFile)) {
             throw new IllegalStateException("Backup SQL file is missing: " + sqlFile);
         }
@@ -211,6 +385,11 @@ public final class BackupService {
         } catch (IOException error) {
             throw new IllegalStateException("Could not read the backed-up SQL: " + error.getMessage(), error);
         }
+        importSqlText(sql, restored);
+    }
+
+    /** Shared allow-listed importer used by restore and by the encryption migrator. */
+    static void importSqlText(String sql, Database restored) {
         // Why: H2 RUNSCRIPT executes every statement, including CREATE ALIAS, which
         // can run arbitrary Java. Only the statements this app's SCRIPT emits run.
         List<String> statements = splitStatements(sql);
@@ -235,7 +414,7 @@ public final class BackupService {
         } catch (SQLException error) {
             throw new IllegalStateException("Could not import the backed-up SQL: " + error.getMessage(), error);
         } finally {
-            this.closeQuietly(connection);
+            closeQuietly(connection);
         }
     }
 
@@ -463,7 +642,7 @@ public final class BackupService {
         } catch (SQLException error) {
             throw new IllegalStateException("Could not verify the restored database: " + error.getMessage(), error);
         } finally {
-            this.closeQuietly(connection);
+            closeQuietly(connection);
         }
     }
 
@@ -483,9 +662,12 @@ public final class BackupService {
 
     private void restoreAttachments(Path backupDirectory, Path staging) {
         Path targetRoot = staging.resolve("attachments");
-        List<String> lines = this.readManifest(backupDirectory);
+        List<String> lines = readManifest(backupDirectory);
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
+            if (isMetadataLine(line)) {
+                continue;
+            }
             int split = line.indexOf("  ");
             if (split < 0) {
                 throw new IllegalStateException("Malformed backup manifest entry: " + line);
@@ -535,7 +717,7 @@ public final class BackupService {
         return entries != null && entries.length == 0;
     }
 
-    private List<String> readManifest(Path backupDirectory) {
+    private static List<String> readManifest(Path backupDirectory) {
         Path manifest = backupDirectory.resolve(MANIFEST_NAME);
         try {
             return Files.readAllLines(manifest, StandardCharsets.UTF_8);
@@ -580,7 +762,7 @@ public final class BackupService {
         } catch (SQLException error) {
             return 0;
         } finally {
-            this.closeQuietly(connection);
+            closeQuietly(connection);
         }
     }
 
@@ -705,8 +887,16 @@ public final class BackupService {
         return candidate;
     }
 
-    private void writeManifest(Path backupDirectory, Path sqlFile) throws Exception {
+    private void writeManifest(Path backupDirectory, Path sqlFile, DatabaseKey encryptionKey) throws Exception {
         StringBuilder contents = new StringBuilder();
+        contents.append("cipher: ");
+        contents.append(encryptionKey == null ? "none" : BackupCipher.CIPHER_NAME);
+        contents.append('\n');
+        if (encryptionKey != null) {
+            contents.append("keyId: ");
+            contents.append(encryptionKey.keyId());
+            contents.append('\n');
+        }
         this.appendEntry(contents, DATABASE_SQL, sqlFile);
         ArrayList<File> files = new ArrayList<File>();
         this.collectFiles(this.attachmentsRoot.toFile(), files);
@@ -790,7 +980,7 @@ public final class BackupService {
         file.delete();
     }
 
-    private void closeQuietly(Connection connection) {
+    private static void closeQuietly(Connection connection) {
         if (connection != null) {
             try {
                 connection.close();

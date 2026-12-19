@@ -67,6 +67,7 @@ public class DiagnosticsView {
     private final Label storageValue = new Label("—");
     private final Label pluginValue = new Label("—");
     private final Label schemaValue = new Label("—");
+    private final Label encryptionValue = new Label("—");
     private final Label cachedValue = new Label("—");
     private final Label directoryValue = new Label("—");
     private final Label agentStateValue = new Label("Unknown");
@@ -165,6 +166,7 @@ public class DiagnosticsView {
             row("Storage usage", storageValue),
             row("Plugins registered", pluginValue),
             row("Schema versions", schemaValue),
+            row("Database encryption", encryptionValue),
             row("Cached tokens", cachedValue),
             row("Data directory", directoryValue),
             row("Agent runs", agentStateValue),
@@ -245,6 +247,8 @@ public class DiagnosticsView {
         storageValue.setText(formatBytes(snapshot.getStorageBytes()));
         pluginValue.setText(Integer.toString(snapshot.getPluginCount()));
         schemaValue.setText(Integer.toString(snapshot.getSchemaVersionCount()));
+        String encryption = snapshot.getDatabaseEncryptionStatus();
+        encryptionValue.setText(encryption.length() == 0 ? "Unknown" : encryption);
         cachedValue.setText(Long.toString(snapshot.getCachedTokens()));
         directoryValue.setText(state.getDataDirectory().toString());
         agentStateValue.setText("queued " + countText(snapshot.getAgentQueuedCount())

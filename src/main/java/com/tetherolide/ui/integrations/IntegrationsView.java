@@ -12,6 +12,8 @@ import com.tetherolide.mcp.McpServerStatus;
 import com.tetherolide.mcp.McpToolInfo;
 import com.tetherolide.plugin.PluginDescriptor;
 import com.tetherolide.plugin.PluginManifest;
+import com.tetherolide.plugin.PluginTrustStatus;
+import com.tetherolide.plugin.PluginTrustStore;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
@@ -37,6 +39,7 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Alert;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -45,6 +48,7 @@ import javafx.scene.layout.VBox;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
+import java.io.IOException;
 
 /** Status and controls for optional harnesses, MCP servers and plugins. */
 public final class IntegrationsView {
@@ -76,6 +80,8 @@ public final class IntegrationsView {
         new RefreshServersHandler());
     private final Button rescanButton = Ui.button("Rescan plugins", "subtle-button",
         new RescanHandler());
+    private final Button trustedKeysButton = Ui.button("Trusted keys...", "subtle-button",
+        new TrustedKeysHandler());
     private StackRow toolsWorkspace;
     private StackRow mcpActions;
     private StackRow mcpDetails;
@@ -118,7 +124,8 @@ public final class IntegrationsView {
         servicesColumn.getStyleClass().add("workspace-column");
         servicesColumn.getChildren().add(new SectionCard("MCP servers",
             "Manage local process and HTTP services, then test reachability.", mcpContent()));
-        VBox pluginControls = new VBox(8, new HBox(8, rescanButton), pluginHost);
+        VBox pluginControls = new VBox(8, new HBox(8, rescanButton, trustedKeysButton),
+            pluginHost);
         servicesColumn.getChildren().add(new SectionCard("Plugins",
             "Review discovered plugin manifests and control eligible processes.", pluginControls));
 
@@ -374,6 +381,7 @@ public final class IntegrationsView {
         runPromptButton.setDisable(busy);
         refreshServersButton.setDisable(busy);
         rescanButton.setDisable(busy);
+        trustedKeysButton.setDisable(busy);
         for (int index = 0; index < pluginButtons.size(); index++) {
             pluginButtons.get(index).setDisable(busy);
         }
@@ -845,7 +853,10 @@ public final class IntegrationsView {
             Ui.chip(trustStatus(descriptor)));
         String reason = descriptor.getReason();
         String detailText = "Tools available: " + descriptor.getToolNames().size()
-            + ". Manifest trust is a claim by the publisher, not a security guarantee.";
+            + ". Signed manifests are verified against trusted publisher keys.";
+        if (descriptor.getTrustWarning().length() > 0) {
+            detailText = detailText + " WARNING: " + descriptor.getTrustWarning();
+        }
         if (reason.length() > 0) {
             detailText = detailText + " " + reason;
         }
@@ -875,16 +886,20 @@ public final class IntegrationsView {
     }
 
     private String trustStatus(PluginDescriptor descriptor) {
-        if (descriptor.getStatus() == PluginDescriptor.Status.UNTRUSTED) {
-            return "Untrusted";
+        PluginTrustStatus trust = descriptor.getTrustStatus();
+        if (trust == PluginTrustStatus.SIGNED_TRUSTED) {
+            return "Signed: trusted key";
         }
-        if (descriptor.getStatus() == PluginDescriptor.Status.INTEGRITY_FAILED) {
-            return "Integrity failed";
+        if (trust == PluginTrustStatus.SIGNED_UNKNOWN_KEY) {
+            return "Signed: unknown key";
         }
-        if (descriptor.getStatus() == PluginDescriptor.Status.START_FAILED) {
-            return "Start failed";
+        if (trust == PluginTrustStatus.INVALID_SIGNATURE) {
+            return "Invalid signature";
         }
-        return descriptor.getManifest().isTrusted() ? "Trusted" : "Not trusted";
+        if (state.getPlugins().isAllowUnsigned()) {
+            return "Unsigned (allowed by setting)";
+        }
+        return "Unsigned";
     }
 
     private VBox trustContent() {
@@ -893,10 +908,13 @@ public final class IntegrationsView {
             "MCP servers are local child processes (stdio) or HTTP/SSE endpoints reached "
             + "over JSON-RPC; treat every configured server as trusted code."));
         box.getChildren().add(Ui.muted(
-            "Plugins are verified against their manifest hash; tools come from declared "
-            + "capabilities plus tools/list discovered after a successful handshake."));
+            "Plugins are trusted only when their Ed25519 manifest signature matches a key "
+            + "you imported; the manifest hash is then checked as defense in depth."));
         box.getChildren().add(Ui.muted(
-            "Discovery never exposes tools from untrusted or integrity-failed plugins."));
+            "Unsigned plugins run only when plugin.allowUnsigned is enabled, and are "
+            + "marked with a visible warning."));
+        box.getChildren().add(Ui.muted(
+            "Discovery never exposes tools from untrusted, unknown-key or invalid-signature plugins."));
         box.getChildren().add(Ui.muted(
             "Codex App Server is experimental and pinned to a specific interface version."));
         box.getChildren().add(Ui.muted(
@@ -1026,6 +1044,128 @@ public final class IntegrationsView {
             Ui.setStatus(status, "Reloading plugin manifests in the background...");
             if (!submit(new RescanTask())) {
                 setBusy(false);
+            }
+        }
+    }
+
+    private class TrustedKeysHandler implements EventHandler<ActionEvent> {
+
+        public void handle(ActionEvent event) {
+            new TrustedKeysDialog().show();
+        }
+    }
+
+    /** Lists, imports and removes trusted publisher keys, then rescans on close. */
+    private final class TrustedKeysDialog {
+
+        private final Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        private final ObservableList<String> entries = FXCollections.observableArrayList();
+        private final ListView<String> keyList = new ListView<String>(entries);
+        private final ArrayList<String> keyIds = new ArrayList<String>();
+        private final TextArea keyInput = new TextArea();
+        private final Label error = Ui.status("");
+        private final Button importButton = Ui.button("Import key", "primary-button",
+            new ImportKeyHandler());
+        private final Button removeKeyButton = Ui.button("Remove key", "danger-button",
+            new RemoveKeyHandler());
+        private boolean changed;
+
+        TrustedKeysDialog() {
+            ThemeManager.install(dialog, state);
+            dialog.setTitle("Trusted plugin keys");
+            dialog.setHeaderText(
+                "A plugin runs only when its signature matches one of these Ed25519 keys.");
+            dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+            keyList.setPrefHeight(160);
+            keyList.setAccessibleText("Trusted plugin keys");
+            keyList.setPlaceholder(new Label("No trusted keys yet."));
+            keyInput.setPromptText("Paste a PEM or base64 Ed25519 public key");
+            keyInput.setAccessibleText("Ed25519 public key to trust");
+            keyInput.setPrefRowCount(4);
+            keyInput.setWrapText(true);
+            error.getStyleClass().add("status-error");
+            VBox content = new VBox(8, keyList, new HBox(8, importButton, removeKeyButton),
+                keyInput, error);
+            dialog.getDialogPane().setContent(content);
+        }
+
+        void show() {
+            refresh();
+            dialog.showAndWait();
+            if (changed) {
+                setBusy(true);
+                Ui.setStatus(status, "Reloading plugin trust in the background...");
+                if (!submit(new RescanTask())) {
+                    setBusy(false);
+                }
+            }
+        }
+
+        private void refresh() {
+            entries.clear();
+            keyIds.clear();
+            PluginTrustStore store = state.getPlugins().getTrustStore();
+            if (store == null) {
+                Ui.setStatusError(error, "No plugin trust store is configured.");
+                return;
+            }
+            List<PluginTrustStore.TrustedKey> keys = store.keys();
+            for (int index = 0; index < keys.size(); index++) {
+                PluginTrustStore.TrustedKey key = keys.get(index);
+                entries.add(key.getKeyId() + " (" + key.getAlgorithm() + ")");
+                keyIds.add(key.getKeyId());
+            }
+        }
+
+        private class ImportKeyHandler implements EventHandler<ActionEvent> {
+
+            public void handle(ActionEvent event) {
+                PluginTrustStore store = state.getPlugins().getTrustStore();
+                if (store == null) {
+                    Ui.setStatusError(error, "No plugin trust store is configured.");
+                    return;
+                }
+                try {
+                    PluginTrustStore.TrustedKey key = store.importKey(keyInput.getText());
+                    keyInput.clear();
+                    changed = true;
+                    refresh();
+                    Ui.setStatusSuccess(error, "Imported key " + key.getKeyId());
+                } catch (IOException failure) {
+                    Ui.setStatusError(error, failure.getMessage());
+                }
+            }
+        }
+
+        private class RemoveKeyHandler implements EventHandler<ActionEvent> {
+
+            public void handle(ActionEvent event) {
+                PluginTrustStore store = state.getPlugins().getTrustStore();
+                int index = keyList.getSelectionModel().getSelectedIndex();
+                if (store == null) {
+                    Ui.setStatusError(error, "No plugin trust store is configured.");
+                    return;
+                }
+                if (index < 0 || index >= keyIds.size()) {
+                    Ui.setStatusError(error, "Select a key to remove first.");
+                    return;
+                }
+                String keyId = keyIds.get(index);
+                Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Stop trusting key " + keyId + "?", ButtonType.OK, ButtonType.CANCEL);
+                ThemeManager.install(confirm, state);
+                confirm.setHeaderText("Plugins signed by this key will stop running.");
+                if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+                    return;
+                }
+                try {
+                    store.remove(keyId);
+                    changed = true;
+                    refresh();
+                    Ui.setStatusSuccess(error, "Removed key " + keyId);
+                } catch (IOException failure) {
+                    Ui.setStatusError(error, failure.getMessage());
+                }
             }
         }
     }

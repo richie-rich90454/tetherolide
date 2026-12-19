@@ -9,12 +9,83 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
 import java.util.ArrayList;
+import java.util.Base64;
 
 /** Shared fixture paths, manifest text and cleanup for plugin tests. */
 final class PluginTestSupport {
 
+    private static final KeyPair TEST_KEY = generateTestKey();
+
     private PluginTestSupport() {
+    }
+
+    private static KeyPair generateTestKey() {
+        try {
+            return KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        } catch (GeneralSecurityException error) {
+            throw new ExceptionInInitializerError(error);
+        }
+    }
+
+    static KeyPair testKey() {
+        return TEST_KEY;
+    }
+
+    static String publicKeyBase64() {
+        return Base64.getEncoder().encodeToString(TEST_KEY.getPublic().getEncoded());
+    }
+
+    static String publicKeyPem() {
+        return "-----BEGIN PUBLIC KEY-----\n" + publicKeyBase64()
+            + "\n-----END PUBLIC KEY-----\n";
+    }
+
+    /** Appends a valid Ed25519 signature over the manifest's canonical bytes. */
+    static String signed(String json) throws IOException {
+        PluginManifest manifest = PluginManifest.parse(json);
+        byte[] signature = sign(manifest);
+        String keyId = PluginSignature.keyId(TEST_KEY.getPublic());
+        return json.substring(0, json.length() - 1)
+            + ",\"signature\":{\"algorithm\":\"ed25519\",\"keyId\":" + PluginJson.quote(keyId)
+            + ",\"value\":" + PluginJson.quote(Base64.getEncoder().encodeToString(signature))
+            + "}}";
+    }
+
+    static byte[] sign(PluginManifest manifest) throws IOException {
+        try {
+            Signature signer = Signature.getInstance("Ed25519");
+            signer.initSign(TEST_KEY.getPrivate());
+            signer.update(manifest.canonicalBytes());
+            return signer.sign();
+        } catch (GeneralSecurityException error) {
+            throw new IOException("Could not sign fixture manifest", error);
+        }
+    }
+
+    /** Registry backed by a trust store that contains the fixture publisher key. */
+    static PluginRegistry registry(Path directory) throws IOException {
+        return new PluginRegistry(directory, trustStore(directory), false);
+    }
+
+    /** Registry that also accepts unsigned plugins, for explicit opt-in tests. */
+    static PluginRegistry unsignedRegistry(Path directory) throws IOException {
+        return new PluginRegistry(directory, trustStore(directory), true);
+    }
+
+    static PluginTrustStore trustStore(Path directory) throws IOException {
+        PluginTrustStore store = new PluginTrustStore(
+            directory.resolve("trust").resolve("plugin-trust.json"));
+        store.load();
+        String keyId = PluginSignature.keyId(TEST_KEY.getPublic());
+        if (!store.contains(keyId)) {
+            store.importKey(publicKeyBase64());
+        }
+        return store;
     }
 
     static String executable() {

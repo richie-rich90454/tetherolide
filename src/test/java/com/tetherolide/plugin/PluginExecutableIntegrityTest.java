@@ -19,9 +19,9 @@ public final class PluginExecutableIntegrityTest {
             Path entrypoint = PluginTestSupport.write(directory, "entry.bin", "fixture");
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "plugin.json",
-                PluginTestSupport.manifestJson("escape", true, outside.toString(),
-                    "entry.bin", hash, "[]", "[]"));
-            registry = new PluginRegistry(directory);
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("escape", true,
+                    outside.toString(), "entry.bin", hash, "[]", "[]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             try {
                 registry.start("escape");
@@ -49,9 +49,9 @@ public final class PluginExecutableIntegrityTest {
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "runner.bin", "different payload");
             PluginTestSupport.write(directory, "plugin.json",
-                PluginTestSupport.manifestJson("mismatch", true, "runner.bin",
-                    "entry.bin", hash, "[]", "[]"));
-            registry = new PluginRegistry(directory);
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("mismatch", true,
+                    "runner.bin", "entry.bin", hash, "[]", "[]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             try {
                 registry.start("mismatch");

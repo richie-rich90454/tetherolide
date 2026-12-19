@@ -32,14 +32,7 @@ public final class CredentialStoreFactory {
                 System.getProperty("tetherolide.credential-store", ""))) {
             return createEncryptedFallback(directory, password);
         }
-        NativeCredentialStore nativeStore = createNativeStore();
-        if (nativeStore != null) {
-            try {
-                nativeStore.list();
-            } catch (IOException unavailable) {
-                nativeStore = null;
-            }
-        }
+        NativeCredentialStore nativeStore = nativeVault();
         if (nativeStore == null) {
             return createEncryptedFallback(directory, password);
         }
@@ -116,6 +109,24 @@ public final class CredentialStoreFactory {
         } finally {
             files.close();
         }
+    }
+
+    /**
+     * Returns the operating-system vault alone, or null when it is unavailable.
+     * Never falls back to the settings-backed encrypted store: the database key
+     * must not depend on a database that it unlocks.
+     */
+    public static NativeCredentialStore nativeVault() {
+        NativeCredentialStore store = createNativeStore();
+        if (store == null) {
+            return null;
+        }
+        try {
+            store.list();
+        } catch (IOException unavailable) {
+            return null;
+        }
+        return store;
     }
 
     private static NativeCredentialStore createNativeStore() {

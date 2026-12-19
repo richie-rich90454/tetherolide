@@ -1,11 +1,10 @@
 package com.tetherolide.tool;
 
+import com.tetherolide.policy.SecurePathAccess;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,42 +50,46 @@ public final class SearchFilesTool extends ToolBase {
         if (requested == null || requested.length() == 0) {
             requested = ".";
         }
-        Path start = resolve(requested);
-        if (start == null) {
-            return ToolResult.failure("path escapes the workspace or contains traversal");
-        }
-        if (!Files.isDirectory(start)) {
-            return ToolResult.failure("search path is not a directory");
-        }
         int maxResults = arguments.integer("maxResults", 50, 200);
-        SearchVisitor visitor = new SearchVisitor(this.workspace, query.toLowerCase(Locale.ROOT), maxResults);
-        try {
-            Files.walkFileTree(start, visitor);
+        try (SecurePathAccess access = openAccess()) {
+            Path start = access.resolve(requested);
+            if (start == null) {
+                return ToolResult.failure("path escapes the workspace or contains traversal");
+            }
+            if (!access.isDirectory(start)) {
+                return ToolResult.failure("search path is not a directory");
+            }
+            SearchVisitor visitor = new SearchVisitor(access, this.workspace,
+                    query.toLowerCase(Locale.ROOT), maxResults);
+            access.walk(start, visitor);
+            List<String> matches = visitor.matches();
+            StringBuilder output = new StringBuilder();
+            for (int index = 0; index < matches.size(); index++) {
+                if (index > 0) {
+                    output.append('\n');
+                }
+                output.append(matches.get(index));
+            }
+            ToolResult result = ToolResult.success(output.toString());
+            result.setDataJson("{\"matches\":" + matches.size() + "}");
+            return result;
         } catch (IOException error) {
             return ToolResult.failure("search failed: " + error.getMessage());
         }
-        List<String> matches = visitor.matches();
-        StringBuilder output = new StringBuilder();
-        for (int index = 0; index < matches.size(); index++) {
-            if (index > 0) {
-                output.append('\n');
-            }
-            output.append(matches.get(index));
-        }
-        ToolResult result = ToolResult.success(output.toString());
-        result.setDataJson("{\"matches\":" + matches.size() + "}");
-        return result;
     }
 
-    private static final class SearchVisitor extends SimpleFileVisitor<Path> {
+    private static final class SearchVisitor implements SecurePathAccess.WalkVisitor {
 
+        private final SecurePathAccess access;
         private final Path workspace;
         private final String needle;
         private final int maxResults;
         private final List<String> matches;
         private int visits;
 
-        private SearchVisitor(Path workspaceValue, String needleValue, int maxResultsValue) {
+        private SearchVisitor(SecurePathAccess accessValue, Path workspaceValue,
+                String needleValue, int maxResultsValue) {
+            this.access = accessValue;
             this.workspace = workspaceValue;
             this.needle = needleValue;
             this.maxResults = maxResultsValue;
@@ -97,16 +100,15 @@ public final class SearchFilesTool extends ToolBase {
             return this.matches;
         }
 
-        public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+        public boolean visitDirectory(Path directory) {
             this.visits++;
-            return this.visits > MAX_VISITS || this.matches.size() >= this.maxResults
-                    ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+            return this.visits <= MAX_VISITS && this.matches.size() < this.maxResults;
         }
 
-        public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+        public boolean visitFile(Path file, BasicFileAttributes attributes) {
             this.visits++;
             if (this.visits > MAX_VISITS || this.matches.size() >= this.maxResults) {
-                return FileVisitResult.TERMINATE;
+                return false;
             }
             String name = file.getFileName().toString();
             if (name.toLowerCase(Locale.ROOT).contains(this.needle)) {
@@ -115,16 +117,13 @@ public final class SearchFilesTool extends ToolBase {
             if (attributes.isRegularFile() && attributes.size() <= MAX_FILE_BYTES) {
                 scanContent(file);
             }
-            return FileVisitResult.CONTINUE;
-        }
-
-        public FileVisitResult visitFileFailed(Path file, IOException error) {
-            return FileVisitResult.CONTINUE;
+            return true;
         }
 
         private void scanContent(Path file) {
             try {
-                String content = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+                String content = new String(this.access.readAll(file, MAX_FILE_BYTES),
+                        StandardCharsets.UTF_8);
                 String[] lines = content.split("\n", -1);
                 for (int index = 0; index < lines.length; index++) {
                     String line = lines[index];

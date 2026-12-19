@@ -59,8 +59,9 @@ public class PluginCrashTest {
         PluginRegistry registry = null;
         try {
             Path launcher = writeCrashLauncher(directory);
-            PluginTestSupport.write(directory, "crashy.json", crashManifest(launcher));
-            registry = new PluginRegistry(directory);
+            PluginTestSupport.write(directory, "crashy.json",
+                PluginTestSupport.signed(crashManifest(launcher)));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             SimpleToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);

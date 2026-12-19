@@ -20,13 +20,38 @@ public final class PluginDescriptor {
     private final PluginManifest manifest;
     private final Object lock = new Object();
     private final ArrayList<String> toolNames = new ArrayList<String>();
+    private final PluginTrustStatus trustStatus;
+    private final boolean runnable;
+    private final String trustWarning;
     private Status status;
     private String reason;
 
     public PluginDescriptor(PluginManifest manifestValue, Status statusValue, String reasonValue) {
+        this(manifestValue, statusValue, reasonValue,
+            manifestValue.isSigned() ? PluginTrustStatus.SIGNED_UNKNOWN_KEY
+                : PluginTrustStatus.UNSIGNED,
+            manifestValue.isTrusted(), "");
+    }
+
+    public PluginDescriptor(PluginManifest manifestValue, Status statusValue, String reasonValue,
+            PluginTrustStatus trustStatusValue, boolean runnableValue,
+            String trustWarningValue) {
         this.manifest = manifestValue;
         this.status = statusValue;
         this.reason = reasonValue == null ? "" : reasonValue;
+        this.trustStatus = trustStatusValue == null
+            ? PluginTrustStatus.UNSIGNED : trustStatusValue;
+        this.runnable = runnableValue;
+        this.trustWarning = trustWarningValue == null ? "" : trustWarningValue;
+    }
+
+    public PluginTrustStatus getTrustStatus() {
+        return trustStatus;
+    }
+
+    /** Visible warning for a plugin that runs without a verified publisher. */
+    public String getTrustWarning() {
+        return trustWarning;
     }
 
     public PluginManifest getManifest() {
@@ -50,7 +75,7 @@ public final class PluginDescriptor {
     }
 
     public boolean isRunnable() {
-        return isRegistered() && manifest.isTrusted();
+        return isRegistered() && runnable;
     }
 
     /** Records a start failure so the page can show why no tools were exposed. */

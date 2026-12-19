@@ -272,8 +272,10 @@ public class ModelLabService implements AutoCloseable {
             SideResult outcome = ModelLabService.this.runSide(this.side, this.prompt,
                 this.run.listenerAt(this.index), this.run, this.index);
             this.run.setOutcome(this.index, outcome);
-            if (outcome.getError().length() > 0 || outcome.isCancelled()) {
-                this.run.cancelSides(); // Why: one failed side must release the other handle.
+            // Why: only an explicit cancellation aborts the other side; a failure lets it
+            // finish, and the global deadline still bounds the whole comparison.
+            if (outcome.isCancelled()) {
+                this.run.cancelSides();
             }
             this.run.sideSettled();
         }

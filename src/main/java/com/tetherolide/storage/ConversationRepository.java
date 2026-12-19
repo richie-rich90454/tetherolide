@@ -25,6 +25,9 @@ public final class ConversationRepository {
     /** Terms shorter than this are neither indexed nor searched, on both paths. */
     private static final int MIN_TERM_LENGTH = 2;
 
+    /** Longest sidebar-search query read; anything past this is ignored. */
+    private static final int MAX_QUERY_CHARS = 400;
+
     /** Column limits from V10; metadata is truncated here so a write never fails on length. */
     private static final int MAX_MODEL_ID_CHARS = 256;
     private static final int MAX_PROVIDER_ACCOUNT_CHARS = 64;
@@ -459,6 +462,188 @@ public final class ConversationRepository {
             this.closeQuietly(connection);
         }
         return conversations;
+    }
+
+    /**
+     * Pages conversations matching a sidebar search.
+     *
+     * <p>A conversation matches when one of its message documents contains every
+     * indexed query term, or its title contains every term. A blank query pages
+     * like {@link #list(int, int, String, Boolean, Boolean)} or
+     * {@link #collectionConversations(UUID, int, int)}. A query with no indexable
+     * terms (for example one character) keeps the plain title-substring match.</p>
+     */
+    public List<Conversation> searchConversations(int limit, int offset, String query,
+                                                  Boolean pinned, Boolean archived,
+                                                  UUID collectionId) {
+        ArrayList<Conversation> conversations = new ArrayList<Conversation>();
+        if (limit <= 0) {
+            return conversations;
+        }
+        String bounded = boundQuery(query);
+        if (bounded.trim().length() == 0) {
+            if (collectionId != null) {
+                return this.collectionConversations(collectionId, limit, offset);
+            }
+            return this.list(limit, offset, null, pinned, archived);
+        }
+        List<String> terms = this.tokens(bounded);
+        String sql = "SELECT c.id, c.mode, c.title, c.created_at, c.updated_at, c.pinned, "
+                + "c.archived, c.metadata_json FROM conversations c"
+                + this.conversationSearchWhere(terms, pinned, archived, collectionId)
+                + " ORDER BY c.pinned DESC, c.updated_at DESC, c.id LIMIT ? OFFSET ?";
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection, sql);
+            try {
+                int parameter = this.bindConversationSearch(statement, terms,
+                        bounded.trim().toLowerCase(Locale.ROOT), pinned, archived, collectionId);
+                statement.setInt(parameter++, limit);
+                statement.setInt(parameter, Math.max(offset, 0));
+                ResultSet result = statement.executeQuery();
+                while (result.next()) {
+                    conversations.add(this.readConversation(result));
+                }
+            } finally {
+                statement.close();
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not search conversations", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+        return conversations;
+    }
+
+    /** Counts the conversations {@link #searchConversations} would page. */
+    public int countSearchConversations(String query, Boolean pinned, Boolean archived,
+                                        UUID collectionId) {
+        String bounded = boundQuery(query);
+        boolean hasQuery = bounded.trim().length() > 0;
+        List<String> terms = this.tokens(bounded);
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM conversations c");
+        if (hasQuery) {
+            sql.append(this.conversationSearchWhere(terms, pinned, archived, collectionId));
+        } else {
+            sql.append(" WHERE 1 = 1");
+            if (pinned != null) {
+                sql.append(" AND c.pinned = ?");
+            }
+            if (archived != null) {
+                sql.append(" AND c.archived = ?");
+            }
+            if (collectionId != null) {
+                sql.append(" AND EXISTS (SELECT 1 FROM conversation_collection_members m "
+                        + "WHERE m.collection_id = ? AND m.conversation_id = c.id)");
+            }
+        }
+        Connection connection = null;
+        try {
+            connection = this.database.connection();
+            PreparedStatement statement = JdbcSupport.prepare(connection, sql.toString());
+            try {
+                if (hasQuery) {
+                    this.bindConversationSearch(statement, terms,
+                            bounded.trim().toLowerCase(Locale.ROOT), pinned, archived, collectionId);
+                } else {
+                    int parameter = 1;
+                    if (pinned != null) {
+                        statement.setBoolean(parameter++, pinned.booleanValue());
+                    }
+                    if (archived != null) {
+                        statement.setBoolean(parameter++, archived.booleanValue());
+                    }
+                    if (collectionId != null) {
+                        statement.setBytes(parameter, StorageIds.toBytes(collectionId));
+                    }
+                }
+                ResultSet result = statement.executeQuery();
+                if (result.next()) {
+                    return result.getInt(1);
+                }
+            } finally {
+                statement.close();
+            }
+            return 0;
+        } catch (SQLException error) {
+            throw new IllegalStateException("Could not count conversation search results", error);
+        } finally {
+            this.closeQuietly(connection);
+        }
+    }
+
+    /** Trims the query to the readable bound; the remainder is ignored. */
+    private static String boundQuery(String query) {
+        if (query == null) {
+            return "";
+        }
+        if (query.length() <= MAX_QUERY_CHARS) {
+            return query;
+        }
+        return query.substring(0, MAX_QUERY_CHARS);
+    }
+
+    private String conversationSearchWhere(List<String> terms, Boolean pinned,
+                                           Boolean archived, UUID collectionId) {
+        StringBuilder where = new StringBuilder(" WHERE ");
+        where.append(this.conversationMatchSql(terms.size()));
+        if (pinned != null) {
+            where.append(" AND c.pinned = ?");
+        }
+        if (archived != null) {
+            where.append(" AND c.archived = ?");
+        }
+        if (collectionId != null) {
+            where.append(" AND EXISTS (SELECT 1 FROM conversation_collection_members m ")
+                .append("WHERE m.collection_id = ? AND m.conversation_id = c.id)");
+        }
+        return where.toString();
+    }
+
+    private String conversationMatchSql(int termCount) {
+        if (termCount == 0) {
+            // Why: a query with no indexable terms still narrows the sidebar by title.
+            return "(LOWER(c.title) LIKE ?)";
+        }
+        StringBuilder titleMatch = new StringBuilder();
+        for (int index = 0; index < termCount; index++) {
+            if (index > 0) {
+                titleMatch.append(" AND ");
+            }
+            titleMatch.append("LOWER(c.title) LIKE ?");
+        }
+        // shortcut: title LIKE cannot use an index, fine while the sidebar is small;
+        // add a trigram index if it ever holds tens of thousands of rows.
+        return "(EXISTS (SELECT 1 FROM search_documents d "
+            + "WHERE d.conversation_id = c.id AND d.id IN (" + this.matchSql(termCount) + ")) "
+            + "OR (" + titleMatch.toString() + "))";
+    }
+
+    private int bindConversationSearch(PreparedStatement statement, List<String> terms,
+                                       String titleNeedle, Boolean pinned, Boolean archived,
+                                       UUID collectionId) throws SQLException {
+        int parameter = 1;
+        if (terms.size() > 0) {
+            this.setSearchParameters(statement, terms, parameter);
+            parameter += terms.size();
+            statement.setInt(parameter++, terms.size());
+            for (int index = 0; index < terms.size(); index++) {
+                statement.setString(parameter++, "%" + terms.get(index) + "%");
+            }
+        } else {
+            statement.setString(parameter++, "%" + titleNeedle + "%");
+        }
+        if (pinned != null) {
+            statement.setBoolean(parameter++, pinned.booleanValue());
+        }
+        if (archived != null) {
+            statement.setBoolean(parameter++, archived.booleanValue());
+        }
+        if (collectionId != null) {
+            statement.setBytes(parameter++, StorageIds.toBytes(collectionId));
+        }
+        return parameter;
     }
 
     public List<ConversationCollection> collectionsForConversation(UUID conversationId) {

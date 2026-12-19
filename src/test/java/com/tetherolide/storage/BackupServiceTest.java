@@ -53,7 +53,14 @@ public final class BackupServiceTest {
 
         Path manifest = backup.resolve("manifest.txt");
         List<String> lines = Files.readAllLines(manifest, StandardCharsets.UTF_8);
-        Assertions.assertEquals(2, lines.size());
+        int entries = 0;
+        for (int index = 0; index < lines.size(); index++) {
+            if (!lines.get(index).startsWith("cipher:")
+                    && !lines.get(index).startsWith("keyId:")) {
+                entries++;
+            }
+        }
+        Assertions.assertEquals(2, entries);
 
         Files.write(backup.resolve("database.sql"),
                 "tampered".getBytes(StandardCharsets.UTF_8),

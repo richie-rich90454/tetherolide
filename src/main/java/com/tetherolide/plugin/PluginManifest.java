@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.List;
 public final class PluginManifest {
 
     public static final String SUPPORTED_PROTOCOL_VERSION = "1";
+    private static final String CANONICAL_PREFIX = "tetherolide-plugin-manifest-v1\n";
 
     private final String id;
     private final String name;
@@ -30,6 +32,9 @@ public final class PluginManifest {
     private final String transport;
     private final String endpoint;
     private final String tokenReference;
+    private final String signatureAlgorithm;
+    private final String signatureKeyId;
+    private final String signatureValue;
 
     private PluginManifest(ManifestFields fields) {
         this.id = fields.id;
@@ -53,6 +58,9 @@ public final class PluginManifest {
         this.transport = fields.transport;
         this.endpoint = fields.endpoint;
         this.tokenReference = fields.tokenReference;
+        this.signatureAlgorithm = fields.signatureAlgorithm;
+        this.signatureKeyId = fields.signatureKeyId;
+        this.signatureValue = fields.signatureValue;
     }
 
     public String getId() {
@@ -123,6 +131,63 @@ public final class PluginManifest {
         return tokenReference;
     }
 
+    /** True when the manifest carries a complete signature object. */
+    public boolean isSigned() {
+        return signatureKeyId.length() > 0 && signatureValue.length() > 0;
+    }
+
+    public String getSignatureAlgorithm() {
+        return signatureAlgorithm;
+    }
+
+    public String getSignatureKeyId() {
+        return signatureKeyId;
+    }
+
+    public String getSignatureValue() {
+        return signatureValue;
+    }
+
+    /**
+     * Deterministic bytes covered by the publisher signature: a fixed prefix plus
+     * canonical JSON with sorted keys, no whitespace, materialized defaults and
+     * arrays in declared order. The signature object itself is never included.
+     */
+    public byte[] canonicalBytes() {
+        StringBuilder json = new StringBuilder(256);
+        json.append('{');
+        json.append("\"arguments\":").append(quoteArray(arguments));
+        json.append(",\"capabilities\":").append(quoteArray(capabilities));
+        json.append(",\"dependencies\":").append(quoteArray(dependencies));
+        json.append(",\"endpoint\":").append(PluginJson.quote(endpoint));
+        json.append(",\"entrypoint\":").append(PluginJson.quote(entrypoint));
+        json.append(",\"executable\":").append(PluginJson.quote(executable));
+        json.append(",\"id\":").append(PluginJson.quote(id));
+        json.append(",\"integrity\":").append(PluginJson.quote(integrity));
+        json.append(",\"license\":").append(PluginJson.quote(license));
+        json.append(",\"name\":").append(PluginJson.quote(name));
+        json.append(",\"permissions\":").append(quoteArray(permissions));
+        json.append(",\"protocolVersion\":").append(PluginJson.quote(protocolVersion));
+        json.append(",\"publisher\":").append(PluginJson.quote(publisher));
+        json.append(",\"tokenReference\":").append(PluginJson.quote(tokenReference));
+        json.append(",\"transport\":").append(PluginJson.quote(transport));
+        json.append(",\"trusted\":").append(trusted);
+        json.append(",\"version\":").append(PluginJson.quote(version));
+        json.append('}');
+        return (CANONICAL_PREFIX + json.toString()).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String quoteArray(List<String> values) {
+        StringBuilder text = new StringBuilder("[");
+        for (int index = 0; index < values.size(); index++) {
+            if (index > 0) {
+                text.append(',');
+            }
+            text.append(PluginJson.quote(values.get(index)));
+        }
+        return text.append(']').toString();
+    }
+
     /** Parses and validates a manifest with Jackson Core streaming only. */
     public static PluginManifest parse(String json) throws IOException {
         if (json == null || json.trim().length() == 0) {
@@ -144,7 +209,13 @@ public final class PluginManifest {
                 } else if (token == JsonToken.START_ARRAY) {
                     applyArray(fields, fieldName, readStringArray(parser));
                 } else if (token == JsonToken.START_OBJECT) {
-                    parser.skipChildren(); // why: unknown structured fields stay forward compatible
+                    if ("signature".equals(fieldName)) {
+                        applySignature(fields, parser);
+                    } else {
+                        parser.skipChildren(); // why: unknown structured fields stay forward compatible
+                    }
+                } else if ("signature".equals(fieldName)) {
+                    throw new IOException("Plugin signature must be a JSON object");
                 } else if (token == JsonToken.VALUE_STRING) {
                     applyString(fields, fieldName, parser.getText());
                 } else if (token == JsonToken.VALUE_TRUE) {
@@ -223,6 +294,96 @@ public final class PluginManifest {
         }
     }
 
+    /**
+     * Reads the optional signature object strictly: one occurrence, string members,
+     * no duplicate members, all three members present and the algorithm known.
+     */
+    private static void applySignature(ManifestFields fields, JsonParser parser)
+            throws IOException {
+        if (fields.signaturePresent) {
+            throw new IOException("Duplicate plugin manifest field: signature");
+        }
+        fields.signaturePresent = true;
+        SignatureFields signature = new SignatureFields();
+        while (true) {
+            JsonToken token = parser.nextToken();
+            if (token == null) {
+                throw new IOException("Unterminated signature object in plugin manifest");
+            }
+            if (token == JsonToken.END_OBJECT) {
+                break;
+            }
+            if (token != JsonToken.FIELD_NAME) {
+                throw new IOException("Malformed signature object in plugin manifest");
+            }
+            readSignatureMember(parser, signature);
+        }
+        validateSignature(signature);
+        fields.signatureAlgorithm = signature.algorithm;
+        fields.signatureKeyId = signature.keyId;
+        fields.signatureValue = signature.value;
+    }
+
+    private static void readSignatureMember(JsonParser parser, SignatureFields signature)
+            throws IOException {
+        String name = parser.currentName();
+        JsonToken memberToken = parser.nextToken();
+        if (memberToken != JsonToken.VALUE_STRING) {
+            if (memberToken == JsonToken.START_OBJECT || memberToken == JsonToken.START_ARRAY) {
+                parser.skipChildren();
+            }
+            throw new IOException("Plugin signature member '" + name + "' must be a string");
+        }
+        String memberValue = parser.getText();
+        if ("algorithm".equals(name)) {
+            if (signature.seenAlgorithm) {
+                throw new IOException("Duplicate plugin signature member: algorithm");
+            }
+            signature.algorithm = memberValue;
+            signature.seenAlgorithm = true;
+        } else if ("keyId".equals(name)) {
+            if (signature.seenKeyId) {
+                throw new IOException("Duplicate plugin signature member: keyId");
+            }
+            signature.keyId = memberValue;
+            signature.seenKeyId = true;
+        } else if ("value".equals(name)) {
+            if (signature.seenValue) {
+                throw new IOException("Duplicate plugin signature member: value");
+            }
+            signature.value = memberValue;
+            signature.seenValue = true;
+        }
+    }
+
+    private static void validateSignature(SignatureFields signature) throws IOException {
+        if (!signature.seenAlgorithm || !signature.seenKeyId || !signature.seenValue) {
+            throw new IOException("Plugin signature requires algorithm, keyId and value");
+        }
+        if (!"ed25519".equalsIgnoreCase(signature.algorithm)) {
+            throw new IOException("Unsupported plugin signature algorithm '"
+                + signature.algorithm + "'");
+        }
+        if (!PluginIntegrity.isSha256Hex(signature.keyId)) {
+            throw new IOException(
+                "Plugin signature keyId must be a 64-character SHA-256 hex fingerprint");
+        }
+        if (signature.value.trim().length() == 0) {
+            throw new IOException("Plugin signature value is empty");
+        }
+    }
+
+    /** Mutable values of one signature object while it is being read. */
+    private static final class SignatureFields {
+
+        private String algorithm = "";
+        private String keyId = "";
+        private String value = "";
+        private boolean seenAlgorithm;
+        private boolean seenKeyId;
+        private boolean seenValue;
+    }
+
     private static void validate(ManifestFields fields) throws IOException {
         require(fields.id, "id");
         require(fields.name, "name");
@@ -272,5 +433,9 @@ public final class PluginManifest {
         public String transport = "stdio";
         public String endpoint = "";
         public String tokenReference = "";
+        public boolean signaturePresent;
+        public String signatureAlgorithm = "";
+        public String signatureKeyId = "";
+        public String signatureValue = "";
     }
 }

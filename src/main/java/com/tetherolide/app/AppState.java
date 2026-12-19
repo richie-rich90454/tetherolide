@@ -25,6 +25,7 @@ import com.tetherolide.token.adapters.TokenizerRegistry;
 import com.tetherolide.policy.AuditLog;
 import com.tetherolide.security.CredentialStore;
 import com.tetherolide.security.CredentialStoreFactory;
+import com.tetherolide.security.DatabaseKeyProvider;
 import com.tetherolide.storage.AccountRepository;
 import com.tetherolide.storage.AgentRepository;
 import com.tetherolide.storage.AttachmentStore;
@@ -32,6 +33,8 @@ import com.tetherolide.storage.BackupScheduler;
 import com.tetherolide.storage.BackupService;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.storage.Database;
+import com.tetherolide.storage.DatabaseEncryption;
+import com.tetherolide.storage.DatabaseKey;
 import com.tetherolide.storage.ProjectRepository;
 import com.tetherolide.storage.SettingRepository;
 import com.tetherolide.tool.NativeTools;
@@ -83,13 +86,16 @@ public class AppState {
     private final TaskExecutor executor;
     private final List<String> recoveryNotices = new ArrayList<String>();
     private String theme = "dark";
+    /** "not configured", or "AES (key from OS vault)" / "AES (key from passphrase)". */
+    private final String databaseEncryption;
 
-    private AppState(Path dataDirectoryValue) throws Exception {
+    private AppState(Path dataDirectoryValue, DatabaseKey key) throws Exception {
         this.dataDirectory = dataDirectoryValue;
         Files.createDirectories(dataDirectory);
         this.workspace = dataDirectory.resolve("workspace");
         Files.createDirectories(workspace);
-        this.database = new Database(dataDirectory);
+        this.database = new Database(dataDirectory, key);
+        this.databaseEncryption = prepareEncryption(key);
         database.migrate();
         this.settings = new SettingRepository(database);
         this.conversationRepository = new ConversationRepository(database);
@@ -97,7 +103,7 @@ public class AppState {
         this.accountRepository = new AccountRepository(database);
         this.attachments = new AttachmentStore(dataDirectory.resolve("attachments"), database);
         Path backupsDirectory = dataDirectory.resolve("backups");
-        this.backups = new BackupService(database);
+        this.backups = createBackups(key);
         // Why: a crash can leave a half-written backup folder that must not count as usable.
         this.backups.recover(backupsDirectory);
         this.backupScheduler = new BackupScheduler(this.backups, settings, backupsDirectory);
@@ -132,7 +138,7 @@ public class AppState {
         this.modelLab = new ModelLabService(providers);
         this.promptPresets = new PromptPresetStore(dataDirectory.resolve("prompt-presets.json"));
         this.tokenizers = new TokenizerRegistry(null);
-        this.plugins = new PluginRegistry(dataDirectory.resolve("plugins"));
+        this.plugins = createPlugins(dataDirectory);
         plugins.setTokenSource(tokenSource);
         loadPlugins();
         // Construct only: a check is user-initiated so startup stays local and fast.
@@ -143,6 +149,13 @@ public class AppState {
         this.backupScheduler.start();
     }
 
+    private BackupService createBackups(DatabaseKey key) {
+        DatabaseKey backupKey = key == null ? null
+                : DatabaseKeyProvider.forLocalVault(this.dataDirectory).resolveBackupKey();
+        return new BackupService(this.database,
+                this.dataDirectory.resolve("attachments"), backupKey);
+    }
+
     private static DefaultPermissionEngine createPermissions(Path dataDirectory,
             SettingRepository settings) throws java.io.IOException {
         DefaultPermissionEngine engine = new DefaultPermissionEngine(
@@ -150,6 +163,12 @@ public class AppState {
         engine.replaceUserRules(com.tetherolide.policy.UserRuleStore.decode(
             settings.get(com.tetherolide.policy.UserRuleStore.SETTINGS_KEY, "")));
         return engine;
+    }
+
+    private PluginRegistry createPlugins(Path directory) {
+        return new PluginRegistry(directory.resolve("plugins"),
+            new com.tetherolide.plugin.PluginTrustStore(directory.resolve("plugin-trust.json")),
+            "true".equalsIgnoreCase(settings.get("plugin.allowUnsigned", "false")));
     }
 
     private void loadPlugins() {
@@ -162,7 +181,43 @@ public class AppState {
     }
 
     public static AppState create(Path dataDirectory) throws Exception {
-        return new AppState(dataDirectory);
+        DatabaseKeyProvider provider = DatabaseKeyProvider.forLocalVault(dataDirectory);
+        DatabaseKey key = provider.resolve();
+        if (key == null && provider.requiresPassphrase()) {
+            throw new IllegalStateException("The database is encrypted and its key is unavailable. "
+                    + "Unlock the OS credential vault or set -D"
+                    + DatabaseKeyProvider.PASSPHRASE_PROPERTY + " / "
+                    + DatabaseKeyProvider.PASSPHRASE_ENV + ".");
+        }
+        return new AppState(dataDirectory, key);
+    }
+
+    /** Opens the application with an already checked key, for example from the password dialog. */
+    public static AppState create(Path dataDirectory, DatabaseKey key) throws Exception {
+        return new AppState(dataDirectory, key);
+    }
+
+    /**
+     * Opens the encrypted file once and writes the marker before migrations run.
+     * H2 rejects CIPHER=AES on a plaintext file, so a successful connection proves
+     * the file is encrypted; a crash after this point still leaves a consistent
+     * marker-plus-encrypted-database pair.
+     */
+    private String prepareEncryption(DatabaseKey key) throws java.sql.SQLException {
+        if (key == null) {
+            return "not configured";
+        }
+        java.sql.Connection connection = this.database.connection();
+        connection.close();
+        if (!DatabaseEncryption.exists(this.dataDirectory)) {
+            DatabaseEncryption.write(this.dataDirectory, key.reference(), key.keyId());
+        }
+        return "AES (key from " + key.source() + ")";
+    }
+
+    /** One-line encryption status for the Data and Diagnostics views; never the key. */
+    public String databaseEncryptionStatus() {
+        return this.databaseEncryption;
     }
 
     public static Path defaultDataDirectory() {
@@ -449,6 +504,10 @@ public class AppState {
 
         public long searchDocumentCount() {
             return search.indexedDocumentCount();
+        }
+
+        public String databaseEncryptionStatus() {
+            return AppState.this.databaseEncryptionStatus();
         }
 
         public int schemaVersionCount() {

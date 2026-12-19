@@ -112,6 +112,44 @@ public final class QueryPlanTest {
         }
     }
 
+    @Test
+    public void conversationSearchUsesTheDocumentIndex() throws Exception {
+        // The sidebar search: one message document holds every term, or the title does.
+        String sql =
+                "SELECT c.id FROM conversations c WHERE (EXISTS ("
+                + "SELECT 1 FROM search_documents d WHERE d.conversation_id = c.id "
+                + "AND d.id IN (SELECT p.document_id FROM search_postings p "
+                + "JOIN search_terms t ON t.id = p.term_id WHERE t.term IN (?) "
+                + "GROUP BY p.document_id HAVING COUNT(DISTINCT p.term_id) = ?)) "
+                + "OR (LOWER(c.title) LIKE ?)) "
+                + "ORDER BY c.pinned DESC, c.updated_at DESC, c.id LIMIT 10 OFFSET 0";
+        String plan = this.explainConversationSearch(sql, "term1");
+        assertNoTableScan(plan, "SEARCH_DOCUMENTS");
+        assertNoTableScan(plan, "SEARCH_POSTINGS");
+        assertNoTableScan(plan, "SEARCH_TERMS");
+    }
+
+    private String explainConversationSearch(String sql, String term) throws SQLException {
+        PreparedStatement statement = JdbcSupport.prepare(this.connection, "EXPLAIN " + sql);
+        try {
+            statement.setString(1, term);
+            statement.setInt(2, 1);
+            statement.setString(3, "%" + term + "%");
+            ResultSet result = statement.executeQuery();
+            StringBuilder plan = new StringBuilder();
+            while (result.next()) {
+                if (plan.length() > 0) {
+                    plan.append('\n');
+                }
+                plan.append(result.getString(1));
+            }
+            result.close();
+            return plan.toString();
+        } finally {
+            statement.close();
+        }
+    }
+
     private String explain(String sql, String term, byte[] conversation, Long beforeSequence)
             throws SQLException {
         PreparedStatement statement = JdbcSupport.prepare(this.connection, "EXPLAIN " + sql);

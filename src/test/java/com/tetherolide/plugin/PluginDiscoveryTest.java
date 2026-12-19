@@ -38,9 +38,10 @@ public final class PluginDiscoveryTest {
                 "[\"tool:echo\"]", "[\"tool:echo\"]");
             String manifest = base.substring(0, base.length() - 1)
                 + ",\"transport\":\"http\",\"endpoint\":" + PluginJson.quote(endpoint) + "}";
-            PluginTestSupport.write(directory, "remote.json", manifest);
+            PluginTestSupport.write(directory, "remote.json",
+                PluginTestSupport.signed(manifest));
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             ToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);
@@ -85,7 +86,7 @@ public final class PluginDiscoveryTest {
                 + ",\"transport\":\"http\",\"endpoint\":" + PluginJson.quote(endpoint) + "}";
             PluginTestSupport.write(directory, "remote.json", manifest);
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             ToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);

@@ -30,15 +30,15 @@ public class PluginRegistryTest {
             Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true,
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("trusted", true,
                     entrypoint.toAbsolutePath().toString(),
                     entrypoint.getFileName().toString(), hash,
-                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
+                    "[\"tool:echo\"]", "[\"tool:echo\"]")));
             PluginTestSupport.write(directory, "untrusted.json",
                 PluginTestSupport.manifestJson("untrusted", false,
                     "C:\\definitely\\missing\\plugin.exe", "entry.bin", hash, "[]", "[]"));
 
-            PluginRegistry registry = new PluginRegistry(directory);
+            PluginRegistry registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             Assertions.assertEquals(2, registry.getDescriptors().size());
             Assertions.assertTrue(registry.isRegistered("trusted"));
@@ -73,9 +73,10 @@ public class PluginRegistryTest {
         try {
             PluginTestSupport.write(directory, "entry.bin", "fixture");
             PluginTestSupport.write(directory, "tampered.json",
-                PluginTestSupport.manifestJson("tampered", true, "C:\\missing\\plugin.exe",
-                    "entry.bin", PluginTestSupport.zeroHash(), "[]", "[]"));
-            PluginRegistry registry = new PluginRegistry(directory);
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("tampered", true,
+                    "C:\\missing\\plugin.exe", "entry.bin", PluginTestSupport.zeroHash(),
+                    "[]", "[]")));
+            PluginRegistry registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             Assertions.assertEquals(PluginDescriptor.Status.INTEGRITY_FAILED,
                 registry.getDescriptor("tampered").getStatus());
@@ -96,9 +97,10 @@ public class PluginRegistryTest {
         Path directory = Files.createTempDirectory("tetherolide-registry-");
         try {
             PluginTestSupport.write(directory, "escape.json",
-                PluginTestSupport.manifestJson("escape", true, PluginTestSupport.executable(),
-                    "../outside.bin", PluginTestSupport.zeroHash(), "[]", "[]"));
-            PluginRegistry registry = new PluginRegistry(directory);
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("escape", true,
+                    PluginTestSupport.executable(), "../outside.bin",
+                    PluginTestSupport.zeroHash(), "[]", "[]")));
+            PluginRegistry registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             Assertions.assertEquals(PluginDescriptor.Status.INTEGRITY_FAILED,
                 registry.getDescriptor("escape").getStatus());
@@ -124,9 +126,10 @@ public class PluginRegistryTest {
                 Assumptions.assumeTrue(false, "symlinks are unavailable on this platform");
             }
             PluginTestSupport.write(directory, "escape.json",
-                PluginTestSupport.manifestJson("escape", true, PluginTestSupport.executable(),
-                    "escape.bin", PluginIntegrity.sha256(outsideFile), "[]", "[]"));
-            PluginRegistry registry = new PluginRegistry(directory);
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("escape", true,
+                    PluginTestSupport.executable(), "escape.bin",
+                    PluginIntegrity.sha256(outsideFile), "[]", "[]")));
+            PluginRegistry registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             Assertions.assertEquals(PluginDescriptor.Status.INTEGRITY_FAILED,
                 registry.getDescriptor("escape").getStatus());
@@ -147,11 +150,11 @@ public class PluginRegistryTest {
             Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true,
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("trusted", true,
                     entrypoint.toAbsolutePath().toString(),
                     entrypoint.getFileName().toString(), hash,
-                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
-            registry = new PluginRegistry(directory);
+                    "[\"tool:echo\"]", "[\"tool:echo\"]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
 
             ToolRegistry tools = new SimpleToolRegistry();
@@ -180,9 +183,10 @@ public class PluginRegistryTest {
                 PluginTestSupport.manifestJson("untrusted", false, PluginTestSupport.executable(),
                     "entry.bin", hash, "[\"tool:echo\"]", "[\"tool:echo\"]"));
             PluginTestSupport.write(directory, "tampered.json",
-                PluginTestSupport.manifestJson("tampered", true, PluginTestSupport.executable(),
-                    "entry.bin", PluginTestSupport.zeroHash(), "[\"tool:echo\"]", "[\"tool:echo\"]"));
-            registry = new PluginRegistry(directory);
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("tampered", true,
+                    PluginTestSupport.executable(), "entry.bin", PluginTestSupport.zeroHash(),
+                    "[\"tool:echo\"]", "[\"tool:echo\"]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
 
             ToolRegistry tools = new SimpleToolRegistry();
@@ -208,11 +212,11 @@ public class PluginRegistryTest {
             Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true,
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("trusted", true,
                     entrypoint.toAbsolutePath().toString(),
                     entrypoint.getFileName().toString(), hash,
-                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
-            registry = new PluginRegistry(directory);
+                    "[\"tool:echo\"]", "[\"tool:echo\"]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
 
             ToolRegistry tools = new SimpleToolRegistry();
@@ -249,9 +253,10 @@ public class PluginRegistryTest {
                 "[\"tool:echo\"]", "[\"tool:echo\"]");
             String manifest = base.substring(0, base.length() - 1)
                 + ",\"transport\":\"http\",\"endpoint\":" + PluginJson.quote(endpoint) + "}";
-            PluginTestSupport.write(directory, "remote.json", manifest);
+            PluginTestSupport.write(directory, "remote.json",
+                PluginTestSupport.signed(manifest));
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             ToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);
@@ -296,10 +301,11 @@ public class PluginRegistryTest {
             String manifest = base.substring(0, base.length() - 1)
                 + ",\"transport\":\"http\",\"endpoint\":" + PluginJson.quote(endpoint)
                 + ",\"tokenReference\":\"plugin/main\"}";
-            PluginTestSupport.write(directory, "remote.json", manifest);
+            PluginTestSupport.write(directory, "remote.json",
+                PluginTestSupport.signed(manifest));
 
             RecordingTokenSource source = new RecordingTokenSource();
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.setTokenSource(source);
             registry.loadDirectory();
             ToolRegistry tools = new SimpleToolRegistry();
@@ -342,7 +348,7 @@ public class PluginRegistryTest {
             PluginTestSupport.write(directory, "remote.json", manifest);
 
             RecordingTokenSource source = new RecordingTokenSource();
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.setTokenSource(source);
             registry.loadDirectory();
             ToolRegistry tools = new SimpleToolRegistry();

@@ -1,9 +1,9 @@
 package com.tetherolide.tool;
 
+import com.tetherolide.policy.SecurePathAccess;
+
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 /** Moves or renames a file inside the workspace. */
 public final class MoveFileTool extends ToolBase {
@@ -37,20 +37,19 @@ public final class MoveFileTool extends ToolBase {
         if (sourceText == null || targetText == null) {
             return badArguments("from and to are required");
         }
-        Path source = resolve(sourceText);
-        Path target = resolve(targetText);
-        if (source == null || target == null) {
-            return ToolResult.failure("source or target escapes the workspace or contains traversal");
-        }
-        try {
-            if (!Files.exists(source) || Files.isDirectory(source)) {
+        try (SecurePathAccess access = openAccess()) {
+            Path source = access.resolve(sourceText);
+            Path target = access.resolve(targetText);
+            if (source == null || target == null) {
+                return ToolResult.failure("source or target escapes the workspace or contains traversal");
+            }
+            if (!access.isRegularFile(source)) {
                 return ToolResult.failure("source is not a file");
             }
-            if (Files.isDirectory(target)) {
+            if (access.isDirectory(target)) {
                 return ToolResult.failure("target is a directory");
             }
-            Files.createDirectories(target.getParent());
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+            access.move(source, target);
             return ToolResult.success("moved " + relative(source) + " to " + relative(target));
         } catch (IOException error) {
             return ToolResult.failure("cannot move file: " + error.getMessage());

@@ -1,14 +1,23 @@
 package com.tetherolide;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.security.DatabaseKeyProvider;
+import com.tetherolide.storage.DatabaseKey;
 import com.tetherolide.ui.shell.MainShell;
 import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
+import javafx.scene.control.PasswordField;
+import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
 import javafx.stage.Stage;
+import javafx.util.Callback;
 import java.nio.file.Path;
+import java.util.Optional;
 
 /** JavaFX entry point. All slow initialization happens before the UI is shown. */
 public class TetherolideApp extends Application {
@@ -16,16 +25,26 @@ public class TetherolideApp extends Application {
     private AppState state;
     private MainShell shell;
     private Throwable startupError;
+    private DatabaseKeyProvider keyProvider;
+    private Path dataDirectory;
+    private boolean passphraseRequired;
 
     public void init() {
         try {
             // init() runs off the JavaFX thread, so bounded OS detection is safe here.
             com.tetherolide.ui.theme.SystemTheme.warm();
-            Path data = AppState.defaultDataDirectory();
+            dataDirectory = AppState.defaultDataDirectory();
             if (getParameters() != null && getParameters().getNamed().containsKey("data-dir")) {
-                data = java.nio.file.Paths.get(getParameters().getNamed().get("data-dir"));
+                dataDirectory = java.nio.file.Paths.get(getParameters().getNamed().get("data-dir"));
             }
-            state = AppState.create(data);
+            keyProvider = DatabaseKeyProvider.forLocalVault(dataDirectory);
+            DatabaseKey key = keyProvider.resolve();
+            if (key == null) {
+                // The marker needs a passphrase; start() asks for it on the FX thread.
+                passphraseRequired = true;
+            } else {
+                state = AppState.create(dataDirectory, key);
+            }
         } catch (Throwable error) {
             startupError = error;
         }
@@ -41,12 +60,10 @@ public class TetherolideApp extends Application {
             throw new IllegalStateException("Bundled Noto Sans font could not be loaded", error);
         }
         if (startupError != null) {
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            ThemeManager.install(alert);
-            alert.setTitle("Tetherolide startup failed");
-            alert.setHeaderText("Tetherolide could not initialize its local data store");
-            alert.setContentText(String.valueOf(startupError.getMessage()));
-            alert.showAndWait();
+            showStartupError(startupError);
+            return;
+        }
+        if (passphraseRequired && !unlockWithPassphrase(stage)) {
             return;
         }
         MainShell shell = new MainShell(state);
@@ -61,6 +78,66 @@ public class TetherolideApp extends Application {
         stage.setMinHeight(460);
         stage.setScene(scene);
         stage.show();
+    }
+
+    /** Returns false when the dialog was cancelled or the passphrase failed. */
+    private boolean unlockWithPassphrase(Stage stage) {
+        String passphrase = askPassphrase(stage);
+        if (passphrase == null) {
+            return false;
+        }
+        char[] characters = passphrase.toCharArray();
+        try {
+            DatabaseKey key = keyProvider.keyFromPassphrase(characters);
+            state = AppState.create(dataDirectory, key);
+            return true;
+        } catch (Throwable error) {
+            showStartupError(error);
+            return false;
+        } finally {
+            java.util.Arrays.fill(characters, '\0');
+        }
+    }
+
+    private String askPassphrase(Stage owner) {
+        Dialog<String> dialog = new Dialog<String>();
+        ThemeManager.install(dialog);
+        dialog.initOwner(owner);
+        dialog.setTitle("Unlock Tetherolide");
+        dialog.setHeaderText("The local database is encrypted");
+        PasswordField field = new PasswordField();
+        field.setPromptText("Database passphrase");
+        VBox content = new VBox(8, new Label(
+                "Enter the passphrase for this data directory. It is not saved."), field);
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        dialog.setResultConverter(new PassphraseResult(field));
+        field.requestFocus();
+        Optional<String> answer = dialog.showAndWait();
+        return answer.isPresent() ? answer.get() : null;
+    }
+
+    /** Named converter because the project style forbids lambdas and method references. */
+    private static final class PassphraseResult implements Callback<ButtonType, String> {
+
+        private final PasswordField field;
+
+        PassphraseResult(PasswordField fieldValue) {
+            this.field = fieldValue;
+        }
+
+        public String call(ButtonType button) {
+            return button == ButtonType.OK ? this.field.getText() : null;
+        }
+    }
+
+    private void showStartupError(Throwable error) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        ThemeManager.install(alert);
+        alert.setTitle("Tetherolide startup failed");
+        alert.setHeaderText("Tetherolide could not initialize its local data store");
+        alert.setContentText(String.valueOf(error.getMessage()));
+        alert.showAndWait();
     }
 
     private void installAccelerators(Scene scene) {

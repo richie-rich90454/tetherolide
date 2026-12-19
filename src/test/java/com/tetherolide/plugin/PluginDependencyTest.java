@@ -23,7 +23,7 @@ public class PluginDependencyTest {
             writePlugin(directory, launcher, "mid", "1.0.0", "[\"base@1.0.0\"]", true);
             writePlugin(directory, launcher, "app", "1.0.0", "[\"mid\"]", true);
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             Assertions.assertEquals(Arrays.asList("base", "mid", "app"),
                 registry.startOrder("app"));
@@ -49,7 +49,7 @@ public class PluginDependencyTest {
             writePlugin(directory, launcher, "base", "1.0.0", "[]", true);
             writePlugin(directory, launcher, "app", "1.0.0", "[\"base\"]", true);
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             registry.start("app");
             Assertions.assertTrue(registry.isRunning("base"));
@@ -76,7 +76,7 @@ public class PluginDependencyTest {
             Path launcher = PluginTestSupport.writeLauncher(directory);
             writePlugin(directory, launcher, "app", "1.0.0", "[\"ghost\"]", true);
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             PluginDescriptor descriptor = registry.getDescriptor("app");
             Assertions.assertEquals(PluginDescriptor.Status.DEPENDENCY_FAILED,
@@ -109,7 +109,7 @@ public class PluginDependencyTest {
             writePlugin(directory, launcher, "a", "1.0.0", "[\"b\"]", true);
             writePlugin(directory, launcher, "b", "1.0.0", "[\"a\"]", true);
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             PluginDescriptor first = registry.getDescriptor("a");
             PluginDescriptor second = registry.getDescriptor("b");
@@ -136,7 +136,7 @@ public class PluginDependencyTest {
             writePlugin(directory, launcher, "dep", "1.2.0", "[]", true);
             writePlugin(directory, launcher, "app", "1.0.0", "[\"dep@2.0.0\"]", true);
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             PluginDescriptor app = registry.getDescriptor("app");
             Assertions.assertEquals(PluginDescriptor.Status.DEPENDENCY_FAILED,
@@ -162,7 +162,7 @@ public class PluginDependencyTest {
             writePlugin(directory, launcher, "dep", "1.0.0", "[]", false);
             writePlugin(directory, launcher, "app", "1.0.0", "[\"dep\"]", true);
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             Assertions.assertEquals(PluginDescriptor.Status.UNTRUSTED,
                 registry.getDescriptor("dep").getStatus());
@@ -196,7 +196,7 @@ public class PluginDependencyTest {
                     "[\"p" + (index - 1) + "\"]", true);
             }
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             PluginDescriptor root = registry.getDescriptor("p17");
             Assertions.assertEquals(PluginDescriptor.Status.DEPENDENCY_FAILED,
@@ -221,8 +221,11 @@ public class PluginDependencyTest {
 
     private static void writePlugin(Path directory, Path launcher, String id, String version,
             String dependenciesJson, boolean trusted) throws IOException {
-        PluginTestSupport.write(directory, id + ".json",
-            manifestJson(id, version, dependenciesJson, launcher, trusted));
+        String manifest = manifestJson(id, version, dependenciesJson, launcher, trusted);
+        if (trusted) {
+            manifest = PluginTestSupport.signed(manifest);
+        }
+        PluginTestSupport.write(directory, id + ".json", manifest);
     }
 
     private static String manifestJson(String id, String version, String dependenciesJson,

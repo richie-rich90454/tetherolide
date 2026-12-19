@@ -58,8 +58,10 @@ public class QualityMetricsTest {
     };
     private static final String[] NESTING_EXEMPTIONS = {
     };
-    // Classes allowed to write to standard output; none today.
+    // Classes allowed to write to standard output.
     private static final String[] SYSTEM_STREAM_ALLOWED = {
+        // why: the plugin key tool is a headless CLI whose only interface is stdout/stderr
+        "src/main/java/com/tetherolide/plugin/PluginKeyTool.java"
     };
     // Classes allowed to embed an endpoint; provider UI configuration only.
     private static final String[] MAGIC_LITERAL_ALLOWED = {

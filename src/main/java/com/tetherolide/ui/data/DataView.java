@@ -179,6 +179,8 @@ public class DataView {
         box.getChildren().add(fieldLabel("Backup destination", destinationField));
         box.getChildren().add(destinationField);
         box.getChildren().add(new HBox(8, chooseDestinationButton, createBackupButton));
+        Label encryptionValue = new Label(state.databaseEncryptionStatus());
+        box.getChildren().add(statTile("Database encryption", encryptionValue));
         // A raw copy of the live database can capture a partial write and be unusable.
         box.getChildren().add(Ui.muted(
             "Never raw-copy the live database file while Tetherolide is running. "

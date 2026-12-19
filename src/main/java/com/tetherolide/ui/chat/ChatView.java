@@ -42,6 +42,7 @@ import com.tetherolide.ui.models.ModelsView;
 import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.tool.ToolRegistry;
 import com.tetherolide.token.adapters.TokenizerAdapter;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -96,6 +97,7 @@ import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.Callback;
+import javafx.util.Duration;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -113,6 +115,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class ChatView {
 
     private static final int PAGE_SIZE = 100;
+    private static final int SEARCH_DEBOUNCE_MILLIS = 200;
+    private static final int MAX_SEARCH_CHARS = 400;
     private static final int NARROW_WIDTH = 820;
     private static final double SIDEBAR_WIDTH = 270;
     private static final double THREAD_WIDTH = 900;
@@ -147,6 +151,8 @@ public class ChatView {
     private boolean hasEarlierMessages;
     private final ListView<String> conversationList = new ListView<String>(titles);
     private final TextField searchField = new TextField();
+    private final PauseTransition searchDebounce =
+        new PauseTransition(Duration.millis(SEARCH_DEBOUNCE_MILLIS));
     private final ComboBox<String> conversationFilter = new ComboBox<String>();
     private final ComboBox<String> collectionFilter = new ComboBox<String>();
     private final Button loadMoreButton = new Button("Load more");
@@ -282,6 +288,7 @@ public class ChatView {
         searchField.getStyleClass().add("search-field");
         searchField.setPromptText("Search conversations");
         searchField.setAccessibleText("Search conversations");
+        searchDebounce.setOnFinished(new SearchDebounceHandler());
         searchField.textProperty().addListener(new SearchTextListener());
         conversationFilter.setAccessibleText("Filter conversations");
         collectionFilter.setAccessibleText("Filter conversations by collection");
@@ -1024,16 +1031,18 @@ public class ChatView {
         messageScroll.setVvalue(1.0);
     }
 
-    private void applyFilter(String query) {
+    private void applyFilter() {
         titles.clear();
         conversationIds.clear();
         conversationIndexById.clear();
-        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String filter = conversationFilter.getValue();
         String tag = tagFilterField.getText();
         for (int index = 0; index < cachedConversations.size(); index++) {
             Conversation conversation = cachedConversations.get(index);
-            if (conversationMatchesFilter(conversation, filter, lowerTitles.get(index), needle)
+            // Why: the database already matched the search needle, including message
+            // text the title does not contain, so only lifecycle and tag filters run
+            // here. The tag filter narrows this loaded page, not the whole store.
+            if (conversationMatchesFilter(conversation, filter, lowerTitles.get(index), "")
                     && ConversationTags.matchesTagFilter(conversation, tag)) {
                 conversationIndexById.put(conversation.getId(), Integer.valueOf(titles.size()));
                 titles.add(conversation.getTitle());
@@ -1076,6 +1085,17 @@ public class ChatView {
 
     static boolean titleMatches(String lowerTitle, String needleLower) {
         return needleLower.length() == 0 || lowerTitle.contains(needleLower);
+    }
+
+    /** Keeps the sidebar query within the length the repository reads. */
+    static String boundedSearchQuery(String query) {
+        if (query == null) {
+            return "";
+        }
+        if (query.length() <= MAX_SEARCH_CHARS) {
+            return query;
+        }
+        return query.substring(0, MAX_SEARCH_CHARS);
     }
 
     static long oldestSequence(List<ChatMessage> loaded) {
@@ -2111,13 +2131,13 @@ public class ChatView {
             hasMoreConversations = isFullPage(this.conversations);
             loadMoreButton.setVisible(hasMoreConversations);
             loadMoreButton.setManaged(hasMoreConversations);
-            applyFilter(searchField.getText());
+            applyFilter();
         }
     }
 
     /** Captures the current query, filter, and collection on the FX thread. */
     private void reloadConversations(int offset, boolean append) {
-        String query = searchField.getText();
+        String query = boundedSearchQuery(searchField.getText());
         String filter = conversationFilter.getValue();
         Boolean pinned = null;
         Boolean archived = null;
@@ -2154,14 +2174,11 @@ public class ChatView {
 
         public void run() {
             try {
-                List<Conversation> page;
-                if (this.collectionId != null) {
-                    page = state.getConversations().collectionConversations(
-                        this.collectionId, PAGE_SIZE, this.offset);
-                } else {
-                    page = state.getConversations().list(PAGE_SIZE, this.offset,
-                        this.query, this.pinned, this.archived);
-                }
+                // Why: one SQL path serves every mode; blank queries and collections
+                // are delegated inside the repository.
+                List<Conversation> page = state.getConversations().searchConversations(
+                    PAGE_SIZE, this.offset, this.query, this.pinned, this.archived,
+                    this.collectionId);
                 Platform.runLater(new PopulateConversations(page, this.append, this.requestId));
             } catch (Exception error) {
                 Platform.runLater(new AddToolEvent("Could not load conversations: "
@@ -2531,7 +2548,7 @@ public class ChatView {
             threadMessages.clear();
             oldestLoadedSequence = 0L;
             hasEarlierMessages = false;
-            applyFilter(searchField.getText());
+            applyFilter();
             updateHeader();
         }
     }
@@ -2855,7 +2872,7 @@ public class ChatView {
         public void run() {
             cacheConversations(conversations);
             searchField.clear();
-            applyFilter("");
+            applyFilter();
             activeAnswerConversationId = this.branchId;
             Integer index = conversationIndexById.get(this.branchId);
             if (index == null) {
@@ -3169,6 +3186,13 @@ public class ChatView {
     private class SearchTextListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
+            // Why: every keystroke would hit the database; wait for a typing pause.
+            searchDebounce.playFromStart();
+        }
+    }
+
+    private class SearchDebounceHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
             reloadConversations(0, false);
         }
     }
@@ -3176,7 +3200,7 @@ public class ChatView {
     private class TagFilterListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
-            applyFilter(searchField.getText());
+            applyFilter();
         }
     }
 
@@ -3613,7 +3637,7 @@ public class ChatView {
             if (cached != null) {
                 cached.setMetadataJson(this.conversation.getMetadataJson());
             }
-            applyFilter(searchField.getText());
+            applyFilter();
             addToolRow(this.tags.size() == 0
                 ? "Tags cleared." : "Tags: " + ConversationTags.summarize(this.tags));
         }
@@ -3898,7 +3922,7 @@ public class ChatView {
         public void run() {
             cacheConversations(conversations);
             searchField.clear();
-            applyFilter("");
+            applyFilter();
             Integer index = conversationIndexById.get(importedId);
             if (index != null) {
                 // Clearing first makes the selection listener fire even for the same row.

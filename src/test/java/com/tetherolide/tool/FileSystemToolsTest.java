@@ -84,4 +84,40 @@ public class FileSystemToolsTest {
         assertEquals("hidden", new String(Files.readAllBytes(externalDirectory.resolve("secret.txt")),
                 StandardCharsets.UTF_8));
     }
+
+    @Test
+    public void rejectsFinalComponentSymlinkWithoutTouchingOutsideFile() throws Exception {
+        Path outside = this.workspace.getParent()
+                .resolve("outside-target-" + System.nanoTime() + ".txt");
+        Files.write(outside, "outside".getBytes(StandardCharsets.UTF_8));
+        Path link = this.workspace.resolve("link.txt");
+        try {
+            Files.createSymbolicLink(link, outside);
+        } catch (Exception error) {
+            Assumptions.assumeTrue(false, "symbolic links are not available on this machine");
+        }
+        try {
+            assertFalse(new ReadFileTool(this.workspace)
+                    .execute("{\"path\":\"link.txt\"}").isOk());
+            assertFalse(new WriteFileTool(this.workspace)
+                    .execute("{\"path\":\"link.txt\",\"content\":\"changed\"}").isOk());
+            assertFalse(new ReplaceInFileTool(this.workspace)
+                    .execute("{\"path\":\"link.txt\",\"old\":\"outside\",\"new\":\"changed\"}").isOk());
+            assertFalse(new MoveFileTool(this.workspace)
+                    .execute("{\"from\":\"link.txt\",\"to\":\"moved.txt\"}").isOk());
+            assertFalse(new DeleteFileTool(this.workspace)
+                    .execute("{\"path\":\"link.txt\"}").isOk());
+            assertFalse(new ListDirectoryTool(this.workspace)
+                    .execute("{\"path\":\"link.txt\"}").isOk());
+            assertFalse(new SearchFilesTool(this.workspace)
+                    .execute("{\"query\":\"outside\",\"path\":\"link.txt\"}").isOk());
+
+            assertTrue(Files.exists(outside));
+            assertEquals("outside", new String(Files.readAllBytes(outside),
+                    StandardCharsets.UTF_8));
+            assertFalse(Files.exists(this.workspace.resolve("moved.txt")));
+        } finally {
+            Files.deleteIfExists(outside);
+        }
+    }
 }

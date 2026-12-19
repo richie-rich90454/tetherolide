@@ -1,6 +1,7 @@
 package com.tetherolide.tool;
 
 import com.tetherolide.policy.PathGuard;
+import com.tetherolide.policy.SecurePathAccess;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,6 +26,11 @@ public abstract class ToolBase implements Tool {
 
     protected Path resolve(String candidate) {
         return PathGuard.resolveWithin(this.workspace, candidate);
+    }
+
+    /** Opens contained access that closes the check-to-open window where the provider allows it. */
+    protected SecurePathAccess openAccess() throws IOException {
+        return SecurePathAccess.open(this.workspace);
     }
 
     protected String relative(Path target) {

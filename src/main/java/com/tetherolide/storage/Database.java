@@ -45,6 +45,7 @@ public final class Database implements AutoCloseable {
     private final String jdbcUrl;
     private final String user;
     private final String password;
+    private final DatabaseKey key;
     private final Semaphore connectionPermits;
     private final ArrayDeque<Connection> idleConnections;
     private final Object poolLock;
@@ -57,6 +58,17 @@ public final class Database implements AutoCloseable {
     private volatile boolean closed;
 
     public Database(Path dataDirectory) {
+        this(dataDirectory, null);
+    }
+
+    /**
+     * Opens the embedded database, optionally with AES encryption.
+     *
+     * <p>When a key is given, the JDBC URL uses CIPHER=AES and the H2 password
+     * is the key followed by a space and the (empty) user password. The
+     * database takes ownership of the key and zeroes it on close.</p>
+     */
+    public Database(Path dataDirectory, DatabaseKey keyValue) {
         if (dataDirectory == null) {
             throw new IllegalArgumentException("Data directory is required");
         }
@@ -67,7 +79,9 @@ public final class Database implements AutoCloseable {
             throw new IllegalStateException("Could not create data directory: " + this.dataDirectory, error);
         }
         String filePath = this.dataDirectory.resolve(DB_NAME).toString().replace('\\', '/');
-        this.jdbcUrl = "jdbc:h2:file:" + filePath + JDBC_OPTIONS;
+        this.key = keyValue;
+        this.jdbcUrl = "jdbc:h2:file:" + filePath + JDBC_OPTIONS
+                + (keyValue == null ? "" : ";CIPHER=AES");
         this.user = "tetherolide";
         this.password = "";
         this.connectionPermits = new Semaphore(MAX_CONNECTIONS, true);
@@ -244,9 +258,32 @@ public final class Database implements AutoCloseable {
                 return reused;
             }
         }
-        Connection physical = DriverManager.getConnection(this.jdbcUrl, this.user, this.password);
+        Connection physical = DriverManager.getConnection(this.jdbcUrl, this.user, jdbcPassword());
         this.openConnections.add(physical);
         return physical;
+    }
+
+    /** Builds the H2 password only when a connection is opened, so it is short-lived. */
+    private String jdbcPassword() {
+        if (this.key == null) {
+            return this.password;
+        }
+        return this.key.h2Password("");
+    }
+
+    /** True when this database was opened with AES encryption. */
+    public boolean isEncrypted() {
+        return this.key != null;
+    }
+
+    /** Non-secret identifier of the live key, or an empty string when plaintext. */
+    public String encryptionKeyId() {
+        return this.key == null ? "" : this.key.keyId();
+    }
+
+    /** Independent copy of the live key for a staging database, or null. */
+    DatabaseKey duplicateKey() {
+        return this.key == null ? null : this.key.duplicate();
     }
 
     /** Returns a physical connection to the pool after restoring its session state. */
@@ -377,6 +414,10 @@ public final class Database implements AutoCloseable {
             }
         } finally {
             this.writerLock.unlock();
+            if (this.key != null) {
+                // The key is zeroed only after SHUTDOWN flushed every encrypted page.
+                this.key.close();
+            }
         }
     }
 

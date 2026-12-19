@@ -25,11 +25,11 @@ public final class PluginToolOwnershipTest {
             Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true,
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("trusted", true,
                     entrypoint.toAbsolutePath().toString(),
                     entrypoint.getFileName().toString(), hash,
-                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
-            registry = new PluginRegistry(directory);
+                    "[\"tool:echo\"]", "[\"tool:echo\"]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             SimpleToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);
@@ -65,9 +65,10 @@ public final class PluginToolOwnershipTest {
                 "[\"tool:echo\"]", "[\"tool:echo\"]");
             String manifest = base.substring(0, base.length() - 1)
                 + ",\"transport\":\"http\",\"endpoint\":" + PluginJson.quote(endpoint) + "}";
-            PluginTestSupport.write(directory, "remote.json", manifest);
+            PluginTestSupport.write(directory, "remote.json",
+                PluginTestSupport.signed(manifest));
 
-            registry = new PluginRegistry(directory);
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             SimpleToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);
@@ -96,21 +97,21 @@ public final class PluginToolOwnershipTest {
             Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true,
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("trusted", true,
                     entrypoint.toAbsolutePath().toString(),
                     entrypoint.getFileName().toString(), hash,
-                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
-            registry = new PluginRegistry(directory);
+                    "[\"tool:echo\"]", "[\"tool:echo\"]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             SimpleToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);
             Assertions.assertNotNull(tools.find("plugin_trusted_echo"));
 
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true,
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("trusted", true,
                     entrypoint.toAbsolutePath().toString(),
                     entrypoint.getFileName().toString(), hash,
-                    "[\"tool:other\"]", "[\"tool:other\"]"));
+                    "[\"tool:other\"]", "[\"tool:other\"]")));
             registry.refresh(tools);
             Assertions.assertNull(tools.find("plugin_trusted_echo"));
             Assertions.assertNotNull(tools.find("plugin_trusted_other"));
@@ -130,11 +131,11 @@ public final class PluginToolOwnershipTest {
             Path entrypoint = PluginTestSupport.writeLauncher(directory);
             String hash = PluginIntegrity.sha256(entrypoint);
             PluginTestSupport.write(directory, "trusted.json",
-                PluginTestSupport.manifestJson("trusted", true,
+                PluginTestSupport.signed(PluginTestSupport.manifestJson("trusted", true,
                     entrypoint.toAbsolutePath().toString(),
                     entrypoint.getFileName().toString(), hash,
-                    "[\"tool:echo\"]", "[\"tool:echo\"]"));
-            registry = new PluginRegistry(directory);
+                    "[\"tool:echo\"]", "[\"tool:echo\"]")));
+            registry = PluginTestSupport.registry(directory);
             registry.loadDirectory();
             SimpleToolRegistry tools = new SimpleToolRegistry();
             registry.registerTools(tools);

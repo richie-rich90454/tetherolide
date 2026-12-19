@@ -41,6 +41,7 @@ public class DiagnosticsSnapshot {
     private int errorCount;
     private String lastError = "";
     private int schemaVersionCount;
+    private String databaseEncryptionStatus = "";
 
     public long getHeapUsedBytes() {
         return heapUsedBytes;
@@ -310,5 +311,14 @@ public class DiagnosticsSnapshot {
 
     public void setSchemaVersionCount(int value) {
         this.schemaVersionCount = value;
+    }
+
+    /** Encryption status line; never contains key material. */
+    public String getDatabaseEncryptionStatus() {
+        return databaseEncryptionStatus;
+    }
+
+    public void setDatabaseEncryptionStatus(String value) {
+        this.databaseEncryptionStatus = value == null ? "" : value;
     }
 }

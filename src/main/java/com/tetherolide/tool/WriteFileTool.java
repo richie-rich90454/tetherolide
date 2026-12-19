@@ -1,8 +1,9 @@
 package com.tetherolide.tool;
 
+import com.tetherolide.policy.SecurePathAccess;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Creates or atomically replaces a text file inside the workspace. */
@@ -40,15 +41,15 @@ public final class WriteFileTool extends ToolBase {
         if (content == null) {
             content = "";
         }
-        Path target = resolve(requested);
-        if (target == null) {
-            return ToolResult.failure("path escapes the workspace or contains traversal");
-        }
-        try {
-            if (Files.isDirectory(target)) {
+        try (SecurePathAccess access = openAccess()) {
+            Path target = access.resolve(requested);
+            if (target == null) {
+                return ToolResult.failure("path escapes the workspace or contains traversal");
+            }
+            if (access.isDirectory(target)) {
                 return ToolResult.failure("target is a directory");
             }
-            FileWriteSupport.writeAtomic(target, content);
+            access.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8));
             ToolResult result = ToolResult.success("wrote " + relative(target));
             result.setDataJson("{\"bytes\":" + content.getBytes(StandardCharsets.UTF_8).length + "}");
             return result;

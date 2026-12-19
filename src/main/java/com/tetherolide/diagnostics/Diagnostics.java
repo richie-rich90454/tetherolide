@@ -101,6 +101,7 @@ public class Diagnostics {
             snapshot.setRegisteredToolCount(current.registeredToolCount());
             snapshot.setStorageBytes(current.storageBytes());
             snapshot.setSchemaVersionCount(current.schemaVersionCount());
+            snapshot.setDatabaseEncryptionStatus(current.databaseEncryptionStatus());
         } catch (RuntimeException error) {
             // Why: a failing source must not stop the rest of the health snapshot.
         }

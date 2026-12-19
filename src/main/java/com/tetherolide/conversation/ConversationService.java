@@ -82,6 +82,18 @@ public class ConversationService {
         return repository.collectionConversations(collectionId, limit, offset);
     }
 
+    public List<Conversation> searchConversations(int limit, int offset, String query,
+                                                  Boolean pinned, Boolean archived,
+                                                  UUID collectionId) {
+        return repository.searchConversations(limit, offset, query, pinned, archived,
+            collectionId);
+    }
+
+    public int countSearchConversations(String query, Boolean pinned, Boolean archived,
+                                        UUID collectionId) {
+        return repository.countSearchConversations(query, pinned, archived, collectionId);
+    }
+
     public List<ConversationCollection> collectionsForConversation(UUID conversationId) {
         return repository.collectionsForConversation(conversationId);
     }

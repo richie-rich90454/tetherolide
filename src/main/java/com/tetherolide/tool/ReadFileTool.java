@@ -1,8 +1,9 @@
 package com.tetherolide.tool;
 
+import com.tetherolide.policy.SecurePathAccess;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Reads a text file inside the workspace. */
@@ -37,19 +38,19 @@ public final class ReadFileTool extends ToolBase {
         if (requested == null) {
             return badArguments("path is required");
         }
-        Path target = resolve(requested);
-        if (target == null) {
-            return ToolResult.failure("path escapes the workspace or contains traversal");
-        }
-        try {
-            if (!Files.isRegularFile(target)) {
+        try (SecurePathAccess access = openAccess()) {
+            Path target = access.resolve(requested);
+            if (target == null) {
+                return ToolResult.failure("path escapes the workspace or contains traversal");
+            }
+            if (!access.isRegularFile(target)) {
                 return ToolResult.failure("target is not a regular file");
             }
-            long size = Files.size(target);
+            long size = access.size(target);
             if (size > MAX_BYTES) {
                 return ToolResult.failure("file exceeds the " + MAX_BYTES + " byte read limit");
             }
-            String content = new String(Files.readAllBytes(target), StandardCharsets.UTF_8);
+            String content = new String(access.readAll(target, MAX_BYTES), StandardCharsets.UTF_8);
             ToolResult result = ToolResult.success(content);
             result.setDataJson("{\"bytes\":" + size + "}");
             return result;

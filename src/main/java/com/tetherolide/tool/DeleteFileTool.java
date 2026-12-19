@@ -1,7 +1,8 @@
 package com.tetherolide.tool;
 
+import com.tetherolide.policy.SecurePathAccess;
+
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Deletes one file inside the workspace. */
@@ -34,15 +35,15 @@ public final class DeleteFileTool extends ToolBase {
         if (requested == null) {
             return badArguments("path is required");
         }
-        Path target = resolve(requested);
-        if (target == null) {
-            return ToolResult.failure("path escapes the workspace or contains traversal");
-        }
-        try {
-            if (!Files.isRegularFile(target)) {
+        try (SecurePathAccess access = openAccess()) {
+            Path target = access.resolve(requested);
+            if (target == null) {
+                return ToolResult.failure("path escapes the workspace or contains traversal");
+            }
+            if (!access.isRegularFile(target)) {
                 return ToolResult.failure("target is not a regular file");
             }
-            Files.delete(target);
+            access.delete(target);
             return ToolResult.success("deleted " + relative(target));
         } catch (IOException error) {
             return ToolResult.failure("cannot delete file: " + error.getMessage());

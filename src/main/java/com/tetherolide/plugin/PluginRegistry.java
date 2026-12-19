@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.PublicKey;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,22 +39,49 @@ public final class PluginRegistry {
     private static final String TOOL_CAPABILITY = "tool:";
 
     private final Path directory;
+    private final PluginTrustStore trustStore;
+    private final boolean allowUnsigned;
     private final Map<String, PluginDescriptor> descriptors;
     private final Map<String, PluginProcess> running;
     private final Map<String, PluginTransport> runningTransports;
     private final Map<String, ArrayList<String>> ownedToolNames;
     private ToolRegistry toolRegistry;
     private TokenSource tokenSource;
+    private String trustStoreError = "";
 
     public PluginRegistry(Path directoryValue) {
+        this(directoryValue, defaultTrustStore(directoryValue), false);
+    }
+
+    public PluginRegistry(Path directoryValue, PluginTrustStore trustStoreValue,
+            boolean allowUnsignedValue) {
         if (directoryValue == null) {
             throw new IllegalArgumentException("Plugin directory is required");
         }
         this.directory = directoryValue;
+        this.trustStore = trustStoreValue;
+        this.allowUnsigned = allowUnsignedValue;
         this.descriptors = new TreeMap<String, PluginDescriptor>();
         this.running = new HashMap<String, PluginProcess>();
         this.runningTransports = new HashMap<String, PluginTransport>();
         this.ownedToolNames = new HashMap<String, ArrayList<String>>();
+    }
+
+    /** Trust keys live next to the plugin directory, under the data directory. */
+    private static PluginTrustStore defaultTrustStore(Path directoryValue) {
+        Path base = directoryValue.toAbsolutePath().normalize();
+        Path parent = base.getParent();
+        Path file = parent == null ? base.resolve("plugin-trust.json")
+            : parent.resolve("plugin-trust.json");
+        return new PluginTrustStore(file);
+    }
+
+    public PluginTrustStore getTrustStore() {
+        return trustStore;
+    }
+
+    public boolean isAllowUnsigned() {
+        return allowUnsigned;
     }
 
     /** Supplies the credential resolver used by manifests that declare a token reference. */
@@ -65,6 +93,15 @@ public final class PluginRegistry {
     public void loadDirectory() throws IOException {
         stopAll();
         descriptors.clear();
+        trustStoreError = "";
+        if (trustStore != null) {
+            try {
+                trustStore.load();
+            } catch (IOException error) {
+                // why: an unreadable trust store must trust nothing, not abort discovery
+                trustStoreError = " Trust store error: " + safe(error);
+            }
+        }
         if (!Files.isDirectory(directory)) {
             throw new IOException("Plugin directory does not exist: " + directory);
         }
@@ -375,7 +412,7 @@ public final class PluginRegistry {
             return; // why: connect once even if registration is repeated
         }
         PluginManifest manifest = descriptor.getManifest();
-        if (!manifest.isTrusted()) {
+        if (!descriptor.isRunnable()) {
             return; // why: trust is checked before any transport connects
         }
         try {
@@ -394,7 +431,7 @@ public final class PluginRegistry {
         }
         PluginTransport transport = null;
         try {
-            transport = connectTransport(manifest);
+            transport = connectTransport(descriptor);
             if (transport == null) {
                 return;
             }
@@ -518,11 +555,13 @@ public final class PluginRegistry {
         }
     }
 
-    private PluginTransport connectTransport(PluginManifest manifest) throws IOException {
+    private PluginTransport connectTransport(PluginDescriptor descriptor) throws IOException {
         // why: trust is re-checked at the network boundary before any socket is opened
-        if (!manifest.isTrusted()) {
-            throw new IOException("Plugin '" + manifest.getId() + "' is untrusted; no transport connected");
+        if (!descriptor.isRunnable()) {
+            throw new IOException("Plugin '" + descriptor.getManifest().getId()
+                + "' is not trusted; no transport connected");
         }
+        PluginManifest manifest = descriptor.getManifest();
         String endpoint = manifest.getEndpoint();
         String reference = manifest.getTokenReference();
         if ("http".equals(manifest.getTransport())) {
@@ -720,26 +759,61 @@ public final class PluginRegistry {
         if (descriptors.containsKey(manifest.getId())) {
             throw new IOException("Duplicate plugin id: " + manifest.getId());
         }
-        if (!manifest.isTrusted()) {
+        PluginTrustStatus trust = evaluateTrust(manifest);
+        if (trust == PluginTrustStatus.SIGNED_UNKNOWN_KEY) {
             descriptors.put(manifest.getId(), new PluginDescriptor(manifest,
-                PluginDescriptor.Status.UNTRUSTED, "Plugin is not trusted"));
+                PluginDescriptor.Status.UNTRUSTED,
+                "Plugin is signed by unknown key " + manifest.getSignatureKeyId()
+                    + "; import it with PluginKeyTool." + trustStoreError,
+                trust, false, ""));
             return;
+        }
+        if (trust == PluginTrustStatus.INVALID_SIGNATURE) {
+            descriptors.put(manifest.getId(), new PluginDescriptor(manifest,
+                PluginDescriptor.Status.UNTRUSTED,
+                "Plugin signature is invalid; the manifest was modified or signed "
+                    + "by a different key", trust, false, ""));
+            return;
+        }
+        String warning = "";
+        if (trust == PluginTrustStatus.UNSIGNED) {
+            if (!allowUnsigned) {
+                descriptors.put(manifest.getId(), new PluginDescriptor(manifest,
+                    PluginDescriptor.Status.UNTRUSTED,
+                    "Plugin is unsigned; set plugin.allowUnsigned to run it", trust, false, ""));
+                return;
+            }
+            warning = "Unsigned plugin allowed by plugin.allowUnsigned; "
+                + "its publisher is not authenticated.";
         }
         try {
             Path entrypoint = resolveEntrypoint(manifest);
             if (!PluginIntegrity.matches(entrypoint, manifest.getIntegrity())) {
                 descriptors.put(manifest.getId(), new PluginDescriptor(manifest,
                     PluginDescriptor.Status.INTEGRITY_FAILED,
-                    "Entrypoint SHA-256 does not match the manifest"));
+                    "Entrypoint SHA-256 does not match the manifest", trust, false, warning));
                 return;
             }
         } catch (IOException error) {
             descriptors.put(manifest.getId(), new PluginDescriptor(manifest,
-                PluginDescriptor.Status.INTEGRITY_FAILED, error.getMessage()));
+                PluginDescriptor.Status.INTEGRITY_FAILED, error.getMessage(),
+                trust, false, warning));
             return;
         }
         descriptors.put(manifest.getId(), new PluginDescriptor(manifest,
-            PluginDescriptor.Status.REGISTERED, ""));
+            PluginDescriptor.Status.REGISTERED, "", trust, true, warning));
+    }
+
+    /** Verifies the publisher signature before the self-declared hash is considered. */
+    private PluginTrustStatus evaluateTrust(PluginManifest manifest) {
+        if (!manifest.isSigned()) {
+            return PluginTrustStatus.UNSIGNED;
+        }
+        PublicKey key = null;
+        if (trustStore != null) {
+            key = trustStore.publicKey(manifest.getSignatureKeyId());
+        }
+        return PluginSignature.verify(manifest, key);
     }
 
     private Path resolveEntrypoint(PluginManifest manifest) throws IOException {

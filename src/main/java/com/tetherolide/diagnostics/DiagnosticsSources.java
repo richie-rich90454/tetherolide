@@ -54,4 +54,9 @@ public interface DiagnosticsSources {
     default long searchDocumentCount() {
         return -1L;
     }
+
+    /** "AES (key from ...)" or "not configured"; empty when no source is wired. */
+    default String databaseEncryptionStatus() {
+        return "";
+    }
 }
