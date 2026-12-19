@@ -59,15 +59,16 @@ Each entry was implemented and covered by a deterministic test or a recorded pro
 
 ## 3. Open code-level items
 
+All four previously open code-level items are now implemented and covered by tests:
+conversation-wide SQL search, Ed25519 plugin signing, optional database-at-rest
+encryption, and TOCTOU-anchored file access. See `KNOWN_LIMITATIONS.md` items 11-17 for
+their honest residual limits.
+
 | Item | Status | Notes |
 |---|---|---|
-| Conversation-list search across all pages | OPEN-CODE | Search currently filters the loaded page; SQL-backed search across the full list would be better. |
-| Plugin signing | OPEN-CODE | Trust is manifest-declared and hash-checked; a real signature scheme with key management is a design decision. |
-| OS-level sandbox | OPEN-CODE | App checks are not an OS sandbox (FULL_PLAN 13.4); platform sandboxing is not implemented. |
-| Database at rest encryption | OPEN-CODE | The H2 file is unencrypted; credentials are separately protected. |
-| TOCTOU between path check and open | OPEN-CODE | Theoretical for a single-user desktop app; `SecureDirectoryStream` would close it. |
+| OS-level sandbox | EXTERNAL | App checks are not an OS sandbox (FULL_PLAN 13.4); platform sandboxing is an operating-system feature. |
 | JavaFX visual acceptance on this host | EXTERNAL | A headless interaction harness drives real controls, but visual inspection needs a display. |
-| Preferred-construct style adherence | OPEN-CODE | Syntax is enforced; subjective style is documented in `QUALITY_POLICY.md` rather than measured. |
+| Preferred-construct style adherence | OPEN-SUBJECTIVE | Syntax is enforced and `QUALITY_POLICY.md` documents the rules; "preferred construct" adherence is not mechanically measurable. |
 
 ## 4. Verification evidence
 

@@ -1,33 +1,34 @@
 # Test Results
 
-Latest local full-suite run: 2026-12-06, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. It completed with **427 tests, 0 failures, 0 errors, and 6 assumption skips**; the full nine-step local proof passed. The pushed tree passed GitHub Actions run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258): **427 tests, 0 failures, 0 errors, and 8 environment-gated skips**, all six benchmark/budget checks, the million-message history workload, Java 17 bytecode verification, JDK 17/JavaFX 21 and JDK 25/JavaFX 25 runtime smoke checks, Linux ARM64 and macOS x64/ARM64 startup checks, and JavaFX light/dark capture. All five jobs succeeded. The prior hosted run [47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683) and earlier runs [47607130674](https://github.com/richie-rich90454/tetherolide/actions/runs/47607130674), [47608597790](https://github.com/richie-rich90454/tetherolide/actions/runs/47608597790), [47610469219](https://github.com/richie-rich90454/tetherolide/actions/runs/47610469219), and [47619999095](https://github.com/richie-rich90454/tetherolide/actions/runs/47619999095) are historical. No check was weakened.
+Latest local full-suite run: 2026-12-19, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. It completed with **1327 tests, 0 failures, 0 errors, and 10 assumption skips**, `BUILD SUCCESS`. The nine-step local proof was re-run on this tree and its result is recorded in `ACCEPTANCE_PROOF.md`. GitHub Actions run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258) verified an earlier 427-test tree; no hosted run exists for this tree yet, so hosted results are historical.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
-.\mvnw.cmd -B test
-Tests run: 427, Failures: 0, Errors: 0, Skipped: 6
+.\mvnw.cmd -B clean test
+Tests run: 1327, Failures: 0, Errors: 0, Skipped: 10
 BUILD SUCCESS
 ```
 
-Surefire includes skipped tests in `Tests run`: the current local Windows suite and hosted Ubuntu suite each contain 427 cases, with zero failures and errors; Windows has six assumption skips and Ubuntu has eight. The Windows skips are four live-provider cases, the POSIX-only read-only-directory case, and the opt-in heap probe. Ubuntu runs the POSIX case; its skips are the four live-provider cases, two Windows Credential Manager cases, the Windows RSS integration case, and the opt-in heap probe. The suite covers persisted Chat tool events, tool-loop permissions and provider request serialization, deterministic workspace scoping and integrations, the end-to-end `ApplicationEndToEndTest`, credential storage/migration and error paths, 16 theme tests covering palette, focus, disabled states, popup labels, empty table rows, typography, icon contrast, geometry, selected rows, and captured Settings state, straight Library statistics separators, and platform-specific RSS checks. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+Surefire includes skipped tests in `Tests run`: the local Windows suite contains 1327 cases with zero failures and errors and ten assumption skips. They are four live-provider cases (`LiveModelDiscoveryTest` 1, `LiveProviderSmokeTest` 3), the POSIX-only read-only-directory case (`DiskFailureTest` 1), two POSIX-only disk-pressure cases (`DiskPressureFailureTest`), the opt-in heap probe (`BudgetProbeTest` 1), the gated warm-idle benchmark (`WarmIdleBenchmarkTest` 1), and the SecureDirectoryStream assertion that cannot run on the Windows provider (`SecurePathAccessTest` 1). The suite covers unit, integration, storage/migration, provider protocol, security, AP CSA syntax, quality metrics, end-to-end application behavior, JavaFX interaction harness, stress and failure tests. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 `.github/workflows/ci.yml` runs the full suite on Ubuntu and an additional Windows UI job. That UI job runs `ThemeStylesTest`, resolves selected, hover, focus, disabled, checkbox, dropdown, and dialog colors in both themes through JavaFX, captures all 27 light/dark and responsive views, and uploads them as a workflow artifact. The capture script fails if either theme-state result is missing.
 Both workflow files also pass `actionlint` validation.
 
 ## Environment-gated skips
 
-All reported skips are JUnit assumption skips, not disabled tests and not failures. Windows and Ubuntu exercise different native/platform-specific cases.
+All reported skips are JUnit assumption skips, not disabled tests and not failures. Counts below are from the 2026-12-19 local Windows run; Ubuntu CI exercises different native cases (for example the Windows Credential Manager and RSS integration tests, and the POSIX disk cases it can run).
 
-| Test class | Windows local | Ubuntu CI | Why |
-|---|---:|---:|---|
-| `com.tetherolide.live.LiveModelDiscoveryTest` | 1 | 1 | Environment-gated live-provider test; requires the configured provider URL, model, credential reference, and API key. |
-| `com.tetherolide.live.LiveProviderSmokeTest` | 3 | 3 | Same live-provider credential gate. |
-| `com.tetherolide.failure.DiskFailureTest` | 1 | 0 | Needs POSIX read-only permissions; Windows ACLs still allow writes. |
-| `com.tetherolide.performance.BudgetProbeTest` | 1 | 1 | Gated by `-Dtetherolide.budget.enabled=true`; the 2,000-row / 64 MiB probe runs separately in the benchmark workflow. |
-| `com.tetherolide.security.WindowsCredentialManagerStoreTest` | 0 | 2 | Native CRUD test requires Windows. |
-| `com.tetherolide.diagnostics.RssProbeTest` | 0 | 1 | Windows process working-set integration requires Windows. |
+| Test class | Count | Why |
+|---|---:|---|
+| `com.tetherolide.live.LiveModelDiscoveryTest` | 1 | Environment-gated live-provider test; requires the configured provider URL, model, credential reference, and API key. |
+| `com.tetherolide.live.LiveProviderSmokeTest` | 3 | Same live-provider credential gate. |
+| `com.tetherolide.failure.DiskFailureTest` | 1 | Needs POSIX read-only permissions; Windows ACLs still allow writes. |
+| `com.tetherolide.failure.DiskPressureFailureTest` | 2 | Same POSIX permission assumption. |
+| `com.tetherolide.performance.BudgetProbeTest` | 1 | Gated by `-Dtetherolide.budget.enabled=true`; the probe runs separately in the benchmark workflow. |
+| `com.tetherolide.performance.WarmIdleBenchmarkTest` | 1 | Gated by `-Dtetherolide.benchmark.enabled=true`. |
+| `com.tetherolide.policy.SecurePathAccessTest` | 1 | The strict assertion requires SecureDirectoryStream, which the Windows provider lacks. |
 
-No credential value is printed or written to reports by the live-provider gate. The live-provider skip counts are unchanged; native and platform-specific skips differ between Windows and Ubuntu.
+No credential value is printed or written to reports by the live-provider gate.
 
 ### Which budget probe is actually in the run
 

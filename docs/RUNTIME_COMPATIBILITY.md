@@ -18,11 +18,11 @@ For the 25.x line, the stable entries are 25, 25.0.1, 25.0.2, 25.0.3, 25.0.4, 25
 
 | Command | Result |
 | --- | --- |
-| `mvn -B clean test` | exit 0; 383 tests, 0 failures, 0 errors, 6 skipped on the committed tree |
+| `mvn -B clean test` | exit 0; 1327 tests, 0 failures, 0 errors, 10 skipped on the merged tree (2026-12-19) |
 | `mvn -B clean test-compile` | exit 0; zero compiler warnings under `-Xlint:all -Werror -showWarnings` |
 | `mvn -q -DskipTests clean compile` | exit 0 |
 | `mvn -q -Pjavafx25 -DskipTests clean compile` | exit 0 |
-| `scripts/verification/prove.ps1` | exit 0; 9/9 steps PASS on the committed tree (2026-12-04): tests 133 s, classpath 3 s, lint 5 s, benchmarks 80 s, screenshots 17 s, jar 4 s, package-windows 8 s, copy-notices 1 s, parity 1 s; see `ACCEPTANCE_PROOF.md` |
+| `scripts/verification/prove.ps1` | exit 0; 9/9 steps PASS on the merged tree (2026-12-19); exact step timings are in `ACCEPTANCE_PROOF.md` |
 
 Historical 2026-11-30 conditions: the first `clean` attempts were blocked by a read-only `target\dist\Tetherolide\Tetherolide.exe` left by a jpackage build; clearing that attribute on the build output, not on source, let `clean` proceed. One earlier test run failed with 274 `NoClassDefFoundError` because other agents were running Maven builds against the same `target/` at the same time, and one later re-run failed a single timing-sensitive test (`ModelLabServiceTest.compareCapturesOutputUsageLatencyAndErrors`, "Comparison cancelled") under the same concurrent load. The results above are from the committed-tree re-run after those transient conditions cleared. No source change was needed for those failures, and neither is related to the JavaFX version.
 
