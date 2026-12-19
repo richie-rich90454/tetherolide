@@ -257,6 +257,96 @@ zero full GCs. The new working-set figures still conflict with the 180 MiB provi
 remain inside the proposed 384 MiB target, so the revision proposal stands as recorded in
 `docs/DECISIONS.md`. No JVM flags were added to force either figure.
 
+## Warm-idle memory of the packaged image (2026-12-19)
+
+Environment: Windows 11 x86_64, packaged runtime `target/dist/Tetherolide/runtime`
+(Oracle JDK 25.0.1+8-LTS-27), JavaFX 21.0.13.1. Launcher options from the shipped
+`Tetherolide.cfg`: `-Xms32m -Xmx192m -XX:+UseSerialGC -XX:MaxMetaspaceSize=96m
+-XX:ReservedCodeCacheSize=64m -XX:ActiveProcessorCount=2 -Xss512k -Dprism.order=sw`.
+No credentials were supplied; each run used a fresh temporary data directory.
+
+Method: `scripts/benchmark/gui-memory.ps1` launches
+`target/dist/Tetherolide/Tetherolide.exe`, waits for `tetherolide.mv.db`, warms up,
+then samples the JVM child every 3 s with `jcmd <pid> GC.heap_info` and
+`Get-Process -Id <pid>`. RSS is the Windows working set of the JVM child (the
+jpackage parent launcher is not counted). Every run has a detached watchdog with a
+hard timeout and the process tree is terminated in `finally`. A throwaway
+`TETHEROLIDE_DB_PASSPHRASE` is set for the child because a fresh data directory has
+no vault entry, and the passphrase dialog path currently throws
+(`HeavyweightDialog.updateStageBindings`, null owner scene) before the stage is
+shown; the measurement itself does not depend on the passphrase value.
+
+Exact command for the baseline:
+
+```text
+.\scripts\benchmark\gui-memory.ps1 -WarmupSeconds 10 -IntervalSeconds 3 -Samples 5 -Runs 5
+```
+
+Baseline, 5 independent runs (25 samples):
+
+| Metric | min | median | max |
+|---|---:|---:|---:|
+| Heap used (MiB) | 41.2 | 41.6 | 41.6 |
+| Heap committed (MiB) | 55.3 | 55.3 | 55.3 |
+| JVM child RSS (MiB) | 186.7 | 187.5 | 188.2 |
+
+Per-run RSS medians were 187.5, 186.7, 187.3, 188.2 and 188.0 MiB. A longer
+confirmation run (20 s warm-up, 12 samples x 5 s = 60 s) held heap at
+41.6-41.7 MiB and RSS at 186.8-186.9 MiB, so the figure is a steady state, not a
+transient.
+
+### Marginal effect of each candidate option
+
+Each variant was measured with the same script and the same packaged image. JVM
+options were applied by copying the image to a temporary directory and rewriting
+its cfg (the jpackage launcher's cfg options come after environment-based ones and
+therefore win). Each row is 3 runs x 5 samples; the delta is the variant RSS median
+minus the 187.5 MiB baseline median.
+
+| Variant | RSS min / median / max (MiB) | RSS delta | Heap used (MiB) |
+|---|---:|---:|---:|
+| `-XX:ActiveProcessorCount=1` | 186.2 / 186.8 / 187.6 | -0.7 | 41.2-41.7 |
+| `-Xmx128m` | 185.9 / 187.0 / 187.9 | -0.5 | 41.6 |
+| `-Xms16m` | 190.5 / 192.3 / 192.7 | +4.8 | 47.7-47.8 |
+| Remove `-Dprism.order=sw` (hardware pipeline) | 302.2 / 302.4 / 302.7 | +114.9 | 20.4 |
+
+The first three deltas are inside the observed run-to-run spread (at most 1.5 MiB)
+and are not improvements; `-Xms16m` is measurably worse. The hardware pipeline uses
+less heap but roughly 115 MiB more RSS, so the shipped software Prism default is
+justified and `TETHEROLIDE_RENDER` remains the runtime override.
+
+View-cache size was measured with `scripts/benchmark/GuiMemoryProbe`, which visits
+all 11 workspaces twice and therefore actually fills the cache (the warm-idle app
+shows only Chat). Same JVM options, two runs each, cache bound 3 (shipped) vs 1
+(a compiled benchmark copy, no product change):
+
+| Cache bound | Heap used (MiB) | RSS (MiB) |
+|---|---:|---:|
+| 3 | 113.9-175.8 | 324.1-324.9 |
+| 1 | 81.1-81.3 | 325.5-325.8 |
+
+A bound of 1 retains less heap but does not reduce RSS in this window, because the
+committed heap and native memory dominate. The shipped bound of 3 is kept: it is
+already bounded, and lowering it costs view recreation with no measured RSS gain.
+
+### Conclusion
+
+- Warm-idle heap: **met**. Heap used is 41.6 MiB and committed is 55.3 MiB, both
+  below 96 MiB, with about 54 MiB of headroom under the used reading.
+- Warm-idle RSS: **not met**. 186.7-188.2 MiB against the 180 MiB target is a miss
+  of 6.7-8.2 MiB (about 4%), and the spread across five runs is at most 1.5 MiB, so
+  the miss is outside noise. No tested launcher option closes it; the best
+  candidates moved RSS by less than 1 MiB.
+- Configuration: unchanged. Serial GC, `-Xms32m -Xmx192m`, software Prism,
+  `-XX:ActiveProcessorCount=2` and the other shipped options are kept.
+- The 384 MiB proposal in `docs/DECISIONS.md` remains the recorded engineering
+  target for Windows pending release review. `FULL_PLAN.md` is unchanged.
+
+Remaining uncertainty: the 7 MiB gap sits mostly in native memory that these flags
+do not control (metaspace, code cache and DLL mappings); a different JDK or JavaFX
+native build, GPU driver, DPI scaling or Windows build could move it, but nothing
+in the tested option set did.
+
 ## Executor runtime comparison: platform threads vs virtual threads (2026-12-19)
 
 FULL_PLAN 4.5 adopts a newer runtime implementation only when a benchmark shows an

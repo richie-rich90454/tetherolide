@@ -1,13 +1,20 @@
 param(
+    [string]$LauncherPath = "",
     [string]$JavaCommand = "",
     [string]$ClasspathFile = "target/benchmark-classpath.txt",
     [string]$OverrideClasspath = "",
     [string]$MainClass = "com.tetherolide.bootstrap.Launcher",
     [string[]]$JvmOptions = @(),
+    [string[]]$RemoveJvmOptions = @(),
+    [switch]$ReplaceJvmOptions,
     [int]$WarmupSeconds = 12,
     [int]$WindowSeconds = 24,
     [int]$IntervalSeconds = 3,
+    [int]$Samples = 0,
+    [int]$Runs = 1,
     [int]$TimeoutSeconds = 180,
+    [string]$Passphrase = "benchmark-passphrase",
+    [switch]$UseClasspath,
     [switch]$CollectBeforeSample,
     [switch]$NativeMemory
 )
@@ -16,6 +23,13 @@ param(
 # directory, waits for a steady state, then samples heap and process RSS.
 # Run from the repository root. Every wait has a deadline and the app is stopped
 # in the finally block.
+#
+# With the packaged app image, -JvmOptions are applied by copying the image to a
+# temp directory and rewriting Tetherolide.cfg, because the jpackage launcher
+# passes its cfg options after any environment-based ones (the cfg always wins).
+# -RemoveJvmOptions drops existing cfg options whose text starts with the given
+# prefix, which is how the default hardware pipeline is tested without the
+# packaged -Dprism.order=sw.
 
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
@@ -170,99 +184,209 @@ function Remove-DirectoryWithRetry {
     Write-Warning "Could not remove $Directory"
 }
 
+function Get-EffectiveOptions {
+    param([string[]]$Existing)
+    $kept = New-Object 'System.Collections.Generic.List[string]'
+    if (-not $ReplaceJvmOptions) {
+        foreach ($option in $Existing) {
+            $remove = $false
+            foreach ($prefix in $RemoveJvmOptions) {
+                if ($option.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    $remove = $true
+                    break
+                }
+            }
+            if (-not $remove) { $kept.Add($option) }
+        }
+    }
+    foreach ($option in $JvmOptions) { $kept.Add($option) }
+    return $kept.ToArray()
+}
+
+function New-ImageCopy {
+    param([string]$SourceExe)
+    $imageRoot = Split-Path -Parent $SourceExe
+    $copyRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tetherolide-image-" + [guid]::NewGuid().ToString("N"))
+    Copy-Item -LiteralPath $imageRoot -Destination $copyRoot -Recurse
+    $exeName = Split-Path -Leaf $SourceExe
+    $copyExe = Join-Path $copyRoot $exeName
+    $cfg = Join-Path $copyRoot "app/Tetherolide.cfg"
+    if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) {
+        throw "Tetherolide.cfg not found in the copied image: $cfg"
+    }
+    $lines = @(Get-Content -LiteralPath $cfg)
+    $application = New-Object 'System.Collections.Generic.List[string]'
+    $existing = New-Object 'System.Collections.Generic.List[string]'
+    $inApplication = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\[(.+)\]$') {
+            $inApplication = ($Matches[1] -eq 'Application')
+            continue
+        }
+        if ($inApplication -and $line.Trim().Length -gt 0) { $application.Add($line) }
+        if ($line -like 'java-options=*') {
+            $existing.Add($line.Substring('java-options='.Length))
+        }
+    }
+    $effective = Get-EffectiveOptions -Existing $existing.ToArray()
+    $output = New-Object 'System.Collections.Generic.List[string]'
+    $output.Add('[Application]')
+    foreach ($line in $application) { $output.Add($line) }
+    $output.Add('')
+    $output.Add('[JavaOptions]')
+    foreach ($option in $effective) { $output.Add("java-options=$option") }
+    [IO.File]::WriteAllLines($cfg, $output.ToArray(), [Text.UTF8Encoding]::new($false))
+    Write-Host "[gui] effective java options: $($effective -join ' ')"
+    return @{ Root = $copyRoot; Exe = $copyExe }
+}
+
 $javaExe = Resolve-JavaExe -Requested $JavaCommand
 $jcmdCommand = Get-Command jcmd -ErrorAction SilentlyContinue
 if ($null -eq $jcmdCommand) { throw "jcmd was not found on PATH; a full JDK is required." }
 $jcmd = $jcmdCommand.Source
 
-$appImage = Join-Path $repo "target/dist/Tetherolide/Tetherolide.exe"
-$useAppImage = Test-Path -LiteralPath $appImage -PathType Leaf
-$dataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("tetherolide-gui-memory-" + [guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+$appImage = $LauncherPath
+if (-not $appImage) { $appImage = Join-Path $repo "target/dist/Tetherolide/Tetherolide.exe" }
+if ($LauncherPath -and -not (Test-Path -LiteralPath $LauncherPath -PathType Leaf)) {
+    throw "Launcher not found: $LauncherPath"
+}
+$useAppImage = -not $UseClasspath -and (Test-Path -LiteralPath $appImage -PathType Leaf)
 
-$arguments = @()
-$filePath = $javaExe
-if ($useAppImage) {
-    $filePath = (Resolve-Path $appImage).Path
-    $arguments += "--data-dir=$dataDir"
-} else {
-    $classpath = Resolve-Classpath -File $ClasspathFile -Override $OverrideClasspath
-    foreach ($option in $JvmOptions) { $arguments += $option }
-    $arguments += @("-cp", $classpath, "-Dfile.encoding=UTF-8",
-        $MainClass, "--data-dir=$dataDir")
+$imageCopy = $null
+$launcherFile = $appImage
+if ($useAppImage -and ($JvmOptions.Count -gt 0 -or $RemoveJvmOptions.Count -gt 0 -or $ReplaceJvmOptions)) {
+    $imageCopy = New-ImageCopy -SourceExe (Resolve-Path $appImage).Path
+    $launcherFile = $imageCopy.Exe
 }
 
-$stdout = Join-Path $dataDir "stdout.log"
-$stderr = Join-Path $dataDir "stderr.log"
-Write-Host "[gui] command: $filePath $($arguments -join ' ')"
-Write-Host "[gui] warm-up: ${WarmupSeconds}s, window: ${WindowSeconds}s, interval: ${IntervalSeconds}s, hard timeout: ${TimeoutSeconds}s"
-
-$deadline = [System.Diagnostics.Stopwatch]::StartNew()
-$process = Start-Process -FilePath $filePath -ArgumentList $arguments -PassThru `
-    -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-# Hard timeout: a detached watchdog kills the process tree when the deadline passes.
-$watchdog = Start-Process -FilePath "powershell.exe" -PassThru -WindowStyle Hidden -ArgumentList @(
-    "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-    "Start-Sleep -Seconds $TimeoutSeconds; taskkill.exe /PID $($process.Id) /T /F 2>`$null | Out-Null")
-try {
-    $readySeconds = Wait-ForDataFile -DataDirectory $dataDir -Process $process -Seconds ([Math]::Max(30, $WarmupSeconds))
-    Write-Host ("[gui] data file ready after {0:F2}s" -f $readySeconds)
-    $remaining = $WarmupSeconds - $readySeconds
-    if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Ceiling($remaining * 1000)) }
-    if ($process.HasExited) { throw "Launcher exited during warm-up (code $($process.ExitCode))." }
-
-    $jvmPid = Get-JvmProcessId -Process $process -AppImage $useAppImage
-    Write-Host "[gui] jvm pid: $jvmPid"
-
-    if ($CollectBeforeSample) {
-        Write-Host "[gui] requesting one full collection before sampling"
-        & $jcmd $jvmPid GC.run 2>&1 | Out-Null
-        Start-Sleep -Seconds 2
-    }
-
+$sampleCount = $Samples
+if ($sampleCount -le 0) {
     $sampleCount = [Math]::Max(1, [int][Math]::Ceiling($WindowSeconds / [double]$IntervalSeconds))
-    $heapUsed = New-Object 'System.Collections.Generic.List[long]'
-    $heapCommitted = New-Object 'System.Collections.Generic.List[long]'
-    $rssValues = New-Object 'System.Collections.Generic.List[long]'
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    for ($sample = 1; $sample -le $sampleCount; $sample++) {
-        if ($deadline.Elapsed.TotalSeconds -ge $TimeoutSeconds) { throw "Hard timeout reached during sampling." }
-        if ($process.HasExited) { throw "Launcher exited during sampling (code $($process.ExitCode))." }
-        $heap = Get-HeapSample -JcmdPath $jcmd -ProcessId $jvmPid
-        $rss = [int64](Get-Process -Id $jvmPid).WorkingSet64
-        $heapUsed.Add($heap.UsedKiB)
-        $heapCommitted.Add($heap.CommittedKiB)
-        $rssValues.Add($rss)
-        Write-Host ("[gui] sample {0:D2}/{1:D2} heap_used_mib={2} heap_committed_mib={3} rss_mib={4}" -f `
-            $sample, $sampleCount, (Format-Mib ($heap.UsedKiB * 1KB)), (Format-Mib ($heap.CommittedKiB * 1KB)), (Format-Mib $rss))
-        if ($sample -lt $sampleCount) {
-            $remaining = ($sample * $IntervalSeconds) - $clock.Elapsed.TotalSeconds
+}
+$windowDescription = if ($Samples -gt 0) { "$sampleCount samples x ${IntervalSeconds}s" } else { "${WindowSeconds}s window" }
+if ($useAppImage) {
+    Write-Host "[gui] launcher: $launcherFile"
+} else {
+    Write-Host "[gui] classpath launch: $MainClass"
+}
+Write-Host "[gui] runs: $Runs, warm-up: ${WarmupSeconds}s, window: $windowDescription, hard timeout: ${TimeoutSeconds}s per run"
+
+$allUsed = New-Object 'System.Collections.Generic.List[long]'
+$allCommitted = New-Object 'System.Collections.Generic.List[long]'
+$allRss = New-Object 'System.Collections.Generic.List[long]'
+
+$savedPassphrase = $env:TETHEROLIDE_DB_PASSPHRASE
+try {
+    for ($run = 1; $run -le $Runs; $run++) {
+        $dataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("tetherolide-gui-memory-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+
+        $arguments = @()
+        $filePath = $javaExe
+        if ($useAppImage) {
+            $filePath = (Resolve-Path $launcherFile).Path
+            $arguments += "--data-dir=$dataDir"
+        } else {
+            $classpath = Resolve-Classpath -File $ClasspathFile -Override $OverrideClasspath
+            foreach ($option in $JvmOptions) { $arguments += $option }
+            $arguments += @("-cp", $classpath, "-Dfile.encoding=UTF-8",
+                $MainClass, "--data-dir=$dataDir")
+        }
+
+        $stdout = Join-Path $dataDir "stdout.log"
+        $stderr = Join-Path $dataDir "stderr.log"
+        Write-Host "[gui] run $run/${Runs}: $filePath $($arguments -join ' ')"
+
+        $env:TETHEROLIDE_DB_PASSPHRASE = $Passphrase
+        $process = Start-Process -FilePath $filePath -ArgumentList $arguments -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if ($null -eq $savedPassphrase) { Remove-Item Env:TETHEROLIDE_DB_PASSPHRASE -ErrorAction SilentlyContinue }
+        else { $env:TETHEROLIDE_DB_PASSPHRASE = $savedPassphrase }
+
+        # Hard timeout: a detached watchdog kills the process tree when the deadline passes.
+        $watchdog = Start-Process -FilePath "powershell.exe" -PassThru -WindowStyle Hidden -ArgumentList @(
+            "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+            "Start-Sleep -Seconds $TimeoutSeconds; taskkill.exe /PID $($process.Id) /T /F 2>`$null | Out-Null")
+        try {
+            $deadline = [System.Diagnostics.Stopwatch]::StartNew()
+            $readySeconds = Wait-ForDataFile -DataDirectory $dataDir -Process $process -Seconds ([Math]::Max(30, $WarmupSeconds))
+            Write-Host ("[gui] data file ready after {0:F2}s" -f $readySeconds)
+            $remaining = $WarmupSeconds - $readySeconds
             if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Ceiling($remaining * 1000)) }
+            if ($process.HasExited) { throw "Launcher exited during warm-up (code $($process.ExitCode))." }
+
+            $jvmPid = Get-JvmProcessId -Process $process -AppImage $useAppImage
+            Write-Host "[gui] jvm pid: $jvmPid"
+
+            if ($CollectBeforeSample) {
+                Write-Host "[gui] requesting one full collection before sampling"
+                & $jcmd $jvmPid GC.run 2>&1 | Out-Null
+                Start-Sleep -Seconds 2
+            }
+
+            $heapUsed = New-Object 'System.Collections.Generic.List[long]'
+            $heapCommitted = New-Object 'System.Collections.Generic.List[long]'
+            $rssValues = New-Object 'System.Collections.Generic.List[long]'
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            for ($sample = 1; $sample -le $sampleCount; $sample++) {
+                if ($deadline.Elapsed.TotalSeconds -ge $TimeoutSeconds) { throw "Hard timeout reached during sampling." }
+                if ($process.HasExited) { throw "Launcher exited during sampling (code $($process.ExitCode))." }
+                $heap = Get-HeapSample -JcmdPath $jcmd -ProcessId $jvmPid
+                $rss = [int64](Get-Process -Id $jvmPid).WorkingSet64
+                $heapUsed.Add($heap.UsedKiB)
+                $heapCommitted.Add($heap.CommittedKiB)
+                $rssValues.Add($rss)
+                $allUsed.Add($heap.UsedKiB)
+                $allCommitted.Add($heap.CommittedKiB)
+                $allRss.Add($rss)
+                Write-Host ("[gui] sample {0:D2}/{1:D2} heap_used_mib={2} heap_committed_mib={3} rss_mib={4}" -f `
+                    $sample, $sampleCount, (Format-Mib ($heap.UsedKiB * 1KB)), (Format-Mib ($heap.CommittedKiB * 1KB)), (Format-Mib $rss))
+                if ($sample -lt $sampleCount) {
+                    $remaining = ($sample * $IntervalSeconds) - $clock.Elapsed.TotalSeconds
+                    if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Ceiling($remaining * 1000)) }
+                }
+            }
+
+            $usedArray = $heapUsed.ToArray()
+            $committedArray = $heapCommitted.ToArray()
+            $rssArray = $rssValues.ToArray()
+            $usedStats = $usedArray | Measure-Object -Minimum -Maximum
+            $committedStats = $committedArray | Measure-Object -Minimum -Maximum
+            $rssStats = $rssArray | Measure-Object -Minimum -Maximum
+            $runLine = ("run={0} heap_used_mib min={1} median={2} max={3} heap_committed_mib min={4} median={5} max={6} rss_mib min={7} median={8} max={9}" -f `
+                $run, (Format-Mib ($usedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $usedArray) * 1KB)), (Format-Mib ($usedStats.Maximum * 1KB)),
+                (Format-Mib ($committedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $committedArray) * 1KB)), (Format-Mib ($committedStats.Maximum * 1KB)),
+                (Format-Mib $rssStats.Minimum), (Format-Mib (Get-Median $rssArray)), (Format-Mib $rssStats.Maximum))
+            Write-Host "[gui] $runLine"
+
+            if ($NativeMemory) {
+                $nmt = (& $jcmd $jvmPid VM.native_memory summary 2>&1 | Out-String).Trim()
+                Write-Host "[gui] native memory summary:"
+                Write-Host $nmt
+            }
+        } finally {
+            if ($null -ne $watchdog -and -not $watchdog.HasExited) {
+                Stop-Process -Id $watchdog.Id -Force -ErrorAction SilentlyContinue
+                $watchdog.WaitForExit(3000) | Out-Null
+            }
+            Stop-LauncherProcess -Process $process
+            Start-Sleep -Milliseconds 500
+            Remove-DirectoryWithRetry -Directory $dataDir
         }
     }
 
-    $usedArray = $heapUsed.ToArray()
-    $committedArray = $heapCommitted.ToArray()
-    $rssArray = $rssValues.ToArray()
+    $usedArray = $allUsed.ToArray()
+    $committedArray = $allCommitted.ToArray()
+    $rssArray = $allRss.ToArray()
     $usedStats = $usedArray | Measure-Object -Minimum -Maximum
     $committedStats = $committedArray | Measure-Object -Minimum -Maximum
     $rssStats = $rssArray | Measure-Object -Minimum -Maximum
-    Write-Host ("[gui] summary samples={0} heap_used_mib min={1} median={2} max={3} heap_committed_mib min={4} median={5} max={6} rss_mib min={7} median={8} max={9}" -f `
-        $sampleCount, (Format-Mib ($usedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $usedArray) * 1KB)), (Format-Mib ($usedStats.Maximum * 1KB)),
+    Write-Host ("[gui] overall runs={0} samples={1} heap_used_mib min={2} median={3} max={4} heap_committed_mib min={5} median={6} max={7} rss_mib min={8} median={9} max={10}" -f `
+        $Runs, $usedArray.Count, (Format-Mib ($usedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $usedArray) * 1KB)), (Format-Mib ($usedStats.Maximum * 1KB)),
         (Format-Mib ($committedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $committedArray) * 1KB)), (Format-Mib ($committedStats.Maximum * 1KB)),
         (Format-Mib $rssStats.Minimum), (Format-Mib (Get-Median $rssArray)), (Format-Mib $rssStats.Maximum))
-
-    if ($NativeMemory) {
-        $nmt = (& $jcmd $jvmPid VM.native_memory summary 2>&1 | Out-String).Trim()
-        Write-Host "[gui] native memory summary:"
-        Write-Host $nmt
-    }
 } finally {
-    if ($null -ne $watchdog -and -not $watchdog.HasExited) {
-        Stop-Process -Id $watchdog.Id -Force -ErrorAction SilentlyContinue
-        $watchdog.WaitForExit(3000) | Out-Null
-    }
-    Stop-LauncherProcess -Process $process
-    Start-Sleep -Milliseconds 500
-    Remove-DirectoryWithRetry -Directory $dataDir
+    if ($null -eq $savedPassphrase) { Remove-Item Env:TETHEROLIDE_DB_PASSPHRASE -ErrorAction SilentlyContinue }
+    else { $env:TETHEROLIDE_DB_PASSPHRASE = $savedPassphrase }
+    if ($null -ne $imageCopy) { Remove-DirectoryWithRetry -Directory $imageCopy.Root }
 }
