@@ -18,7 +18,7 @@ For the 25.x line, the stable entries are 25, 25.0.1, 25.0.2, 25.0.3, 25.0.4, 25
 
 | Command | Result |
 | --- | --- |
-| `mvn -B clean test` | exit 0; 1342 tests, 0 failures, 0 errors, 10 skipped on the merged tree (2026-12-19) |
+| `mvn -B clean test` | exit 0; 1391 tests, 0 failures, 0 errors, 10 skipped on the merged tree (2026-12-19) |
 | `mvn -B clean test-compile` | exit 0; zero compiler warnings under `-Xlint:all -Werror -showWarnings` |
 | `mvn -q -DskipTests clean compile` | exit 0 |
 | `mvn -q -Pjavafx25 -DskipTests clean compile` | exit 0 |

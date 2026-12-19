@@ -1,15 +1,15 @@
 # Test Results
 
-Latest local full-suite run: 2026-12-19, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. It completed with **1342 tests, 0 failures, 0 errors, and 10 assumption skips**, `BUILD SUCCESS`. The nine-step local proof was re-run on this tree and its result is recorded in `ACCEPTANCE_PROOF.md`. GitHub Actions run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258) verified an earlier 427-test tree; no hosted run exists for this tree yet, so hosted results are historical.
+Latest local full-suite run: 2026-12-19, Windows 11 x64, Oracle JDK 25.0.1 (HotSpot 64-bit), Apache Maven 3.9.14, JavaFX 21.0.13.1, JavaFX classifier `win`. It completed with **1391 tests, 0 failures, 0 errors, and 10 assumption skips**, `BUILD SUCCESS`. The nine-step local proof was re-run on this tree and its result is recorded in `ACCEPTANCE_PROOF.md`. GitHub Actions run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258) verified an earlier 427-test tree; no hosted run exists for this tree yet, so hosted results are historical.
 
 ```text
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
 .\mvnw.cmd -B clean test
-Tests run: 1342, Failures: 0, Errors: 0, Skipped: 10
+Tests run: 1391, Failures: 0, Errors: 0, Skipped: 13
 BUILD SUCCESS
 ```
 
-Surefire includes skipped tests in `Tests run`: the local Windows suite contains 1342 cases with zero failures and errors and ten assumption skips. They are four live-provider cases (`LiveModelDiscoveryTest` 1, `LiveProviderSmokeTest` 3), the POSIX-only read-only-directory case (`DiskFailureTest` 1), two POSIX-only disk-pressure cases (`DiskPressureFailureTest`), the opt-in heap probe (`BudgetProbeTest` 1), the gated warm-idle benchmark (`WarmIdleBenchmarkTest` 1), and the SecureDirectoryStream assertion that cannot run on the Windows provider (`SecurePathAccessTest` 1). The suite covers unit, integration, storage/migration, provider protocol, security, AP CSA syntax, quality metrics, end-to-end application behavior, JavaFX interaction harness, stress and failure tests. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
+Surefire includes skipped tests in `Tests run`: the local Windows suite contains 1391 cases with zero failures and errors and thirteen assumption skips. They are four live-provider cases (`LiveModelDiscoveryTest` 1, `LiveProviderSmokeTest` 3), the POSIX-only read-only-directory case (`DiskFailureTest` 1), two POSIX-only disk-pressure cases (`DiskPressureFailureTest`), the opt-in heap probe (`BudgetProbeTest` 1), the gated warm-idle benchmark (`WarmIdleBenchmarkTest` 1), the SecureDirectoryStream assertion that cannot run on the Windows provider (`SecurePathAccessTest` 1), and three POSIX-only permission checks (`PluginTrustStorePermissionsTest`). The suite covers unit, integration, storage/migration, provider protocol, security, AP CSA syntax, quality metrics, end-to-end application behavior, JavaFX interaction harness, stress and failure tests. SVG provenance and distribution notices remain structural checks, not JUnit assertions.
 
 `.github/workflows/ci.yml` runs the full suite on Ubuntu and an additional Windows UI job. That UI job runs `ThemeStylesTest`, resolves selected, hover, focus, disabled, checkbox, dropdown, and dialog colors in both themes through JavaFX, captures all 27 light/dark and responsive views, and uploads them as a workflow artifact. The capture script fails if either theme-state result is missing.
 Both workflow files also pass `actionlint` validation.

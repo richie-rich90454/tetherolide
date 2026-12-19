@@ -141,13 +141,17 @@ current counts are:
 
 | Metric | Baseline |
 |---|---|
-| Complexity | 22 |
+| Complexity | 0 |
 | Parameters | 0 |
-| Boolean parameters | 11 |
-| Class length | 12 |
-| File length | 7 |
-| Public fields | 30 |
-| Null returns | 211 |
+| Boolean parameters | 0 |
+| Class length | 0 |
+| File length | 0 |
+| Public fields | 0 |
+| Null returns | 0 |
+
+Every baseline is zero, so a new violation fails immediately. JNA `Structure`
+subclasses are exempt from the public-field rule inside the scanner because their
+public instance fields are the native memory layout by contract.
 
 ## Verification
 
