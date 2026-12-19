@@ -46,70 +46,78 @@ public final class HarnessEvent {
     public static HarnessEvent from(String method, String payloadJson) {
         String safeMethod = method == null ? "" : method;
         String safePayload = payloadJson == null ? "{}" : payloadJson;
-        String requestId = McpJson.field(safePayload, "requestId");
-        if (requestId.length() == 0) {
-            requestId = McpJson.field(safePayload, "callId");
-        }
-        if (requestId.length() == 0) {
-            requestId = McpJson.field(safePayload, "id");
-        }
-        String toolName = McpJson.field(safePayload, "toolName");
-        if (toolName.length() == 0) {
-            toolName = McpJson.field(safePayload, "title");
-        }
-        if (toolName.length() == 0) {
-            toolName = McpJson.field(safePayload, "name");
-        }
-        String text = McpJson.field(safePayload, "text");
-        if (text.length() == 0) {
-            text = McpJson.field(safePayload, "delta");
-        }
-        if (text.length() == 0) {
-            text = McpJson.field(safePayload, "message");
-        }
-        String kind = classify(safeMethod);
-        if (!KIND_APPROVAL.equals(kind) && !KIND_ERROR.equals(kind)) {
-            if (safePayload.indexOf("\"tool_call\"") >= 0
-                    || safePayload.indexOf("\"toolCall\"") >= 0
-                    || safePayload.indexOf("\"type\":\"tool\"") >= 0
-                    || safePayload.indexOf("\"type\":\"commandExecution\"") >= 0
-                    || safePayload.indexOf("\"type\":\"mcpToolCall\"") >= 0
-                    || safePayload.indexOf("\"type\":\"fileChange\"") >= 0) {
-                kind = KIND_TOOL;
-            } else if (KIND_MESSAGE.equals(kind) || KIND_UNKNOWN.equals(kind)) {
-                if (safePayload.indexOf("\"type\":\"error\"") >= 0) {
-                    kind = KIND_ERROR;
-                }
-            }
-        }
+        String requestId = firstField(safePayload, "requestId", "callId", "id");
+        String toolName = firstField(safePayload, "toolName", "title", "name");
+        String text = firstField(safePayload, "text", "delta", "message");
+        String kind = refinedKind(classify(safeMethod), safePayload);
         return new HarnessEvent(kind, safeMethod, safePayload,
             requestId, toolName, text);
     }
 
+    private static String firstField(String json, String primary, String second, String third) {
+        String value = McpJson.field(json, primary);
+        if (value.length() == 0) {
+            value = McpJson.field(json, second);
+        }
+        if (value.length() == 0) {
+            value = McpJson.field(json, third);
+        }
+        return value;
+    }
+
+    private static String refinedKind(String kind, String payload) {
+        if (KIND_APPROVAL.equals(kind) || KIND_ERROR.equals(kind)) {
+            return kind;
+        }
+        if (containsToolCall(payload)) {
+            return KIND_TOOL;
+        }
+        if ((KIND_MESSAGE.equals(kind) || KIND_UNKNOWN.equals(kind))
+                && payload.indexOf("\"type\":\"error\"") >= 0) {
+            return KIND_ERROR;
+        }
+        return kind;
+    }
+
+    private static boolean containsToolCall(String payload) {
+        return payload.indexOf("\"tool_call\"") >= 0
+            || payload.indexOf("\"toolCall\"") >= 0
+            || payload.indexOf("\"type\":\"tool\"") >= 0
+            || payload.indexOf("\"type\":\"commandExecution\"") >= 0
+            || payload.indexOf("\"type\":\"mcpToolCall\"") >= 0
+            || payload.indexOf("\"type\":\"fileChange\"") >= 0;
+    }
+
     public static String classify(String method) {
         String lower = method == null ? "" : method.toLowerCase(Locale.ROOT);
-        if (lower.indexOf("permission") >= 0 || lower.indexOf("approval") >= 0
-                || lower.indexOf("elicitation") >= 0) {
+        if (containsAny(lower, "permission", "approval", "elicitation")) {
             return KIND_APPROVAL;
         }
-        if (lower.indexOf("error") >= 0 || lower.indexOf("failed") >= 0) {
+        if (containsAny(lower, "error", "failed")) {
             return KIND_ERROR;
         }
         if (lower.indexOf("tool") >= 0) {
             return KIND_TOOL;
         }
-        if (lower.indexOf("completed") >= 0 || lower.indexOf("result") >= 0
-                || lower.indexOf("done") >= 0 || lower.indexOf("idle") >= 0) {
+        if (containsAny(lower, "completed", "result", "done", "idle")) {
             return KIND_RESULT;
         }
-        if (lower.indexOf("update") >= 0 || lower.indexOf("message") >= 0
-                || lower.indexOf("delta") >= 0 || lower.indexOf("chunk") >= 0) {
+        if (containsAny(lower, "update", "message", "delta", "chunk")) {
             return KIND_MESSAGE;
         }
         if (lower.indexOf("session") >= 0) {
             return KIND_SESSION;
         }
         return KIND_UNKNOWN;
+    }
+
+    private static boolean containsAny(String value, String... markers) {
+        for (int index = 0; index < markers.length; index++) {
+            if (value.indexOf(markers[index]) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public String getKind() {

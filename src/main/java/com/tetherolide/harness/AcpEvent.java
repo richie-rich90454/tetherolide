@@ -142,21 +142,31 @@ public final class AcpEvent {
     /** Maps a JSON-RPC or ACP error onto a stable kind, never the raw text. */
     public static String errorKind(String code, String message) {
         String lower = message == null ? "" : message.toLowerCase(Locale.ROOT);
-        if (lower.indexOf("unauthorized") >= 0 || lower.indexOf("forbidden") >= 0
-                || lower.indexOf("authentication") >= 0 || lower.indexOf("authorization") >= 0
-                || lower.indexOf("permission denied") >= 0) {
+        String kind = errorKindFromMessage(lower);
+        if (!ERROR_KIND_UNKNOWN.equals(kind)) {
+            return kind;
+        }
+        return errorKindFromCode(code);
+    }
+
+    private static String errorKindFromMessage(String lower) {
+        if (containsAny(lower, "unauthorized", "forbidden", "authentication",
+                "authorization", "permission denied")) {
             return ERROR_KIND_AUTH;
         }
-        if (lower.indexOf("rate limit") >= 0 || lower.indexOf("too many") >= 0) {
+        if (containsAny(lower, "rate limit", "too many")) {
             return ERROR_KIND_RATE_LIMIT;
         }
-        if (lower.indexOf("timeout") >= 0 || lower.indexOf("timed out") >= 0) {
+        if (containsAny(lower, "timeout", "timed out")) {
             return ERROR_KIND_TIMEOUT;
         }
-        if (lower.indexOf("disconnect") >= 0 || lower.indexOf("transport") >= 0
-                || lower.indexOf("not connected") >= 0) {
+        if (containsAny(lower, "disconnect", "transport", "not connected")) {
             return ERROR_KIND_TRANSPORT;
         }
+        return ERROR_KIND_UNKNOWN;
+    }
+
+    private static String errorKindFromCode(String code) {
         if ("-32601".equals(code)) {
             return ERROR_KIND_METHOD_NOT_FOUND;
         }
@@ -167,6 +177,15 @@ public final class AcpEvent {
             return ERROR_KIND_INTERNAL;
         }
         return ERROR_KIND_UNKNOWN;
+    }
+
+    private static boolean containsAny(String value, String... markers) {
+        for (int index = 0; index < markers.length; index++) {
+            if (value.indexOf(markers[index]) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** String values of a key found anywhere in a JSON array or object. */

@@ -42,7 +42,7 @@ public final class PathGuard {
 
     public static Path resolveWithin(Path workspace, String candidate) {
         if (workspace == null || candidate == null || candidate.trim().length() == 0 || hasTraversal(candidate)) {
-            return null;
+            return null; // why: an unusable workspace or traversal attempt has no path
         }
         // Why: on Windows, NUL and file.txt:stream reach devices or hidden streams
         // outside the workspace even though the textual path stays inside it.
@@ -57,14 +57,14 @@ public final class PathGuard {
             try {
                 supplied = Paths.get(candidate);
             } catch (InvalidPathException error) {
-                return null;
+                return null; // why: an invalid path string has no path
             }
             target = supplied.isAbsolute() ? supplied.normalize() : root.resolve(supplied).normalize();
         } catch (IOException error) {
-            return null;
+            return null; // why: an unreadable root has no path
         }
         if (!target.startsWith(root)) {
-            return null;
+            return null; // why: a target outside the root is rejected
         }
         return realTarget(root, target);
     }
@@ -80,24 +80,24 @@ public final class PathGuard {
             while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
                 Path name = existing.getFileName();
                 if (name == null) {
-                    return null;
+                    return null; // why: a path without a file name cannot be resolved
                 }
                 missing.addFirst(name);
                 existing = existing.getParent();
             }
             if (existing == null) {
-                return null;
+                return null; // why: no existing ancestor could be found
             }
             Path real = existing.toRealPath();
             if (!real.startsWith(root)) {
-                return null;
+                return null; // why: a real path outside the root is rejected
             }
             while (!missing.isEmpty()) {
                 real = real.resolve(missing.removeFirst());
             }
             return real;
         } catch (IOException error) {
-            return null;
+            return null; // why: an IO failure means the path cannot be trusted
         }
     }
 

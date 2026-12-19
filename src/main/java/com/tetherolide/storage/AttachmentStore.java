@@ -181,7 +181,7 @@ public final class AttachmentStore {
             } finally {
                 statement.close();
             }
-            return null;
+            return null; // why: no row means no attachment
         } catch (SQLException error) {
             throw new IllegalStateException("Could not open attachment " + id, error);
         } finally {
@@ -336,7 +336,7 @@ public final class AttachmentStore {
             if (result.next()) {
                 return this.readAttachment(result);
             }
-            return null;
+            return null; // why: no row means no attachment
         } finally {
             statement.close();
         }

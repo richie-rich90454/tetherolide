@@ -59,7 +59,7 @@ public final class Arguments {
     public String require(String name) {
         String value = this.values.get(name);
         if (value == null || value.length() == 0) {
-            return null;
+            return null; // why: an absent or empty argument is not required
         }
         return value;
     }

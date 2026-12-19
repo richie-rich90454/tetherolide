@@ -635,7 +635,7 @@ public final class BedrockAdapter implements ProviderAdapter {
             try {
                 ProviderHttp.base(null, descriptor, account);
                 signer(account);
-                return null;
+                return null; // why: the Void task has no value to return
             } catch (IOException error) {
                 throw new CompletionException(error);
             }

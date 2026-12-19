@@ -147,7 +147,7 @@ public class AgentCoordinator {
 
     private String uncertainReason(Checkpoint checkpoint) {
         if (checkpoint == null) {
-            return null;
+            return null; // why: no checkpoint means nothing is uncertain
         }
         String stateJson = checkpoint.getStateJson();
         if (stateJson == null) {
@@ -155,7 +155,7 @@ public class AgentCoordinator {
         }
         String staging = AgentJson.field(stateJson, "staging");
         if (!"tool".equals(staging)) {
-            return null;
+            return null; // why: only tool-stage runs are resumed here
         }
         // A staged tool batch may have run; startup cannot confirm its outcome.
         return "Interrupted after staging non-idempotent tool work at checkpoint "

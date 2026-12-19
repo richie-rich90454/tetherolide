@@ -105,14 +105,14 @@ public final class AgentJson {
     private static String readStringAfterField(String text, int fieldPosition, String key) {
         int colon = text.indexOf(':', fieldPosition + key.length() + 2);
         if (colon < 0) {
-            return null;
+            return null; // why: no colon means the field is absent
         }
         int opening = text.indexOf('"', colon + 1);
         while (opening >= 0 && opening > 0 && text.charAt(opening - 1) == '\\') {
             opening = text.indexOf('"', opening + 1);
         }
         if (opening < 0) {
-            return null;
+            return null; // why: no opening quote means the value is absent
         }
         StringBuilder value = new StringBuilder();
         int cursor = opening + 1;

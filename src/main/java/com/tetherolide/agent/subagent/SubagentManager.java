@@ -50,11 +50,11 @@ public class SubagentManager {
     public UUID submit(SubagentRequest request, SubagentListener listener) {
         if (request == null) {
             reject(listener, "A subagent request is required");
-            return null;
+            return null; // why: an invalid request is rejected before running
         }
         if (request.getDepth() >= MAX_DEPTH) {
             reject(listener, "Maximum subagent depth of " + MAX_DEPTH + " exceeded");
-            return null;
+            return null; // why: the depth limit rejects the request
         }
         AgentRun run = createRun(request);
         ChildHandle handle = new ChildHandle(run, request, listener);
@@ -72,7 +72,7 @@ public class SubagentManager {
             executor.execute(wrapper);
         } catch (RejectedExecutionException error) {
             complete(handle, failureResult(handle, "Subagent queue is full"));
-            return null;
+            return null; // why: the queue rejected the run after it was reported
         }
         return run.getId();
     }

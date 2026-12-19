@@ -288,49 +288,72 @@ public final class AuditLog {
 
     private static AuditLine parseLine(String text) {
         if (text == null || text.trim().length() == 0) {
-            return null;
+            return null; // why: a blank line is not a record
         }
         AuditLine line = new AuditLine();
         JsonParser parser = null;
         try {
             parser = new JsonFactory().createParser(text);
-            while (parser.nextToken() != null) {
-                if (parser.currentToken() != JsonToken.FIELD_NAME) {
-                    continue;
-                }
-                String field = parser.currentName();
-                JsonToken value = parser.nextToken();
-                if (value != JsonToken.VALUE_STRING) {
-                    return null;
-                }
-                if (field.equals("seq")) {
-                    line.sequence = parser.getText();
-                } else if (field.equals("time")) {
-                    line.time = parser.getText();
-                } else if (field.equals("previous")) {
-                    line.previous = parser.getText();
-                } else if (field.equals("payload")) {
-                    line.payload = parser.getText();
-                } else if (field.equals("hash")) {
-                    line.hash = parser.getText();
-                }
+            if (!readFields(parser, line)) {
+                // why: a non-string field means the line is not a valid audit record
+                return null;
             }
         } catch (IOException error) {
+            // why: an unreadable line is skipped instead of aborting the log
             return null;
         } finally {
-            if (parser != null) {
-                try {
-                    parser.close();
-                } catch (IOException ignored) {
-                    // why: close is best effort after a parse failure
-                }
-            }
+            closeQuietly(parser);
         }
-        if (line.sequence == null || line.time == null || line.previous == null
-                || line.payload == null || line.hash == null) {
+        if (!isComplete(line)) {
+            // why: a partial record cannot be verified against the chain
             return null;
         }
         return line;
+    }
+
+    private static boolean readFields(JsonParser parser, AuditLine line) throws IOException {
+        while (parser.nextToken() != null) {
+            if (parser.currentToken() != JsonToken.FIELD_NAME) {
+                continue;
+            }
+            String field = parser.currentName();
+            JsonToken value = parser.nextToken();
+            if (value != JsonToken.VALUE_STRING) {
+                return false;
+            }
+            assignField(line, field, parser.getText());
+        }
+        return true;
+    }
+
+    private static void assignField(AuditLine line, String field, String value) {
+        if (field.equals("seq")) {
+            line.sequence = value;
+        } else if (field.equals("time")) {
+            line.time = value;
+        } else if (field.equals("previous")) {
+            line.previous = value;
+        } else if (field.equals("payload")) {
+            line.payload = value;
+        } else if (field.equals("hash")) {
+            line.hash = value;
+        }
+    }
+
+    private static boolean isComplete(AuditLine line) {
+        return line.sequence != null && line.time != null && line.previous != null
+                && line.payload != null && line.hash != null;
+    }
+
+    private static void closeQuietly(JsonParser parser) {
+        if (parser == null) {
+            return;
+        }
+        try {
+            parser.close();
+        } catch (IOException ignored) {
+            // why: close is best effort after a parse failure
+        }
     }
 
     private static String sha256(String value) {

@@ -517,7 +517,7 @@ public final class OpenAiCompatibleAdapter implements ProviderAdapter, ProviderH
         public Void get() {
             try {
                 fetchModels(account);
-                return null;
+                return null; // why: the Void task has no value to return
             } catch (IOException error) {
                 throw new CompletionException(error);
             }

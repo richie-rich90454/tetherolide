@@ -177,7 +177,7 @@ public final class CommandRunner {
                 return "environment variable '" + name + "' looks like a credential and is not allowed";
             }
         }
-        return null;
+        return null; // why: null means the environment is allowed
     }
 
     private static boolean validEnvironmentName(String name) {
@@ -220,11 +220,11 @@ public final class CommandRunner {
             return Files.isDirectory(root) ? root : null;
         }
         if (requested.length() > CommandOptions.MAX_PATH_LENGTH) {
-            return null;
+            return null; // why: an over-long path is rejected
         }
         Path resolved = PathGuard.resolveWithin(root, requested);
         if (resolved == null || !Files.isDirectory(resolved)) {
-            return null;
+            return null; // why: an unresolved or non-directory path is rejected
         }
         return resolved;
     }

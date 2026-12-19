@@ -104,7 +104,7 @@ public final class DatabaseKeyProvider {
             DatabaseKey key = new DatabaseKey(passphrase.toCharArray(), DatabaseKey.SOURCE_PASSPHRASE);
             return requireMatch(marker, key, "the passphrase");
         }
-        return null;
+        return null; // why: the marker matched no other key source
     }
 
     /** Builds and checks a key from a passphrase typed into the password dialog. */
@@ -146,12 +146,12 @@ public final class DatabaseKeyProvider {
 
     private static DatabaseKey readKey(CredentialStore store, String reference) {
         if (store == null) {
-            return null;
+            return null; // why: no store means no key
         }
         try {
             String secret = store.read(reference);
             if (secret == null || secret.length() == 0) {
-                return null;
+                return null; // why: an absent secret has no key
             }
             char[] characters = secret.toCharArray();
             try {
@@ -160,7 +160,7 @@ public final class DatabaseKeyProvider {
                 Arrays.fill(characters, '\0');
             }
         } catch (CredentialNotFoundException missing) {
-            return null;
+            return null; // why: a missing credential has no key
         } catch (IOException unavailable) {
             // An unreadable vault behaves like an absent one; a passphrase can still unlock.
             return null;

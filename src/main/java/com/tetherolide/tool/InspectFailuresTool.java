@@ -67,17 +67,11 @@ public final class InspectFailuresTool extends ToolBase {
             if (target == null) {
                 return ToolResult.failure("path escapes the workspace or contains traversal");
             }
-            try {
-                if (!Files.isRegularFile(target)) {
-                    return ToolResult.failure("target is not a regular file");
-                }
-                if (Files.size(target) > MAX_LOG_CHARS) {
-                    return ToolResult.failure("log exceeds the " + MAX_LOG_CHARS + " byte limit");
-                }
-                log = new String(Files.readAllBytes(target), StandardCharsets.UTF_8);
-            } catch (IOException error) {
-                return ToolResult.failure("cannot read log: " + error.getMessage());
+            LogRead read = readLog(target);
+            if (read.failure != null) {
+                return ToolResult.failure(read.failure);
             }
+            log = read.content;
         }
         if (log.length() > MAX_LOG_CHARS) {
             log = log.substring(0, MAX_LOG_CHARS);
@@ -87,16 +81,7 @@ public final class InspectFailuresTool extends ToolBase {
         Inspection inspection = inspect(log, max);
 
         StringBuilder output = new StringBuilder();
-        if (inspection.findings.size() == 0) {
-            output.append("no compiler errors or test failures found");
-        } else {
-            for (int index = 0; index < inspection.findings.size(); index++) {
-                if (index > 0) {
-                    output.append('\n');
-                }
-                output.append(inspection.findings.get(index).render());
-            }
-        }
+        appendFindings(output, inspection);
         if (truncated || inspection.truncated) {
             output.append("\n[log truncated]");
         }
@@ -106,6 +91,44 @@ public final class InspectFailuresTool extends ToolBase {
                 + inspection.testFailures + ",\"truncated\":"
                 + (truncated || inspection.truncated) + "}");
         return result;
+    }
+
+    private static void appendFindings(StringBuilder output, Inspection inspection) {
+        if (inspection.findings.size() == 0) {
+            output.append("no compiler errors or test failures found");
+            return;
+        }
+        for (int index = 0; index < inspection.findings.size(); index++) {
+            if (index > 0) {
+                output.append('\n');
+            }
+            output.append(inspection.findings.get(index).render());
+        }
+    }
+
+    private static LogRead readLog(Path target) {
+        try {
+            if (!Files.isRegularFile(target)) {
+                return new LogRead(null, "target is not a regular file");
+            }
+            if (Files.size(target) > MAX_LOG_CHARS) {
+                return new LogRead(null, "log exceeds the " + MAX_LOG_CHARS + " byte limit");
+            }
+            return new LogRead(new String(Files.readAllBytes(target), StandardCharsets.UTF_8), null);
+        } catch (IOException error) {
+            return new LogRead(null, "cannot read log: " + error.getMessage());
+        }
+    }
+
+    private static final class LogRead {
+
+        private final String content;
+        private final String failure;
+
+        LogRead(String contentValue, String failureValue) {
+            this.content = contentValue;
+            this.failure = failureValue;
+        }
     }
 
     private Inspection inspect(String log, int max) {
@@ -154,7 +177,7 @@ public final class InspectFailuresTool extends ToolBase {
         if (matcher.matches()) {
             return new Finding("test", matcher.group(1), "", "", bounded(matcher.group(2)));
         }
-        return null;
+        return null; // why: the line matches no known failure shape
     }
 
     private String orEmpty(String value) {

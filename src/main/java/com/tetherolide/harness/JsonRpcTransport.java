@@ -391,7 +391,7 @@ public class JsonRpcTransport {
             value = reader.read();
         }
         if (value == -1 && buffer.size() == 0) {
-            return null;
+            return null; // why: end of stream with nothing buffered
         }
         String line = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
         if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {

@@ -74,7 +74,7 @@ public final class McpJson {
         if (value == JsonToken.VALUE_FALSE) {
             return "false";
         }
-        return null;
+        return null; // why: only string and boolean values are rendered
     }
 
     public static List<McpServerConfig> parseConfigs(String json) {

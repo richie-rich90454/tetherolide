@@ -34,7 +34,7 @@ final class ConversationRows {
             statement.setBytes(2, AdvancedIds.toBytes(conversationId));
             ResultSet result = statement.executeQuery();
             if (!result.next()) {
-                return null;
+                return null; // why: no row means no conversation
             }
             LinkedHashMap<String, String> fields = new LinkedHashMap<String, String>();
             fields.put("id", Ids.text(conversationId));

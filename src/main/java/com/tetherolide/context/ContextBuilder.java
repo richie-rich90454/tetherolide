@@ -1,6 +1,7 @@
 package com.tetherolide.context;
 
 import com.tetherolide.domain.ChatMessage;
+import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.token.TokenCount;
 import com.tetherolide.token.TokenEstimator;
@@ -457,53 +458,92 @@ public class ContextBuilder {
     private CachePlan planCache(StablePrefix prefix, long prefixTokens, ModelDescriptor model) {
         ArrayList<String> changed = new ArrayList<String>();
         ArrayList<String> reasons = new ArrayList<String>();
-        boolean cachingSupported = true;
-        boolean cachingKnown = false;
-        if (model != null && model.getCapabilities() != null
-                && model.getCapabilities().isPromptCachingKnown()) {
-            cachingKnown = true;
-            cachingSupported = model.getCapabilities().isPromptCaching();
-        }
+        CachingSupport caching = cachingSupport(model);
+        collectChangedComponents(prefix, changed, reasons);
+        long cacheRead = reusablePrefixTokens(prefix, prefixTokens, caching, reasons);
+        this.previousPrefixSignature = prefix.getSignature();
+        this.previousPrefixTokens = prefixTokens;
+        this.previousComponentSignatures =
+            new TreeMap<String, String>(prefix.getComponentSignatures());
+        return new CachePlan(prefix.getSignature(), changed, reasons, cacheRead,
+            cacheRead, false);
+    }
+
+    private static CachingSupport cachingSupport(ModelDescriptor model) {
+        return new CachingSupport(model);
+    }
+
+    private void collectChangedComponents(StablePrefix prefix, ArrayList<String> changed,
+                                          ArrayList<String> reasons) {
         Map<String, String> current = prefix.getComponentSignatures();
         if (previousPrefixSignature == null) {
             changed.addAll(prefix.getComponentNames());
             reasons.add("first snapshot: no previous prefix signature");
-        } else if (previousPrefixSignature.equals(prefix.getSignature())) {
+            return;
+        }
+        if (previousPrefixSignature.equals(prefix.getSignature())) {
             reasons.add("prefix unchanged: every component is reusable");
-        } else {
-            Map<String, String> previous = previousComponentSignatures == null
-                ? new TreeMap<String, String>() : previousComponentSignatures;
-            for (Map.Entry<String, String> entry : current.entrySet()) {
-                String oldHash = previous.get(entry.getKey());
-                if (oldHash == null) {
-                    changed.add(entry.getKey());
-                    reasons.add("component " + entry.getKey() + " added");
-                } else if (!oldHash.equals(entry.getValue())) {
-                    changed.add(entry.getKey());
-                    reasons.add("component " + entry.getKey() + " changed");
-                }
-            }
-            for (String name : previous.keySet()) {
-                if (!current.containsKey(name)) {
-                    changed.add(name);
-                    reasons.add("component " + name + " removed");
-                }
-            }
-            if (changed.size() == 0) {
-                reasons.add("prefix signature changed");
+            return;
+        }
+        Map<String, String> previous = previousComponentSignatures == null
+            ? new TreeMap<String, String>() : previousComponentSignatures;
+        collectAddedOrChanged(current, previous, changed, reasons);
+        collectRemoved(current, previous, changed, reasons);
+        if (changed.size() == 0) {
+            reasons.add("prefix signature changed");
+        }
+    }
+
+    private static void collectAddedOrChanged(Map<String, String> current,
+                                              Map<String, String> previous,
+                                              ArrayList<String> changed,
+                                              ArrayList<String> reasons) {
+        for (Map.Entry<String, String> entry : current.entrySet()) {
+            String oldHash = previous.get(entry.getKey());
+            if (oldHash == null) {
+                changed.add(entry.getKey());
+                reasons.add("component " + entry.getKey() + " added");
+            } else if (!oldHash.equals(entry.getValue())) {
+                changed.add(entry.getKey());
+                reasons.add("component " + entry.getKey() + " changed");
             }
         }
-        long cacheRead = 0L;
-        if (cachingKnown && !cachingSupported) {
+    }
+
+    private static void collectRemoved(Map<String, String> current,
+                                       Map<String, String> previous,
+                                       ArrayList<String> changed,
+                                       ArrayList<String> reasons) {
+        for (String name : previous.keySet()) {
+            if (!current.containsKey(name)) {
+                changed.add(name);
+                reasons.add("component " + name + " removed");
+            }
+        }
+    }
+
+    private long reusablePrefixTokens(StablePrefix prefix, long prefixTokens,
+                                      CachingSupport caching, ArrayList<String> reasons) {
+        if (caching.known && !caching.supported) {
             reasons.add("model capabilities report no prompt caching");
-        } else if (previousPrefixSignature != null
-                && previousPrefixSignature.equals(prefix.getSignature())) {
-            cacheRead = Math.min(previousPrefixTokens, prefixTokens);
+            return 0L;
         }
-        this.previousPrefixSignature = prefix.getSignature();
-        this.previousPrefixTokens = prefixTokens;
-        this.previousComponentSignatures = new TreeMap<String, String>(current);
-        return new CachePlan(prefix.getSignature(), changed, reasons, cacheRead,
-            cacheRead, false);
+        if (previousPrefixSignature != null
+                && previousPrefixSignature.equals(prefix.getSignature())) {
+            return Math.min(previousPrefixTokens, prefixTokens);
+        }
+        return 0L;
+    }
+
+    private static final class CachingSupport {
+
+        private final boolean known;
+        private final boolean supported;
+
+        CachingSupport(ModelDescriptor model) {
+            ModelCapabilities capabilities = model == null ? null : model.getCapabilities();
+            this.known = capabilities != null && capabilities.isPromptCachingKnown();
+            this.supported = !this.known || capabilities.isPromptCaching();
+        }
     }
 }

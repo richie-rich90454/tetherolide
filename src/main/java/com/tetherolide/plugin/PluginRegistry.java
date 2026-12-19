@@ -32,11 +32,10 @@ public final class PluginRegistry {
     private static final long MAX_MANIFEST_BYTES = 1024L * 1024L;
     private static final long HANDSHAKE_MILLIS = 5000L;
     private static final long TOOL_CALL_MILLIS = 30000L;
-    private static final int MAX_TOOL_NAMES = 64;
-    private static final int MAX_TOOL_NAME_CHARS = 128;
+
     private static final int MAX_DEPENDENCY_DEPTH = 16;
     private static final int MAX_DEPENDENCY_COUNT = 64;
-    private static final String TOOL_CAPABILITY = "tool:";
+
 
     private final Path directory;
     private final PluginTrustStore trustStore;
@@ -128,7 +127,7 @@ public final class PluginRegistry {
 
     public PluginDescriptor getDescriptor(String id) {
         if (id == null) {
-            return null;
+            return null; // why: an absent id matches no descriptor
         }
         return descriptors.get(id);
     }
@@ -140,7 +139,7 @@ public final class PluginRegistry {
 
     public PluginProcess getProcess(String id) {
         if (id == null) {
-            return null;
+            return null; // why: an absent id matches no process
         }
         return running.get(id);
     }
@@ -461,7 +460,7 @@ public final class PluginRegistry {
             PluginProcess process, PluginTransport transport) {
         List<String> names = descriptor.getToolNames();
         if (names.isEmpty()) {
-            names = declaredToolNames(descriptor.getManifest());
+            names = PluginToolNames.declared(descriptor.getManifest());
             descriptor.setToolNames(names);
         }
         ArrayList<Tool> tools = new ArrayList<Tool>();
@@ -537,18 +536,18 @@ public final class PluginRegistry {
             } else {
                 response = process.request("tools/list", "{}", HANDSHAKE_MILLIS);
             }
-            discovered = parseToolNames(response);
+            discovered = PluginToolNames.parse(response);
         } catch (IOException error) {
             descriptor.setMessage("Tool discovery failed: " + safe(error)
                 + "; using capabilities declared in the manifest");
             return;
         }
-        ArrayList<String> merged = declaredToolNames(descriptor.getManifest());
+        ArrayList<String> merged = PluginToolNames.declared(descriptor.getManifest());
         for (int index = 0; index < discovered.size(); index++) {
-            addName(merged, discovered.get(index));
+            PluginToolNames.addName(merged, discovered.get(index));
         }
         descriptor.setToolNames(merged);
-        if (merged.size() > declaredToolNames(descriptor.getManifest()).size()) {
+        if (merged.size() > PluginToolNames.declared(descriptor.getManifest()).size()) {
             descriptor.setMessage("Discovered " + merged.size() + " tool(s) at runtime");
         } else {
             descriptor.setMessage("");
@@ -585,75 +584,6 @@ public final class PluginRegistry {
             return transport;
         }
         return null; // why: stdio uses a child process instead of a network transport
-    }
-
-    private static ArrayList<String> declaredToolNames(PluginManifest manifest) {
-        ArrayList<String> names = new ArrayList<String>();
-        List<String> capabilities = manifest.getCapabilities();
-        for (int index = 0; index < capabilities.size(); index++) {
-            String capability = capabilities.get(index);
-            if (capability != null && capability.startsWith(TOOL_CAPABILITY)
-                    && capability.length() > TOOL_CAPABILITY.length()) {
-                addName(names, capability.substring(TOOL_CAPABILITY.length()));
-            }
-        }
-        return names;
-    }
-
-    private static void addName(ArrayList<String> names, String name) {
-        if (name != null && name.length() > 0 && name.length() <= MAX_TOOL_NAME_CHARS
-                && names.size() < MAX_TOOL_NAMES && !names.contains(name)) {
-            names.add(name);
-        }
-    }
-
-    private static ArrayList<String> parseToolNames(String json) {
-        ArrayList<String> names = new ArrayList<String>();
-        try {
-            JsonParser parser = new JsonFactory().createParser(json);
-            try {
-                ToolNameState state = new ToolNameState(names);
-                while (parser.nextToken() != null) {
-                    handleNameToken(parser, state);
-                }
-            } finally {
-                parser.close();
-            }
-        } catch (IOException error) {
-            return names;
-        }
-        return names;
-    }
-
-    private static void handleNameToken(JsonParser parser, ToolNameState state)
-            throws IOException {
-        JsonToken token = parser.currentToken();
-        if (token == JsonToken.START_ARRAY && "tools".equals(parser.currentName())) {
-            state.inTools = true;
-        } else if (token == JsonToken.END_ARRAY && state.inTools) {
-            state.inTools = false;
-        } else if (state.inTools && token == JsonToken.START_OBJECT) {
-            state.objectDepth++;
-        } else if (state.inTools && token == JsonToken.END_OBJECT) {
-            state.objectDepth--;
-        } else if (state.inTools && state.objectDepth == 1 && token == JsonToken.FIELD_NAME
-                && "name".equals(parser.currentName())) {
-            if (parser.nextToken() == JsonToken.VALUE_STRING) {
-                addName(state.names, parser.getText());
-            }
-        }
-    }
-
-    /** Mutable cursor for one plugin tools JSON walk. */
-    private static final class ToolNameState {
-
-        private final ArrayList<String> names;
-        private boolean inTools;
-        private int objectDepth;
-
-        private ToolNameState(ArrayList<String> namesValue) {
-            this.names = namesValue;
-        }
     }
 
     private static String safe(IOException error) {

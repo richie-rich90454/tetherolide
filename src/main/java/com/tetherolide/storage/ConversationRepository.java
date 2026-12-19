@@ -23,20 +23,99 @@ import java.util.UUID;
 public final class ConversationRepository {
 
     /** Terms shorter than this are neither indexed nor searched, on both paths. */
-    private static final int MIN_TERM_LENGTH = 2;
+    static final int MIN_TERM_LENGTH = 2;
 
     /** Longest sidebar-search query read; anything past this is ignored. */
-    private static final int MAX_QUERY_CHARS = 400;
+    static final int MAX_QUERY_CHARS = 400;
 
     /** Column limits from V10; metadata is truncated here so a write never fails on length. */
-    private static final int MAX_MODEL_ID_CHARS = 256;
-    private static final int MAX_PROVIDER_ACCOUNT_CHARS = 64;
-    private static final int MAX_FINISH_REASON_CHARS = 64;
+    static final int MAX_MODEL_ID_CHARS = 256;
+    static final int MAX_PROVIDER_ACCOUNT_CHARS = 64;
+    static final int MAX_FINISH_REASON_CHARS = 64;
 
-    private final Database database;
+    final Database database;
+    private ConversationSearch search;
+    private ConversationCollections collections;
 
     public ConversationRepository(Database database) {
         this.database = database;
+    }
+
+    private ConversationSearch search() {
+        if (search == null) {
+            search = new ConversationSearch(this);
+        }
+        return search;
+    }
+
+    private ConversationCollections collections() {
+        if (collections == null) {
+            collections = new ConversationCollections(this);
+        }
+        return collections;
+    }
+
+    public void saveCollection(ConversationCollection collection) {
+        collections().saveCollection(collection);
+    }
+
+    public ConversationCollection findCollection(UUID id) {
+        return collections().findCollection(id);
+    }
+
+    public List<ConversationCollection> listCollections(int limit, int offset) {
+        return collections().listCollections(limit, offset);
+    }
+
+    public int countCollections() {
+        return collections().countCollections();
+    }
+
+    public boolean renameCollection(UUID id, String name) {
+        return collections().renameCollection(id, name);
+    }
+
+    public boolean deleteCollection(UUID id) {
+        return collections().deleteCollection(id);
+    }
+
+    public boolean addToCollection(UUID collectionId, UUID conversationId) {
+        return collections().addToCollection(collectionId, conversationId);
+    }
+
+    public boolean removeFromCollection(UUID collectionId, UUID conversationId) {
+        return collections().removeFromCollection(collectionId, conversationId);
+    }
+
+    public List<Conversation> collectionConversations(UUID collectionId, int limit, int offset) {
+        return collections().collectionConversations(collectionId, limit, offset);
+    }
+
+    public List<ConversationCollection> collectionsForConversation(UUID conversationId) {
+        return collections().collectionsForConversation(conversationId);
+    }
+
+    public List<Conversation> searchConversations(int limit, int offset, String query,
+                                                  Boolean pinned, Boolean archived,
+                                                  UUID collectionId) {
+        return search().searchConversations(limit, offset, query, pinned, archived, collectionId);
+    }
+
+    public int countSearchConversations(String query, Boolean pinned, Boolean archived,
+                                        UUID collectionId) {
+        return search().countSearchConversations(query, pinned, archived, collectionId);
+    }
+
+    public int searchCount(String query) {
+        return search().searchCount(query);
+    }
+
+    public List<ChatMessage> search(String query, int limit, int offset) {
+        return search().search(query, limit, offset);
+    }
+
+    public void indexMessage(ChatMessage message) {
+        search().indexMessage(message);
     }
 
     /**
@@ -103,7 +182,7 @@ public final class ConversationRepository {
             } finally {
                 statement.close();
             }
-            return null;
+            return null; // why: no row means no conversation
         } catch (SQLException error) {
             throw new IllegalStateException("Could not read conversation " + id, error);
         } finally {
@@ -201,480 +280,6 @@ public final class ConversationRepository {
         return conversations;
     }
 
-    /** Inserts or updates a collection by id; callers own the name uniqueness policy. */
-    public void saveCollection(ConversationCollection collection) {
-        collection.setUpdatedAt(System.currentTimeMillis());
-        WriteTransaction transaction = null;
-        try {
-            transaction = new WriteTransaction(this.database);
-            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
-                    "MERGE INTO conversation_collections (id, name, metadata_json, created_at, "
-                    + "updated_at) KEY(id) VALUES (?, ?, ?, ?, ?)");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(collection.getId()));
-                statement.setString(2, collection.getName());
-                statement.setString(3, collection.getMetadataJson());
-                statement.setLong(4, collection.getCreatedAt());
-                statement.setLong(5, collection.getUpdatedAt());
-                statement.executeUpdate();
-            } finally {
-                statement.close();
-            }
-            transaction.commit();
-        } catch (SQLException error) {
-            if (transaction != null) {
-                transaction.rollback();
-            }
-            throw new IllegalStateException("Could not save collection "
-                + collection.getId(), error);
-        } finally {
-            if (transaction != null) {
-                transaction.close();
-            }
-        }
-    }
-
-    public ConversationCollection findCollection(UUID id) {
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection,
-                    "SELECT id, name, metadata_json, created_at, updated_at "
-                    + "FROM conversation_collections WHERE id = ?");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(id));
-                ResultSet result = statement.executeQuery();
-                if (result.next()) {
-                    return this.readCollection(result);
-                }
-            } finally {
-                statement.close();
-            }
-            return null;
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not read collection " + id, error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-    }
-
-    public List<ConversationCollection> listCollections(int limit, int offset) {
-        ArrayList<ConversationCollection> collections =
-            new ArrayList<ConversationCollection>();
-        if (limit <= 0) {
-            return collections;
-        }
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection,
-                    "SELECT id, name, metadata_json, created_at, updated_at "
-                    + "FROM conversation_collections ORDER BY name, id LIMIT ? OFFSET ?");
-            try {
-                statement.setInt(1, limit);
-                statement.setInt(2, Math.max(offset, 0));
-                ResultSet result = statement.executeQuery();
-                while (result.next()) {
-                    collections.add(this.readCollection(result));
-                }
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not list collections", error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-        return collections;
-    }
-
-    public int countCollections() {
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection,
-                    "SELECT COUNT(*) FROM conversation_collections");
-            try {
-                ResultSet result = statement.executeQuery();
-                if (result.next()) {
-                    return result.getInt(1);
-                }
-            } finally {
-                statement.close();
-            }
-            return 0;
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not count collections", error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-    }
-
-    public boolean renameCollection(UUID id, String name) {
-        if (id == null || name == null || name.trim().length() == 0) {
-            throw new IllegalArgumentException("Collection id and name are required");
-        }
-        WriteTransaction transaction = null;
-        try {
-            transaction = new WriteTransaction(this.database);
-            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
-                    "UPDATE conversation_collections SET name = ?, updated_at = ? WHERE id = ?");
-            try {
-                statement.setString(1, name.trim());
-                statement.setLong(2, System.currentTimeMillis());
-                statement.setBytes(3, StorageIds.toBytes(id));
-                int updated = statement.executeUpdate();
-                transaction.commit();
-                return updated > 0;
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            if (transaction != null) {
-                transaction.rollback();
-            }
-            throw new IllegalStateException("Could not rename collection " + id, error);
-        } finally {
-            if (transaction != null) {
-                transaction.close();
-            }
-        }
-    }
-
-    /** Deletes the collection and its membership rows; member conversations survive. */
-    public boolean deleteCollection(UUID id) {
-        WriteTransaction transaction = null;
-        try {
-            transaction = new WriteTransaction(this.database);
-            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
-                    "DELETE FROM conversation_collections WHERE id = ?");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(id));
-                int deleted = statement.executeUpdate();
-                transaction.commit();
-                return deleted > 0;
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            if (transaction != null) {
-                transaction.rollback();
-            }
-            throw new IllegalStateException("Could not delete collection " + id, error);
-        } finally {
-            if (transaction != null) {
-                transaction.close();
-            }
-        }
-    }
-
-    public boolean addToCollection(UUID collectionId, UUID conversationId) {
-        if (collectionId == null || conversationId == null) {
-            throw new IllegalArgumentException("Collection and conversation ids are required");
-        }
-        WriteTransaction transaction = null;
-        try {
-            transaction = new WriteTransaction(this.database);
-            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
-                    "MERGE INTO conversation_collection_members "
-                    + "(collection_id, conversation_id, added_at) KEY(collection_id, conversation_id) "
-                    + "VALUES (?, ?, ?)");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(collectionId));
-                statement.setBytes(2, StorageIds.toBytes(conversationId));
-                statement.setLong(3, System.currentTimeMillis());
-                statement.executeUpdate();
-                transaction.commit();
-                return true;
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            if (transaction != null) {
-                transaction.rollback();
-            }
-            throw new IllegalStateException("Could not add conversation "
-                + conversationId + " to collection " + collectionId, error);
-        } finally {
-            if (transaction != null) {
-                transaction.close();
-            }
-        }
-    }
-
-    public boolean removeFromCollection(UUID collectionId, UUID conversationId) {
-        WriteTransaction transaction = null;
-        try {
-            transaction = new WriteTransaction(this.database);
-            PreparedStatement statement = JdbcSupport.prepare(transaction.connection(),
-                    "DELETE FROM conversation_collection_members "
-                    + "WHERE collection_id = ? AND conversation_id = ?");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(collectionId));
-                statement.setBytes(2, StorageIds.toBytes(conversationId));
-                int deleted = statement.executeUpdate();
-                transaction.commit();
-                return deleted > 0;
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            if (transaction != null) {
-                transaction.rollback();
-            }
-            throw new IllegalStateException("Could not remove conversation "
-                + conversationId + " from collection " + collectionId, error);
-        } finally {
-            if (transaction != null) {
-                transaction.close();
-            }
-        }
-    }
-
-    public List<Conversation> collectionConversations(UUID collectionId, int limit, int offset) {
-        ArrayList<Conversation> conversations = new ArrayList<Conversation>();
-        if (limit <= 0) {
-            return conversations;
-        }
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection,
-                    "SELECT c.id, c.mode, c.title, c.created_at, c.updated_at, c.pinned, "
-                    + "c.archived, c.metadata_json FROM conversations c "
-                    + "JOIN conversation_collection_members m ON m.conversation_id = c.id "
-                    + "WHERE m.collection_id = ? "
-                    + "ORDER BY c.pinned DESC, c.updated_at DESC, c.id LIMIT ? OFFSET ?");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(collectionId));
-                statement.setInt(2, limit);
-                statement.setInt(3, Math.max(offset, 0));
-                ResultSet result = statement.executeQuery();
-                while (result.next()) {
-                    conversations.add(this.readConversation(result));
-                }
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not list collection " + collectionId, error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-        return conversations;
-    }
-
-    /**
-     * Pages conversations matching a sidebar search.
-     *
-     * <p>A conversation matches when one of its message documents contains every
-     * indexed query term, or its title contains every term. A blank query pages
-     * like {@link #list(int, int, String, Boolean, Boolean)} or
-     * {@link #collectionConversations(UUID, int, int)}. A query with no indexable
-     * terms (for example one character) keeps the plain title-substring match.</p>
-     */
-    public List<Conversation> searchConversations(int limit, int offset, String query,
-                                                  Boolean pinned, Boolean archived,
-                                                  UUID collectionId) {
-        ArrayList<Conversation> conversations = new ArrayList<Conversation>();
-        if (limit <= 0) {
-            return conversations;
-        }
-        String bounded = boundQuery(query);
-        if (bounded.trim().length() == 0) {
-            if (collectionId != null) {
-                return this.collectionConversations(collectionId, limit, offset);
-            }
-            return this.list(limit, offset, null, pinned, archived);
-        }
-        List<String> terms = this.tokens(bounded);
-        String sql = "SELECT c.id, c.mode, c.title, c.created_at, c.updated_at, c.pinned, "
-                + "c.archived, c.metadata_json FROM conversations c"
-                + this.conversationSearchWhere(terms, pinned, archived, collectionId)
-                + " ORDER BY c.pinned DESC, c.updated_at DESC, c.id LIMIT ? OFFSET ?";
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection, sql);
-            try {
-                int parameter = this.bindConversationSearch(statement, terms,
-                        bounded.trim().toLowerCase(Locale.ROOT), pinned, archived, collectionId);
-                statement.setInt(parameter++, limit);
-                statement.setInt(parameter, Math.max(offset, 0));
-                ResultSet result = statement.executeQuery();
-                while (result.next()) {
-                    conversations.add(this.readConversation(result));
-                }
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not search conversations", error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-        return conversations;
-    }
-
-    /** Counts the conversations {@link #searchConversations} would page. */
-    public int countSearchConversations(String query, Boolean pinned, Boolean archived,
-                                        UUID collectionId) {
-        String bounded = boundQuery(query);
-        boolean hasQuery = bounded.trim().length() > 0;
-        List<String> terms = this.tokens(bounded);
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM conversations c");
-        if (hasQuery) {
-            sql.append(this.conversationSearchWhere(terms, pinned, archived, collectionId));
-        } else {
-            sql.append(" WHERE 1 = 1");
-            if (pinned != null) {
-                sql.append(" AND c.pinned = ?");
-            }
-            if (archived != null) {
-                sql.append(" AND c.archived = ?");
-            }
-            if (collectionId != null) {
-                sql.append(" AND EXISTS (SELECT 1 FROM conversation_collection_members m "
-                        + "WHERE m.collection_id = ? AND m.conversation_id = c.id)");
-            }
-        }
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection, sql.toString());
-            try {
-                if (hasQuery) {
-                    this.bindConversationSearch(statement, terms,
-                            bounded.trim().toLowerCase(Locale.ROOT), pinned, archived, collectionId);
-                } else {
-                    int parameter = 1;
-                    if (pinned != null) {
-                        statement.setBoolean(parameter++, pinned.booleanValue());
-                    }
-                    if (archived != null) {
-                        statement.setBoolean(parameter++, archived.booleanValue());
-                    }
-                    if (collectionId != null) {
-                        statement.setBytes(parameter, StorageIds.toBytes(collectionId));
-                    }
-                }
-                ResultSet result = statement.executeQuery();
-                if (result.next()) {
-                    return result.getInt(1);
-                }
-            } finally {
-                statement.close();
-            }
-            return 0;
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not count conversation search results", error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-    }
-
-    /** Trims the query to the readable bound; the remainder is ignored. */
-    private static String boundQuery(String query) {
-        if (query == null) {
-            return "";
-        }
-        if (query.length() <= MAX_QUERY_CHARS) {
-            return query;
-        }
-        return query.substring(0, MAX_QUERY_CHARS);
-    }
-
-    private String conversationSearchWhere(List<String> terms, Boolean pinned,
-                                           Boolean archived, UUID collectionId) {
-        StringBuilder where = new StringBuilder(" WHERE ");
-        where.append(this.conversationMatchSql(terms.size()));
-        if (pinned != null) {
-            where.append(" AND c.pinned = ?");
-        }
-        if (archived != null) {
-            where.append(" AND c.archived = ?");
-        }
-        if (collectionId != null) {
-            where.append(" AND EXISTS (SELECT 1 FROM conversation_collection_members m ")
-                .append("WHERE m.collection_id = ? AND m.conversation_id = c.id)");
-        }
-        return where.toString();
-    }
-
-    private String conversationMatchSql(int termCount) {
-        if (termCount == 0) {
-            // Why: a query with no indexable terms still narrows the sidebar by title.
-            return "(LOWER(c.title) LIKE ?)";
-        }
-        StringBuilder titleMatch = new StringBuilder();
-        for (int index = 0; index < termCount; index++) {
-            if (index > 0) {
-                titleMatch.append(" AND ");
-            }
-            titleMatch.append("LOWER(c.title) LIKE ?");
-        }
-        // shortcut: title LIKE cannot use an index, fine while the sidebar is small;
-        // add a trigram index if it ever holds tens of thousands of rows.
-        return "(EXISTS (SELECT 1 FROM search_documents d "
-            + "WHERE d.conversation_id = c.id AND d.id IN (" + this.matchSql(termCount) + ")) "
-            + "OR (" + titleMatch.toString() + "))";
-    }
-
-    private int bindConversationSearch(PreparedStatement statement, List<String> terms,
-                                       String titleNeedle, Boolean pinned, Boolean archived,
-                                       UUID collectionId) throws SQLException {
-        int parameter = 1;
-        if (terms.size() > 0) {
-            this.setSearchParameters(statement, terms, parameter);
-            parameter += terms.size();
-            statement.setInt(parameter++, terms.size());
-            for (int index = 0; index < terms.size(); index++) {
-                statement.setString(parameter++, "%" + terms.get(index) + "%");
-            }
-        } else {
-            statement.setString(parameter++, "%" + titleNeedle + "%");
-        }
-        if (pinned != null) {
-            statement.setBoolean(parameter++, pinned.booleanValue());
-        }
-        if (archived != null) {
-            statement.setBoolean(parameter++, archived.booleanValue());
-        }
-        if (collectionId != null) {
-            statement.setBytes(parameter++, StorageIds.toBytes(collectionId));
-        }
-        return parameter;
-    }
-
-    public List<ConversationCollection> collectionsForConversation(UUID conversationId) {
-        ArrayList<ConversationCollection> collections =
-            new ArrayList<ConversationCollection>();
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection,
-                    "SELECT c.id, c.name, c.metadata_json, c.created_at, c.updated_at "
-                    + "FROM conversation_collections c "
-                    + "JOIN conversation_collection_members m ON m.collection_id = c.id "
-                    + "WHERE m.conversation_id = ? ORDER BY c.name");
-            try {
-                statement.setBytes(1, StorageIds.toBytes(conversationId));
-                ResultSet result = statement.executeQuery();
-                while (result.next()) {
-                    collections.add(this.readCollection(result));
-                }
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not list collections for "
-                + conversationId, error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-        return collections;
-    }
-
     /** Replaces the stored typed parts of one message in a single transaction. */
     public void saveParts(UUID messageId, List<MessagePart> parts) {
         if (messageId == null) {
@@ -744,15 +349,6 @@ public final class ConversationRepository {
         return parts;
     }
 
-    private ConversationCollection readCollection(ResultSet result) throws SQLException {
-        ConversationCollection collection = new ConversationCollection();
-        collection.setId(StorageIds.fromBytes(result.getBytes("id")));
-        collection.setName(result.getString("name"));
-        collection.setMetadataJson(result.getString("metadata_json"));
-        collection.setCreatedAt(result.getLong("created_at"));
-        collection.setUpdatedAt(result.getLong("updated_at"));
-        return collection;
-    }
 
     public void delete(UUID id) {
         WriteTransaction transaction = null;
@@ -872,7 +468,7 @@ public final class ConversationRepository {
                     "UPDATE conversations SET updated_at = ? WHERE id = ?",
                     message.getCreatedAt(), StorageIds.toBytes(message.getConversationId()));
 
-            this.index(connection, message);
+            search().index(connection, message);
             transaction.commit();
         } catch (SQLException error) {
             if (transaction != null) {
@@ -896,7 +492,8 @@ public final class ConversationRepository {
             transaction = new WriteTransaction(this.database);
             Connection connection = transaction.connection();
             HashMap<UUID, Long> nextSequences = this.loadNextSequences(connection, messages);
-            BatchWriter writer = new BatchWriter(connection);
+            ConversationSearch.BatchWriter writer =
+                new ConversationSearch.BatchWriter(connection);
             try {
                 for (int index = 0; index < messages.size(); index++) {
                     ChatMessage message = messages.get(index);
@@ -910,7 +507,8 @@ public final class ConversationRepository {
                     writer.touchConversation(message);
                     writer.removePostings(documentId);
                     writer.mergeDocument(message, documentId);
-                    List<IndexTerm> terms = this.indexTokens(message.getText());
+                    List<ConversationSearch.IndexTerm> terms =
+                        ConversationSearch.indexTokens(message.getText());
                     for (int termIndex = 0; termIndex < terms.size(); termIndex++) {
                         byte[] termId = writer.termId(terms.get(termIndex).getTerm());
                         writer.addPosting(termId, documentId,
@@ -1055,252 +653,8 @@ public final class ConversationRepository {
         return records;
     }
 
-    public int searchCount(String query) {
-        List<String> terms = this.tokens(query);
-        if (terms.size() == 0) {
-            return 0;
-        }
-        String sql = "SELECT COUNT(*) FROM (" + this.matchSql(terms.size()) + ")";
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection, sql);
-            try {
-                this.setSearchParameters(statement, terms, 1);
-                statement.setInt(terms.size() + 1, terms.size());
-                ResultSet result = statement.executeQuery();
-                if (result.next()) {
-                    return result.getInt(1);
-                }
-            } finally {
-                statement.close();
-            }
-            return 0;
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not count search results", error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-    }
 
-    public List<ChatMessage> search(String query, int limit, int offset) {
-        ArrayList<ChatMessage> messages = new ArrayList<ChatMessage>();
-        List<String> terms = this.tokens(query);
-        if (terms.size() == 0 || limit <= 0) {
-            return messages;
-        }
-        String sql = "SELECT id, conversation_id, sequence_no, parent_message_id, role, text, "
-                + "content_version, content_json, created_at, model_id, provider_account_id, "
-                + "prompt_tokens, completion_tokens, cached_tokens, latency_millis, finish_reason "
-                + "FROM messages m "
-                + "WHERE m.id IN (" + this.matchSql(terms.size()) + ") "
-                + "ORDER BY m.created_at DESC, m.sequence_no DESC LIMIT ? OFFSET ?";
-        Connection connection = null;
-        try {
-            connection = this.database.connection();
-            PreparedStatement statement = JdbcSupport.prepare(connection, sql);
-            try {
-                this.setSearchParameters(statement, terms, 1);
-                statement.setInt(terms.size() + 1, terms.size());
-                statement.setInt(terms.size() + 2, limit);
-                statement.setInt(terms.size() + 3, Math.max(offset, 0));
-                ResultSet result = statement.executeQuery();
-                while (result.next()) {
-                    messages.add(this.readMessage(result));
-                }
-            } finally {
-                statement.close();
-            }
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not search messages", error);
-        } finally {
-            this.closeQuietly(connection);
-        }
-        return messages;
-    }
-
-    public void indexMessage(ChatMessage message) {
-        WriteTransaction transaction = null;
-        try {
-            transaction = new WriteTransaction(this.database);
-            this.index(transaction.connection(), message);
-            transaction.commit();
-        } catch (SQLException error) {
-            if (transaction != null) {
-                transaction.rollback();
-            }
-            throw new IllegalStateException("Could not index message " + message.getId(), error);
-        } finally {
-            if (transaction != null) {
-                transaction.close();
-            }
-        }
-    }
-
-    private void index(Connection connection, ChatMessage message) throws SQLException {
-        byte[] documentId = StorageIds.toBytes(message.getId());
-        this.executeWithId(connection, "DELETE FROM search_postings WHERE document_id = ?", message.getId());
-
-        PreparedStatement document = JdbcSupport.prepare(connection,
-                "MERGE INTO search_documents (id, document_type, conversation_id, message_id, title, "
-                + "created_at) KEY(id) VALUES (?, 'message', ?, ?, NULL, ?)");
-        try {
-            document.setBytes(1, documentId);
-            document.setBytes(2, StorageIds.toBytes(message.getConversationId()));
-            document.setBytes(3, documentId);
-            document.setLong(4, message.getCreatedAt());
-            document.executeUpdate();
-        } finally {
-            document.close();
-        }
-
-        List<IndexTerm> terms = this.indexTokens(message.getText());
-        PreparedStatement lookup = JdbcSupport.prepare(connection,
-                "SELECT id FROM search_terms WHERE term = ?");
-        PreparedStatement insert = JdbcSupport.prepare(connection,
-                "INSERT INTO search_terms (id, term) VALUES (?, ?)");
-        PreparedStatement posting = JdbcSupport.prepare(connection,
-                "MERGE INTO search_postings (term_id, document_id, position) "
-                + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
-        HashMap<String, byte[]> termIds = new HashMap<String, byte[]>();
-        try {
-            for (int index = 0; index < terms.size(); index++) {
-                String term = terms.get(index).getTerm();
-                byte[] termId = termIds.get(term);
-                if (termId == null) {
-                    lookup.setString(1, term);
-                    ResultSet result = lookup.executeQuery();
-                    if (result.next()) {
-                        termId = result.getBytes(1);
-                    }
-                    result.close();
-                    if (termId == null) {
-                        termId = StorageIds.toBytes(UUID.randomUUID());
-                        insert.setBytes(1, termId);
-                        insert.setString(2, term);
-                        // Executed immediately so a later term in this transaction can find it.
-                        insert.executeUpdate();
-                    }
-                    termIds.put(term, termId);
-                }
-                posting.setBytes(1, termId);
-                posting.setBytes(2, documentId);
-                posting.setInt(3, terms.get(index).getPosition());
-                posting.executeUpdate();
-            }
-        } finally {
-            closeQuietly(lookup);
-            closeQuietly(insert);
-            closeQuietly(posting);
-        }
-    }
-
-    private String matchSql(int termCount) {
-        StringBuilder placeholders = new StringBuilder();
-        for (int index = 0; index < termCount; index++) {
-            if (index > 0) {
-                placeholders.append(", ");
-            }
-            placeholders.append('?');
-        }
-        return "SELECT p.document_id FROM search_postings p "
-                + "JOIN search_terms t ON t.id = p.term_id "
-                + "WHERE t.term IN (" + placeholders.toString() + ") "
-                + "GROUP BY p.document_id "
-                + "HAVING COUNT(DISTINCT p.term_id) = ?";
-    }
-
-    private void setSearchParameters(PreparedStatement statement, List<String> terms, int start)
-            throws SQLException {
-        for (int index = 0; index < terms.size(); index++) {
-            statement.setString(start + index, terms.get(index));
-        }
-    }
-
-    private List<String> tokens(String text) {
-        ArrayList<String> terms = new ArrayList<String>();
-        String normalized = normalize(text);
-        Set<String> unique = new HashSet<String>();
-        int start = -1;
-        for (int index = 0; index <= normalized.length(); index++) {
-            boolean wordCharacter = index < normalized.length()
-                    && Character.isLetterOrDigit(normalized.charAt(index));
-            if (wordCharacter && start < 0) {
-                start = index;
-            } else if (!wordCharacter && start >= 0) {
-                String term = normalized.substring(start, index);
-                if (term.length() >= MIN_TERM_LENGTH && !unique.contains(term)) {
-                    unique.add(term);
-                    terms.add(term);
-                }
-                start = -1;
-            }
-        }
-        return terms;
-    }
-
-    /** Folds accents and case so indexed terms and query terms use the same alphabet. */
-    private String normalize(String value) {
-        if (value == null) {
-            return "";
-        }
-        String decomposed = Normalizer.normalize(value, Normalizer.Form.NFKD);
-        StringBuilder builder = new StringBuilder(decomposed.length());
-        for (int index = 0; index < decomposed.length(); index++) {
-            char current = decomposed.charAt(index);
-            int type = Character.getType(current);
-            if (type != Character.NON_SPACING_MARK && type != Character.COMBINING_SPACING_MARK
-                    && type != Character.ENCLOSING_MARK) {
-                builder.append(current);
-            }
-        }
-        return builder.toString().toLowerCase(Locale.ROOT);
-    }
-
-    /** One posting per token occurrence; the position supports phrase queries and TF scoring. */
-    private List<IndexTerm> indexTokens(String text) {
-        ArrayList<IndexTerm> spans = new ArrayList<IndexTerm>();
-        String normalized = normalize(text);
-        int start = -1;
-        int position = 0;
-        for (int index = 0; index <= normalized.length(); index++) {
-            boolean wordCharacter = index < normalized.length()
-                    && Character.isLetterOrDigit(normalized.charAt(index));
-            if (wordCharacter && start < 0) {
-                start = index;
-            } else if (!wordCharacter && start >= 0) {
-                String term = normalized.substring(start, index);
-                // Why: the query path drops short terms, so indexing them would only
-                // create postings that can never match.
-                if (term.length() >= MIN_TERM_LENGTH) {
-                    spans.add(new IndexTerm(term, position++));
-                }
-                start = -1;
-            }
-        }
-        return spans;
-    }
-
-    private static class IndexTerm {
-
-        private final String term;
-        private final int position;
-
-        IndexTerm(String termValue, int positionValue) {
-            this.term = termValue;
-            this.position = positionValue;
-        }
-
-        String getTerm() {
-            return term;
-        }
-
-        int getPosition() {
-            return position;
-        }
-    }
-
-    private void executeWithId(Connection connection, String sql, UUID id) throws SQLException {
+    void executeWithId(Connection connection, String sql, UUID id) throws SQLException {
         PreparedStatement statement = JdbcSupport.prepare(connection, sql);
         try {
             statement.setBytes(1, StorageIds.toBytes(id));
@@ -1310,7 +664,7 @@ public final class ConversationRepository {
         }
     }
 
-    private void executeWithLong(Connection connection, String sql, long value, byte[] id)
+    void executeWithLong(Connection connection, String sql, long value, byte[] id)
             throws SQLException {
         PreparedStatement statement = JdbcSupport.prepare(connection, sql);
         try {
@@ -1322,7 +676,7 @@ public final class ConversationRepository {
         }
     }
 
-    private Conversation readConversation(ResultSet result) throws SQLException {
+    Conversation readConversation(ResultSet result) throws SQLException {
         Conversation conversation = new Conversation();
         conversation.setId(StorageIds.fromBytes(result.getBytes("id")));
         conversation.setMode(result.getString("mode"));
@@ -1335,7 +689,7 @@ public final class ConversationRepository {
         return conversation;
     }
 
-    private ChatMessage readMessage(ResultSet result) throws SQLException {
+    ChatMessage readMessage(ResultSet result) throws SQLException {
         ChatMessage message = new ChatMessage();
         message.setId(StorageIds.fromBytes(result.getBytes("id")));
         message.setConversationId(StorageIds.fromBytes(result.getBytes("conversation_id")));
@@ -1373,7 +727,7 @@ public final class ConversationRepository {
     }
 
     /** Keeps a metadata string inside its column: null reads as unknown, long values truncate. */
-    private static String bounded(String value, int maxChars) {
+    static String bounded(String value, int maxChars) {
         if (value == null) {
             return "";
         }
@@ -1383,7 +737,7 @@ public final class ConversationRepository {
         return value.substring(0, maxChars);
     }
 
-    private void closeQuietly(Connection connection) {
+    void closeQuietly(Connection connection) {
         if (connection != null) {
             try {
                 connection.close();
@@ -1393,139 +747,13 @@ public final class ConversationRepository {
         }
     }
 
-    private static void closeQuietly(PreparedStatement statement) {
+    static void closeQuietly(PreparedStatement statement) {
         if (statement != null) {
             try {
                 statement.close();
             } catch (SQLException ignored) {
                 // A failed close must not hide the original repository error.
             }
-        }
-    }
-
-    /** Reuses one prepared statement per statement shape across every message in a batch. */
-    private static final class BatchWriter {
-
-        private final PreparedStatement messageInsert;
-        private final PreparedStatement conversationUpdate;
-        private final PreparedStatement postingDelete;
-        private final PreparedStatement documentMerge;
-        private final PreparedStatement termLookup;
-        private final PreparedStatement termInsert;
-        private final PreparedStatement postingMerge;
-        private final HashMap<String, byte[]> termIds;
-
-        BatchWriter(Connection connection) throws SQLException {
-            this.messageInsert = JdbcSupport.prepare(connection,
-                    "MERGE INTO messages (id, conversation_id, sequence_no, parent_message_id, role, "
-                    + "text, content_version, content_json, created_at, model_id, provider_account_id, "
-                    + "prompt_tokens, completion_tokens, cached_tokens, latency_millis, finish_reason) "
-                    + "KEY(id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            this.conversationUpdate = JdbcSupport.prepare(connection,
-                    "UPDATE conversations SET updated_at = ? WHERE id = ?");
-            this.postingDelete = JdbcSupport.prepare(connection,
-                    "DELETE FROM search_postings WHERE document_id = ?");
-            this.documentMerge = JdbcSupport.prepare(connection,
-                    "MERGE INTO search_documents (id, document_type, conversation_id, message_id, title, "
-                    + "created_at) KEY(id) VALUES (?, 'message', ?, ?, NULL, ?)");
-            this.termLookup = JdbcSupport.prepare(connection,
-                    "SELECT id FROM search_terms WHERE term = ?");
-            this.termInsert = JdbcSupport.prepare(connection,
-                    "INSERT INTO search_terms (id, term) VALUES (?, ?)");
-            this.postingMerge = JdbcSupport.prepare(connection,
-                    "MERGE INTO search_postings (term_id, document_id, position) "
-                    + "KEY(term_id, document_id, position) VALUES (?, ?, ?)");
-            this.termIds = new HashMap<String, byte[]>();
-        }
-
-        void addMessage(ChatMessage message, long sequence) throws SQLException {
-            this.messageInsert.setBytes(1, StorageIds.toBytes(message.getId()));
-            this.messageInsert.setBytes(2, StorageIds.toBytes(message.getConversationId()));
-            this.messageInsert.setLong(3, sequence);
-            this.messageInsert.setBytes(4, StorageIds.toBytes(message.getParentMessageId()));
-            this.messageInsert.setString(5, message.getRole());
-            this.messageInsert.setString(6, message.getText());
-            this.messageInsert.setInt(7, message.getContentVersion());
-            this.messageInsert.setString(8, message.getContentJson());
-            this.messageInsert.setLong(9, message.getCreatedAt());
-            this.messageInsert.setString(10, bounded(message.getModelId(), MAX_MODEL_ID_CHARS));
-            this.messageInsert.setString(11,
-                bounded(message.getProviderAccountId(), MAX_PROVIDER_ACCOUNT_CHARS));
-            this.messageInsert.setLong(12, message.getPromptTokens());
-            this.messageInsert.setLong(13, message.getCompletionTokens());
-            this.messageInsert.setLong(14, message.getCachedTokens());
-            this.messageInsert.setLong(15, message.getLatencyMillis());
-            this.messageInsert.setString(16,
-                bounded(message.getFinishReason(), MAX_FINISH_REASON_CHARS));
-            this.messageInsert.addBatch();
-        }
-
-        void touchConversation(ChatMessage message) throws SQLException {
-            this.conversationUpdate.setLong(1, message.getCreatedAt());
-            this.conversationUpdate.setBytes(2, StorageIds.toBytes(message.getConversationId()));
-            this.conversationUpdate.addBatch();
-        }
-
-        void removePostings(byte[] documentId) throws SQLException {
-            this.postingDelete.setBytes(1, documentId);
-            this.postingDelete.addBatch();
-        }
-
-        void mergeDocument(ChatMessage message, byte[] documentId) throws SQLException {
-            this.documentMerge.setBytes(1, documentId);
-            this.documentMerge.setBytes(2, StorageIds.toBytes(message.getConversationId()));
-            this.documentMerge.setBytes(3, documentId);
-            this.documentMerge.setLong(4, message.getCreatedAt());
-            this.documentMerge.addBatch();
-        }
-
-        /** Caches term identifiers because batched inserts are not visible to later lookups. */
-        byte[] termId(String term) throws SQLException {
-            byte[] cached = this.termIds.get(term);
-            if (cached != null) {
-                return cached;
-            }
-            this.termLookup.setString(1, term);
-            ResultSet result = this.termLookup.executeQuery();
-            byte[] found = null;
-            if (result.next()) {
-                found = result.getBytes(1);
-            }
-            result.close();
-            if (found == null) {
-                found = StorageIds.toBytes(UUID.randomUUID());
-                this.termInsert.setBytes(1, found);
-                this.termInsert.setString(2, term);
-                this.termInsert.addBatch();
-            }
-            this.termIds.put(term, found);
-            return found;
-        }
-
-        void addPosting(byte[] termId, byte[] documentId, int position) throws SQLException {
-            this.postingMerge.setBytes(1, termId);
-            this.postingMerge.setBytes(2, documentId);
-            this.postingMerge.setInt(3, position);
-            this.postingMerge.addBatch();
-        }
-
-        void execute() throws SQLException {
-            this.messageInsert.executeBatch();
-            this.conversationUpdate.executeBatch();
-            this.postingDelete.executeBatch();
-            this.documentMerge.executeBatch();
-            this.termInsert.executeBatch();
-            this.postingMerge.executeBatch();
-        }
-
-        void close() {
-            closeQuietly(this.messageInsert);
-            closeQuietly(this.conversationUpdate);
-            closeQuietly(this.postingDelete);
-            closeQuietly(this.documentMerge);
-            closeQuietly(this.termLookup);
-            closeQuietly(this.termInsert);
-            closeQuietly(this.postingMerge);
         }
     }
 }

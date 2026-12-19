@@ -21,12 +21,12 @@ public final class Ids {
 
     public static UUID parse(String value) {
         if (value == null || value.length() == 0) {
-            return null;
+            return null; // why: an absent id has no value
         }
         try {
             return UUID.fromString(value);
         } catch (IllegalArgumentException error) {
-            return null;
+            return null; // why: a malformed id is treated as absent
         }
     }
 }

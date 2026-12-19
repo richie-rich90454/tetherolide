@@ -28,7 +28,7 @@ final class StructuredTextStream {
         }
         if (!started) {
             if (!StructuredOutput.opensJson(fragment)) {
-                return null;
+                return null; // why: the fragment does not open JSON
             }
             started = true;
         }

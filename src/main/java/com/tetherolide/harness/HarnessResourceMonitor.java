@@ -110,7 +110,7 @@ public final class HarnessResourceMonitor {
     public HarnessResourceUsage usage(String sessionId) {
         SessionUsage usage = find(sessionId);
         if (usage == null) {
-            return null;
+            return null; // why: no usage is tracked for an unknown session
         }
         long elapsed;
         long cpu;
@@ -155,7 +155,7 @@ public final class HarnessResourceMonitor {
 
     private SessionUsage find(String sessionId) {
         if (sessionId == null) {
-            return null;
+            return null; // why: an absent id matches nothing
         }
         synchronized (sessions) {
             return sessions.get(sessionId);

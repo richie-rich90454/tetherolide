@@ -48,12 +48,12 @@ public class AgentPlanner {
 
     private AgentPlan parseModelPlan(String modelText, int cap) {
         if (modelText == null || modelText.length() == 0) {
-            return null;
+            return null; // why: empty model text has no plan
         }
         int stepsStart = AgentJson.arrayStart(modelText, "steps");
         ArrayList<String> objects = AgentJson.objectsBetween(modelText, stepsStart);
         if (objects.size() == 0) {
-            return null;
+            return null; // why: no step objects were found
         }
         AgentPlan plan = new AgentPlan();
         plan.setSource(PLAN_SOURCE_MODEL);
@@ -63,7 +63,7 @@ public class AgentPlanner {
             String id = AgentJson.field(object, "id");
             String description = AgentJson.field(object, "description");
             if (id.length() == 0 || description.length() == 0 || ids.contains(id)) {
-                return null;
+                return null; // why: a missing field or duplicate id invalidates the plan
             }
             ids.add(id);
             PlanStep step = new PlanStep();
@@ -77,7 +77,7 @@ public class AgentPlanner {
         }
         pruneDependencies(plan, ids);
         if (!isAcyclic(plan)) {
-            return null;
+            return null; // why: a cyclic plan is rejected
         }
         return plan;
     }

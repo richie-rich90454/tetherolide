@@ -111,7 +111,7 @@ public final class DatabaseEncryption {
     public static DatabaseEncryption read(Path dataDirectory) {
         Path file = dataDirectory.resolve(FILE_NAME);
         if (!Files.isRegularFile(file)) {
-            return null;
+            return null; // why: no encryption marker file
         }
         String json;
         try {

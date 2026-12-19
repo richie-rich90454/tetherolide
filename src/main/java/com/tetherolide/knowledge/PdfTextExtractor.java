@@ -124,7 +124,7 @@ public final class PdfTextExtractor {
         }
         int end = body.indexOf("endstream", start);
         if (end < 0) {
-            return null;
+            return null; // why: a stream without an end marker is unreadable
         }
         if (end > start && body.charAt(end - 1) == '\n') {
             end--;
@@ -153,7 +153,7 @@ public final class PdfTextExtractor {
     private byte[] inflate(byte[] compressed) {
         int remaining = MAX_DECODED_BYTES - this.decodedBytes;
         if (remaining <= 0) {
-            return null;
+            return null; // why: the decoded-byte budget is spent
         }
         Inflater inflater = new Inflater();
         inflater.setInput(compressed);
@@ -174,7 +174,7 @@ public final class PdfTextExtractor {
                 }
             }
         } catch (DataFormatException error) {
-            return null;
+            return null; // why: malformed compressed data is unreadable
         } finally {
             inflater.end();
         }
@@ -279,41 +279,11 @@ public final class PdfTextExtractor {
             return index;
         }
         char current = content.charAt(index);
-        if (current == 'n') {
-            value.append('\n');
-            return index + 1;
-        }
-        if (current == 'r') {
-            value.append('\r');
-            return index + 1;
-        }
-        if (current == 't') {
-            value.append('\t');
-            return index + 1;
-        }
-        if (current == 'b') {
-            value.append('\b');
-            return index + 1;
-        }
-        if (current == 'f') {
-            value.append('\f');
-            return index + 1;
-        }
-        if (current == '(' || current == ')' || current == '\\') {
-            value.append(current);
+        if (appendSimpleEscape(current, value)) {
             return index + 1;
         }
         if (current >= '0' && current <= '7') {
-            int result = 0;
-            int digits = 0;
-            while (digits < 3 && index < content.length()
-                    && content.charAt(index) >= '0' && content.charAt(index) <= '7') {
-                result = result * 8 + (content.charAt(index) - '0');
-                index++;
-                digits++;
-            }
-            value.append((char) result);
-            return index;
+            return appendOctal(content, index, value);
         }
         if (current == '\r') {
             return index + 1 < content.length() && content.charAt(index + 1) == '\n'
@@ -324,6 +294,38 @@ public final class PdfTextExtractor {
         }
         value.append(current);
         return index + 1;
+    }
+
+    private static boolean appendSimpleEscape(char current, StringBuilder value) {
+        if (current == 'n') {
+            value.append('\n');
+        } else if (current == 'r') {
+            value.append('\r');
+        } else if (current == 't') {
+            value.append('\t');
+        } else if (current == 'b') {
+            value.append('\b');
+        } else if (current == 'f') {
+            value.append('\f');
+        } else if (current == '(' || current == ')' || current == '\\') {
+            value.append(current);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private static int appendOctal(String content, int index, StringBuilder value) {
+        int result = 0;
+        int digits = 0;
+        while (digits < 3 && index < content.length()
+                && content.charAt(index) >= '0' && content.charAt(index) <= '7') {
+            result = result * 8 + (content.charAt(index) - '0');
+            index++;
+            digits++;
+        }
+        value.append((char) result);
+        return index;
     }
 
     private static StringSpan hexString(String content, int open) {

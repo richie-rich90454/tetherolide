@@ -35,26 +35,26 @@ public final class McpManager {
     private static final int MAX_FIELD_CHARS = 512;
     private static final int MAX_ID_CHARS = 64;
     private static final int MAX_INPUT_SCHEMA_CHARS = 16384;
-    private static final int MAX_PAGES = 16;
-    private static final int MAX_LIST_REPLY_CHARS = 256 * 1024;
+    static final int MAX_PAGES = 16;
+    static final int MAX_LIST_REPLY_CHARS = 256 * 1024;
     private static final int MAX_RESOURCE_CHARS = 256 * 1024;
     private static final int MAX_PROMPT_CHARS = 128 * 1024;
     private static final int MAX_URI_CHARS = 2048;
     private static final int MAX_PROMPT_NAME_CHARS = 128;
     private static final int MAX_PROMPT_ARGS_CHARS = 8192;
-    private static final int MAX_SUBSCRIPTIONS = 64;
-    private static final int MAX_RECONNECT_ATTEMPTS = 3;
-    private static final long INITIAL_BACKOFF_MS = 100L;
-    private static final long MAX_BACKOFF_MS = 1000L;
+    static final int MAX_SUBSCRIPTIONS = 64;
+    static final int MAX_RECONNECT_ATTEMPTS = 3;
+    static final long INITIAL_BACKOFF_MS = 100L;
+    static final long MAX_BACKOFF_MS = 1000L;
     private static final int REFRESH_QUEUE_CAPACITY = 64;
     private static final String FALLBACK_SCHEMA = "{\"type\":\"object\"}";
 
     private final Path configPath;
     private final ToolRegistry registry;
-    private final TokenSource tokenSource;
+    final TokenSource tokenSource;
     private final ArrayList<McpConnection> connections = new ArrayList<McpConnection>();
-    private final LinkedHashMap<String, ManagedServer> servers =
-        new LinkedHashMap<String, ManagedServer>();
+    private final LinkedHashMap<String, McpServerSession> servers =
+        new LinkedHashMap<String, McpServerSession>();
     private final LinkedHashMap<String, ArrayList<String>> ownedTools =
         new LinkedHashMap<String, ArrayList<String>>();
     private ThreadPoolExecutor refreshExecutor;
@@ -98,8 +98,8 @@ public final class McpManager {
             if (!config.isEnabled() || !hasTarget(config)) {
                 continue;
             }
-            ManagedServer server = new ManagedServer(config);
-            ManagedServer previous;
+            McpServerSession server = new McpServerSession(this, config);
+            McpServerSession previous;
             synchronized (servers) {
                 previous = servers.put(config.getId(), server);
             }
@@ -112,9 +112,9 @@ public final class McpManager {
     }
 
     public void stop() {
-        ArrayList<ManagedServer> all;
+        ArrayList<McpServerSession> all;
         synchronized (servers) {
-            all = new ArrayList<ManagedServer>(servers.values());
+            all = new ArrayList<McpServerSession>(servers.values());
             servers.clear();
         }
         for (int index = 0; index < all.size(); index++) {
@@ -147,9 +147,9 @@ public final class McpManager {
     /** Snapshot of every known server; never performs network work. */
     public List<McpServerStatus> servers() {
         ArrayList<McpServerStatus> result = new ArrayList<McpServerStatus>();
-        ArrayList<ManagedServer> snapshot;
+        ArrayList<McpServerSession> snapshot;
         synchronized (servers) {
-            snapshot = new ArrayList<ManagedServer>(servers.values());
+            snapshot = new ArrayList<McpServerSession>(servers.values());
         }
         for (int index = 0; index < snapshot.size(); index++) {
             result.add(snapshot.get(index).status());
@@ -158,7 +158,7 @@ public final class McpManager {
     }
 
     public McpServerStatus serverStatus(String id) {
-        ManagedServer server = findServer(id);
+        McpServerSession server = findServer(id);
         return server == null ? null : server.status();
     }
 
@@ -193,7 +193,7 @@ public final class McpManager {
                 return false;
             }
         }
-        ManagedServer server;
+        McpServerSession server;
         synchronized (servers) {
             server = servers.remove(id);
         }
@@ -237,7 +237,7 @@ public final class McpManager {
     /** Reads one resource through a live server, returning the raw JSON result. */
     public String readResource(String serverId, String uriValue) throws IOException {
         String uri = validateResourceUri(uriValue);
-        ManagedServer server = requireServer(serverId);
+        McpServerSession server = requireServer(serverId);
         String params = "{\"uri\":" + McpJson.quote(uri) + "}";
         String result = server.request("resources/read", params, 30);
         if (result.length() > MAX_RESOURCE_CHARS) {
@@ -251,7 +251,7 @@ public final class McpManager {
             throws IOException {
         String name = validatePromptName(nameValue);
         String arguments = validatePromptArguments(argumentsValue);
-        ManagedServer server = requireServer(serverId);
+        McpServerSession server = requireServer(serverId);
         String params = "{\"name\":" + McpJson.quote(name)
             + ",\"arguments\":" + arguments + "}";
         String result = server.request("prompts/get", params, 30);
@@ -274,7 +274,7 @@ public final class McpManager {
 
     /** Explicit user-driven reconnect; resets the bounded automatic retry budget. */
     public boolean reconnect(String serverId) {
-        ManagedServer server = findServer(serverId);
+        McpServerSession server = findServer(serverId);
         if (server == null) {
             return false;
         }
@@ -283,7 +283,7 @@ public final class McpManager {
 
     /** Applies list_changed notifications immediately on the calling thread. */
     public void refreshDiscovery(String serverId) {
-        ManagedServer server = findServer(serverId);
+        McpServerSession server = findServer(serverId);
         if (server != null) {
             server.applyPendingRefreshes();
         }
@@ -293,7 +293,7 @@ public final class McpManager {
      * Atomically swaps one server's tools: old names are removed before new ones
      * are registered, so reconnect and refresh never leave stale entries.
      */
-    private void replaceOwnedTools(String serverId, ArrayList<Tool> tools) {
+    void replaceOwnedTools(String serverId, ArrayList<Tool> tools) {
         synchronized (ownedTools) {
             unregisterOwnedToolsLocked(serverId);
             ArrayList<String> names = new ArrayList<String>();
@@ -306,7 +306,7 @@ public final class McpManager {
         }
     }
 
-    private int unregisterOwnedTools(String serverId) {
+    int unregisterOwnedTools(String serverId) {
         synchronized (ownedTools) {
             return unregisterOwnedToolsLocked(serverId);
         }
@@ -323,24 +323,24 @@ public final class McpManager {
         return names.size();
     }
 
-    private ManagedServer findServer(String id) {
+    private McpServerSession findServer(String id) {
         if (id == null) {
-            return null;
+            return null; // why: an absent id matches no server
         }
         synchronized (servers) {
             return servers.get(id);
         }
     }
 
-    private ManagedServer requireServer(String id) throws IOException {
-        ManagedServer server = findServer(id);
+    private McpServerSession requireServer(String id) throws IOException {
+        McpServerSession server = findServer(id);
         if (server == null) {
             throw new IOException("Unknown MCP server: " + (id == null ? "" : id));
         }
         return server;
     }
 
-    private static boolean isRemote(McpServerConfig config) {
+    static boolean isRemote(McpServerConfig config) {
         return "http".equals(config.getTransport()) || "sse".equals(config.getTransport());
     }
 
@@ -489,7 +489,7 @@ public final class McpManager {
         return true;
     }
 
-    private static HttpMcpConfig httpConfig(McpServerConfig config) {
+    static HttpMcpConfig httpConfig(McpServerConfig config) {
         HttpMcpConfig result = new HttpMcpConfig();
         result.setEndpoint(config.getEndpoint());
         result.setTokenReference(config.getTokenReference());
@@ -564,7 +564,7 @@ public final class McpManager {
             new RefreshThreadFactory(), new ThreadPoolExecutor.DiscardPolicy());
     }
 
-    private void scheduleRefresh(ManagedServer server) {
+    void scheduleRefresh(McpServerSession server) {
         ThreadPoolExecutor executor;
         synchronized (this) {
             executor = refreshExecutor;
@@ -579,13 +579,13 @@ public final class McpManager {
         }
     }
 
-    private void addConnection(McpConnection connection) {
+    void addConnection(McpConnection connection) {
         synchronized (connections) {
             connections.add(connection);
         }
     }
 
-    private void removeConnection(McpConnection connection) {
+    void removeConnection(McpConnection connection) {
         synchronized (connections) {
             connections.remove(connection);
         }
@@ -593,9 +593,9 @@ public final class McpManager {
 
     private static final class RefreshTask implements Runnable {
 
-        private final ManagedServer server;
+        private final McpServerSession server;
 
-        RefreshTask(ManagedServer value) {
+        RefreshTask(McpServerSession value) {
             this.server = value;
         }
 
@@ -618,494 +618,8 @@ public final class McpManager {
 
     // ---- per-server session ----
 
-    private final class ManagedServer implements McpEndpoint {
 
-        private final McpServerConfig config;
-        private final SessionNotifications notifications;
-        private volatile McpEndpoint connection;
-        private volatile String lastError = "";
-        private volatile String lastNotificationRaw = "";
-        private volatile List<McpToolInfo> tools = new ArrayList<McpToolInfo>();
-        private volatile List<McpResourceInfo> resources = new ArrayList<McpResourceInfo>();
-        private volatile List<McpResourceTemplateInfo> templates =
-            new ArrayList<McpResourceTemplateInfo>();
-        private volatile List<McpPromptInfo> prompts = new ArrayList<McpPromptInfo>();
-        private volatile List<String> subscribedUris = new ArrayList<String>();
-        private volatile boolean toolsDirty;
-        private volatile boolean resourcesDirty;
-        private volatile boolean promptsDirty;
-        private volatile boolean closed;
-        private volatile boolean recoveryExhausted;
-
-        ManagedServer(McpServerConfig value) {
-            this.config = value;
-            this.notifications = new SessionNotifications(this);
-        }
-
-        synchronized int connectAndDiscover() {
-            synchronized (this) {
-                if (closed) {
-                    return 0;
-                }
-                try {
-                    McpEndpoint fresh = openConnection();
-                    replaceConnection(fresh);
-                    int count = discover(fresh);
-                    recoveryExhausted = false;
-                    lastError = "";
-                    return count;
-                } catch (Exception error) {
-                    lastError = safeError(error);
-                    closeConnectionOnly();
-                    return 0;
-                }
-            }
-        }
-
-        public String request(String method, String paramsJson, int timeoutSeconds)
-                throws IOException {
-            applyPendingRefreshes();
-            McpEndpoint current = connection;
-            if (current == null || !current.isConnected()) {
-                recover("the connection is not open");
-                current = connection;
-            }
-            if (current == null) {
-                throw new IOException("MCP server '" + config.getId() + "' is not connected");
-            }
-            try {
-                return current.request(method, paramsJson, timeoutSeconds);
-            } catch (IOException error) {
-                if (current.isConnected()) {
-                    throw error;
-                }
-                recover("the connection was lost");
-                McpEndpoint retry = connection;
-                if (retry == null) {
-                    throw new IOException(
-                        "MCP server '" + config.getId() + "' is not connected");
-                }
-                return retry.request(method, paramsJson, timeoutSeconds);
-            }
-        }
-
-        public boolean isConnected() {
-            McpEndpoint current = connection;
-            return !closed && current != null && current.isConnected();
-        }
-
-        public String getNegotiatedVersion() {
-            McpEndpoint current = connection;
-            return current == null ? "" : current.getNegotiatedVersion();
-        }
-
-        public String getCapabilitiesJson() {
-            McpEndpoint current = connection;
-            return current == null ? "{}" : current.getCapabilitiesJson();
-        }
-
-        public void close() {
-            closed = true;
-            closeConnectionOnly();
-            unregisterOwnedTools(config.getId());
-        }
-
-        boolean reconnectNow() {
-            synchronized (this) {
-                recoveryExhausted = false;
-            }
-            try {
-                recover("manual reconnect");
-                return true;
-            } catch (IOException error) {
-                lastError = safeError(error);
-                return false;
-            }
-        }
-
-        void applyPendingRefreshes() {
-            synchronized (this) {
-                if (closed) {
-                    return;
-                }
-                McpEndpoint current = connection;
-                if (current == null) {
-                    return;
-                }
-                boolean wantTools = toolsDirty;
-                boolean wantResources = resourcesDirty;
-                boolean wantPrompts = promptsDirty;
-                toolsDirty = false;
-                resourcesDirty = false;
-                promptsDirty = false;
-                try {
-                    if (wantTools) {
-                        tools = new ArrayList<McpToolInfo>();
-                        unregisterOwnedTools(config.getId());
-                        registerTools(discoverTools(current));
-                    }
-                    if (wantResources) {
-                        resources = listResources(current);
-                        templates = listTemplates(current);
-                    }
-                    if (wantPrompts) {
-                        prompts = listPrompts(current);
-                    }
-                } catch (Exception error) {
-                    lastError = safeError(error);
-                    if (wantTools) {
-                        toolsDirty = true;
-                    }
-                    if (wantResources) {
-                        resourcesDirty = true;
-                    }
-                    if (wantPrompts) {
-                        promptsDirty = true;
-                    }
-                }
-            }
-        }
-
-        boolean subscribe(String uri) throws IOException {
-            McpEndpoint current = connection;
-            if (current == null || !current.isConnected()) {
-                throw new IOException("MCP server '" + config.getId() + "' is not connected");
-            }
-            if (!declaresSubscribe(current.getCapabilitiesJson())) {
-                throw new IOException("MCP server '" + config.getId()
-                    + "' does not advertise resource subscriptions");
-            }
-            List<String> currentUris = subscribedUris;
-            if (currentUris.contains(uri)) {
-                return true;
-            }
-            if (currentUris.size() >= MAX_SUBSCRIPTIONS) {
-                throw new IOException("MCP subscription limit reached");
-            }
-            current.request("resources/subscribe", "{\"uri\":" + McpJson.quote(uri) + "}", 20);
-            ArrayList<String> updated = new ArrayList<String>(currentUris);
-            updated.add(uri);
-            subscribedUris = updated;
-            return true;
-        }
-
-        boolean unsubscribe(String uri) throws IOException {
-            McpEndpoint current = connection;
-            if (current == null || !current.isConnected()) {
-                throw new IOException("MCP server '" + config.getId() + "' is not connected");
-            }
-            List<String> currentUris = subscribedUris;
-            if (!currentUris.contains(uri)) {
-                return false;
-            }
-            current.request("resources/unsubscribe", "{\"uri\":" + McpJson.quote(uri) + "}", 20);
-            ArrayList<String> updated = new ArrayList<String>(currentUris);
-            updated.remove(uri);
-            subscribedUris = updated;
-            return true;
-        }
-
-        McpServerStatus status() {
-            McpServerStatus result = new McpServerStatus();
-            result.setId(config.getId());
-            result.setName(config.getName());
-            result.setTransport(config.getTransport());
-            McpEndpoint current = connection;
-            result.setConnected(!closed && current != null && current.isConnected());
-            result.setNegotiatedVersion(current == null ? "" : current.getNegotiatedVersion());
-            result.setLastError(lastError);
-            result.setLastNotification(lastNotificationRaw);
-            result.setTools(new ArrayList<McpToolInfo>(tools));
-            result.setResources(new ArrayList<McpResourceInfo>(resources));
-            result.setResourceTemplates(new ArrayList<McpResourceTemplateInfo>(templates));
-            result.setPrompts(new ArrayList<McpPromptInfo>(prompts));
-            return result;
-        }
-
-        void handleNotification(String method, String paramsJson) {
-            String params = paramsJson == null || paramsJson.length() == 0 ? "{}" : paramsJson;
-            lastNotificationRaw = "{\"method\":" + McpJson.quote(method)
-                + ",\"params\":" + params + "}";
-            if ("notifications/tools/list_changed".equals(method)) {
-                toolsDirty = true;
-                scheduleRefresh(this);
-            } else if ("notifications/resources/list_changed".equals(method)) {
-                resourcesDirty = true;
-                scheduleRefresh(this);
-            } else if ("notifications/prompts/list_changed".equals(method)) {
-                promptsDirty = true;
-                scheduleRefresh(this);
-            }
-        }
-
-        private McpEndpoint openConnection() throws IOException {
-            if (isRemote(config)) {
-                HttpMcpClient client = new HttpMcpClient(httpConfig(config), tokenSource);
-                client.setNotificationListener(notifications);
-                client.connect();
-                client.initialize();
-                return client;
-            }
-            McpClient client = new McpClient(config);
-            client.setNotificationListener(notifications);
-            client.connect();
-            return client;
-        }
-
-        private void replaceConnection(McpEndpoint fresh) {
-            McpEndpoint old = connection;
-            connection = fresh;
-            if (old != null && old != fresh) {
-                removeConnection(old);
-                old.close();
-            }
-            if (fresh != null) {
-                addConnection(fresh);
-            }
-        }
-
-        private void closeConnectionOnly() {
-            McpEndpoint current = connection;
-            connection = null;
-            if (current != null) {
-                removeConnection(current);
-                current.close();
-            }
-            // why: a dead connection must not keep serving tools under its old names
-            unregisterOwnedTools(config.getId());
-        }
-
-        private synchronized void recover(String reason) throws IOException {
-            if (closed) {
-                throw new IOException("MCP server '" + config.getId() + "' is closed");
-            }
-            if (recoveryExhausted) {
-                throw new IOException("MCP server '" + config.getId()
-                    + "' is unavailable after bounded reconnect attempts; reconnect manually");
-            }
-            lastError = reason;
-            long delay = INITIAL_BACKOFF_MS;
-            for (int attempt = 1; attempt <= MAX_RECONNECT_ATTEMPTS; attempt++) {
-                closeConnectionOnly();
-                try {
-                    McpEndpoint fresh = openConnection();
-                    replaceConnection(fresh);
-                    discover(fresh);
-                    recoveryExhausted = false;
-                    lastError = "";
-                    return;
-                } catch (Exception error) {
-                    lastError = safeError(error);
-                    closeConnectionOnly();
-                    if (attempt < MAX_RECONNECT_ATTEMPTS) {
-                        sleepBounded(delay);
-                    }
-                    delay = Math.min(delay * 2, MAX_BACKOFF_MS);
-                }
-            }
-            recoveryExhausted = true;
-            throw new IOException("MCP server '" + config.getId()
-                + "' could not be reconnected after " + MAX_RECONNECT_ATTEMPTS
-                + " attempts: " + lastError);
-        }
-
-        private void sleepBounded(long millis) throws IOException {
-            try {
-                Thread.sleep(millis);
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                throw new IOException("MCP reconnect interrupted");
-            }
-        }
-
-        private int discover(McpEndpoint endpoint) throws IOException {
-            int registered = registerTools(discoverTools(endpoint));
-            resources = listResourcesIfDeclared(endpoint);
-            templates = listTemplatesIfDeclared(endpoint);
-            prompts = listPromptsIfDeclared(endpoint);
-            resubscribe(endpoint);
-            return registered;
-        }
-
-        private List<ParsedTool> discoverTools(McpEndpoint endpoint) throws IOException {
-            ArrayList<ParsedTool> all = new ArrayList<ParsedTool>();
-            String cursor = "";
-            for (int page = 0; page < MAX_PAGES
-                    && all.size() < McpDiscovery.MAX_LIST_ITEMS; page++) {
-                String reply = listPage(endpoint, "tools/list", cursor);
-                List<ParsedTool> parsed = parseTools(reply);
-                for (int index = 0; index < parsed.size()
-                        && all.size() < McpDiscovery.MAX_LIST_ITEMS; index++) {
-                    all.add(parsed.get(index));
-                }
-                cursor = McpJson.field(reply, "nextCursor");
-                if (cursor.length() == 0) {
-                    break;
-                }
-            }
-            return all;
-        }
-
-        private int registerTools(List<ParsedTool> parsed) {
-            ArrayList<McpToolInfo> infos = new ArrayList<McpToolInfo>();
-            ArrayList<Tool> adapters = new ArrayList<Tool>();
-            for (int index = 0; index < parsed.size(); index++) {
-                ParsedTool tool = parsed.get(index);
-                infos.add(tool.info);
-                if (isRemote(config) && !config.isTrusted()) {
-                    // Untrusted HTTP servers may be discovered but never expose tools.
-                    continue;
-                }
-                if (isRemote(config)) {
-                    adapters.add(new SchemaTool(
-                        new HttpMcpToolAdapter(this, tool.info, true), tool.inputSchema));
-                } else {
-                    adapters.add(new SchemaTool(
-                        new McpToolAdapter(this, tool.info, config.isTrusted()),
-                        tool.inputSchema));
-                }
-            }
-            replaceOwnedTools(config.getId(), adapters);
-            tools = infos;
-            return adapters.size();
-        }
-
-        private String listPage(McpEndpoint endpoint, String method, String cursor)
-                throws IOException {
-            String params = cursor.length() == 0
-                ? "{}" : "{\"cursor\":" + McpJson.quote(cursor) + "}";
-            String reply = endpoint.request(method, params, 20);
-            if (reply.length() > MAX_LIST_REPLY_CHARS) {
-                throw new IOException("MCP listing exceeds the size limit");
-            }
-            return reply;
-        }
-
-        private List<McpResourceInfo> listResourcesIfDeclared(McpEndpoint endpoint) {
-            if (!declares(endpoint.getCapabilitiesJson(), "resources")) {
-                return new ArrayList<McpResourceInfo>();
-            }
-            try {
-                return listResources(endpoint);
-            } catch (IOException error) {
-                lastError = safeError(error);
-                return new ArrayList<McpResourceInfo>();
-            }
-        }
-
-        private List<McpResourceTemplateInfo> listTemplatesIfDeclared(McpEndpoint endpoint) {
-            if (!declares(endpoint.getCapabilitiesJson(), "resources")) {
-                return new ArrayList<McpResourceTemplateInfo>();
-            }
-            try {
-                return listTemplates(endpoint);
-            } catch (IOException error) {
-                lastError = safeError(error);
-                return new ArrayList<McpResourceTemplateInfo>();
-            }
-        }
-
-        private List<McpPromptInfo> listPromptsIfDeclared(McpEndpoint endpoint) {
-            if (!declares(endpoint.getCapabilitiesJson(), "prompts")) {
-                return new ArrayList<McpPromptInfo>();
-            }
-            try {
-                return listPrompts(endpoint);
-            } catch (IOException error) {
-                lastError = safeError(error);
-                return new ArrayList<McpPromptInfo>();
-            }
-        }
-
-        private List<McpResourceInfo> listResources(McpEndpoint endpoint) throws IOException {
-            ArrayList<McpResourceInfo> all = new ArrayList<McpResourceInfo>();
-            String cursor = "";
-            for (int page = 0; page < MAX_PAGES
-                    && all.size() < McpDiscovery.MAX_LIST_ITEMS; page++) {
-                String reply = listPage(endpoint, "resources/list", cursor);
-                List<McpResourceInfo> parsed = McpDiscovery.parseResources(reply);
-                for (int index = 0; index < parsed.size()
-                        && all.size() < McpDiscovery.MAX_LIST_ITEMS; index++) {
-                    all.add(parsed.get(index));
-                }
-                cursor = McpJson.field(reply, "nextCursor");
-                if (cursor.length() == 0) {
-                    break;
-                }
-            }
-            return all;
-        }
-
-        private List<McpResourceTemplateInfo> listTemplates(McpEndpoint endpoint)
-                throws IOException {
-            ArrayList<McpResourceTemplateInfo> all =
-                new ArrayList<McpResourceTemplateInfo>();
-            String cursor = "";
-            for (int page = 0; page < MAX_PAGES
-                    && all.size() < McpDiscovery.MAX_LIST_ITEMS; page++) {
-                String reply = listPage(endpoint, "resources/templates/list", cursor);
-                List<McpResourceTemplateInfo> parsed = McpDiscovery.parseTemplates(reply);
-                for (int index = 0; index < parsed.size()
-                        && all.size() < McpDiscovery.MAX_LIST_ITEMS; index++) {
-                    all.add(parsed.get(index));
-                }
-                cursor = McpJson.field(reply, "nextCursor");
-                if (cursor.length() == 0) {
-                    break;
-                }
-            }
-            return all;
-        }
-
-        private List<McpPromptInfo> listPrompts(McpEndpoint endpoint) throws IOException {
-            ArrayList<McpPromptInfo> all = new ArrayList<McpPromptInfo>();
-            String cursor = "";
-            for (int page = 0; page < MAX_PAGES
-                    && all.size() < McpDiscovery.MAX_LIST_ITEMS; page++) {
-                String reply = listPage(endpoint, "prompts/list", cursor);
-                List<McpPromptInfo> parsed = McpDiscovery.parsePrompts(reply);
-                for (int index = 0; index < parsed.size()
-                        && all.size() < McpDiscovery.MAX_LIST_ITEMS; index++) {
-                    all.add(parsed.get(index));
-                }
-                cursor = McpJson.field(reply, "nextCursor");
-                if (cursor.length() == 0) {
-                    break;
-                }
-            }
-            return all;
-        }
-
-        private void resubscribe(McpEndpoint endpoint) {
-            List<String> uris = subscribedUris;
-            if (uris.isEmpty() || !declaresSubscribe(endpoint.getCapabilitiesJson())) {
-                return;
-            }
-            for (int index = 0; index < uris.size(); index++) {
-                try {
-                    endpoint.request("resources/subscribe",
-                        "{\"uri\":" + McpJson.quote(uris.get(index)) + "}", 20);
-                } catch (IOException error) {
-                    lastError = safeError(error);
-                }
-            }
-        }
-    }
-
-    private static final class SessionNotifications implements McpNotificationListener {
-
-        private final ManagedServer server;
-
-        SessionNotifications(ManagedServer value) {
-            this.server = value;
-        }
-
-        public void onNotification(String method, String paramsJson) {
-            server.handleNotification(method, paramsJson);
-        }
-    }
-
-    private static boolean declares(String capabilitiesJson, String name) {
+    static boolean declares(String capabilitiesJson, String name) {
         if (capabilitiesJson == null) {
             return false;
         }
@@ -1117,7 +631,7 @@ public final class McpManager {
         return McpClient.hasTopLevelField(caps, name);
     }
 
-    private static boolean declaresSubscribe(String capabilitiesJson) {
+    static boolean declaresSubscribe(String capabilitiesJson) {
         if (capabilitiesJson == null) {
             return false;
         }
@@ -1132,7 +646,7 @@ public final class McpManager {
         return McpClient.hasTopLevelField(resources, "subscribe");
     }
 
-    private static String safeError(Exception error) {
+    static String safeError(Exception error) {
         return ErrorText.safe(error.getMessage(), "MCP server error");
     }
 

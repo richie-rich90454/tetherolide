@@ -106,7 +106,7 @@ public final class WebSocketTransport implements AutoCloseable {
                 return message;
             }
             if (listener.closed && listener.queue.isEmpty()) {
-                return null;
+                return null; // why: the queue is drained and closed
             }
         }
     }
@@ -141,30 +141,30 @@ public final class WebSocketTransport implements AutoCloseable {
 
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             if (failure != null) {
-                return null;
+                return null; // why: a prior failure stops further handling
             }
             partial.append(data);
             if (partial.length() > MAX_MESSAGE_CHARS) {
                 fail(webSocket, new IOException(
                         "WebSocket message exceeds " + MAX_MESSAGE_CHARS + " characters"));
-                return null;
+                return null; // why: the message was already failed
             }
             if (last) {
                 String message = partial.toString();
                 partial.setLength(0);
                 if (!queue.offer(message)) {
                     fail(webSocket, new IOException("WebSocket receive queue is full"));
-                    return null;
+                    return null; // why: the queue is full and the stream failed
                 }
             }
             webSocket.request(1);
-            return null;
+            return null; // why: the listener callback has no value to return
         }
 
         public CompletionStage<?> onBinary(WebSocket webSocket, java.nio.ByteBuffer data,
                                            boolean last) {
             fail(webSocket, new IOException("WebSocket binary messages are not supported"));
-            return null;
+            return null; // why: binary frames are not supported
         }
 
         public void onError(WebSocket webSocket, Throwable error) {
@@ -176,7 +176,7 @@ public final class WebSocketTransport implements AutoCloseable {
 
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
             closed = true;
-            return null;
+            return null; // why: the close callback has no value to return
         }
 
         void checkFailure() throws IOException {

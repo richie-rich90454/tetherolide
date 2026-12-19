@@ -229,7 +229,7 @@ public class McpClient implements McpEndpoint {
             value = reader.read();
         }
         if (value == -1 && buffer.length() == 0) {
-            return null;
+            return null; // why: end of stream with nothing buffered
         }
         if (buffer.length() > 0 && buffer.charAt(buffer.length() - 1) == '\r') {
             return buffer.substring(0, buffer.length() - 1);
@@ -296,13 +296,21 @@ public class McpClient implements McpEndpoint {
         }
         char opening = json.charAt(index);
         if (opening != '{' && opening != '[') {
-            int end = index;
-            while (end < json.length() && json.charAt(end) != ','
-                    && json.charAt(end) != '}') {
-                end++;
-            }
-            return json.substring(index, end);
+            return scalarValue(json, index);
         }
+        return balancedValue(json, index, opening);
+    }
+
+    private static String scalarValue(String json, int index) {
+        int end = index;
+        while (end < json.length() && json.charAt(end) != ','
+                && json.charAt(end) != '}') {
+            end++;
+        }
+        return json.substring(index, end);
+    }
+
+    private static String balancedValue(String json, int index, char opening) {
         char closing = opening == '{' ? '}' : ']';
         int depth = 0;
         boolean inString = false;

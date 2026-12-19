@@ -229,13 +229,13 @@ public class PermissionRule {
         }
         String[] fields = text.split(String.valueOf(FIELD_SEPARATOR), -1);
         if (fields.length != ENCODED_FIELDS) {
-            return null;
+            return null; // why: the wrong field count is not a rule
         }
         try {
             PermissionRule rule = new PermissionRule();
             rule.effect = effectOf(unescape(fields[0]));
             if (rule.effect == null) {
-                return null;
+                return null; // why: an unknown effect is not a rule
             }
             rule.workspace = unescape(fields[1]);
             rule.project = unescape(fields[2]);
@@ -253,7 +253,7 @@ public class PermissionRule {
             rule.enabled = Boolean.parseBoolean(fields[14]);
             return rule;
         } catch (NumberFormatException error) {
-            return null;
+            return null; // why: a malformed field is not a rule
         }
     }
 
@@ -264,7 +264,7 @@ public class PermissionRule {
                 return values[index];
             }
         }
-        return null;
+        return null; // why: the index is out of range
     }
 
     private static void appendField(StringBuilder text, String value) {

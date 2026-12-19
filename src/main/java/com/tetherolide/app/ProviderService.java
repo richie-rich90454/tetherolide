@@ -377,7 +377,7 @@ public class ProviderService {
 
     public ProviderAdapter adapter(ProviderAccount account) {
         if (account == null) {
-            return null;
+            return null; // why: no account means no adapter
         }
         refreshOAuthIfExpired(account);
         String key = account.getProviderId() + "|" + account.getEndpoint();
@@ -766,7 +766,7 @@ public class ProviderService {
             }
             ranked.add(rank(model, requirements));
         }
-        Collections.sort(ranked, new CandidateComparator());
+        Collections.sort(ranked, new RankedCandidate.Order());
         ArrayList<ModelDescriptor> result = new ArrayList<ModelDescriptor>();
         for (int index = 0; index < ranked.size(); index++) {
             result.add(ranked.get(index).model);
@@ -840,14 +840,7 @@ public class ProviderService {
     }
 
     private UUID parseId(String value) {
-        if (value == null || value.length() == 0) {
-            return null;
-        }
-        try {
-            return UUID.fromString(value);
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
+        return ProviderIds.parse(value);
     }
 
     private boolean isLocal(ModelDescriptor model) {
@@ -923,50 +916,6 @@ public class ProviderService {
 
         public void setPreferredModelId(String value) {
             this.preferredModelId = value == null ? "" : value;
-        }
-    }
-
-    private static final class RankedCandidate {
-
-        private ModelDescriptor model;
-        private int modality;
-        private int tools;
-        private int context;
-        private int health;
-        private int local;
-        private int preference;
-        private double cost;
-    }
-
-    /** Orders by the documented routing criteria, cheapest only as a last tie-break. */
-    private static final class CandidateComparator implements Comparator<RankedCandidate> {
-
-        public int compare(RankedCandidate left, RankedCandidate right) {
-            int result = Integer.compare(left.modality, right.modality);
-            if (result != 0) {
-                return result;
-            }
-            result = Integer.compare(left.tools, right.tools);
-            if (result != 0) {
-                return result;
-            }
-            result = Integer.compare(left.context, right.context);
-            if (result != 0) {
-                return result;
-            }
-            result = Integer.compare(left.health, right.health);
-            if (result != 0) {
-                return result;
-            }
-            result = Integer.compare(left.local, right.local);
-            if (result != 0) {
-                return result;
-            }
-            result = Integer.compare(left.preference, right.preference);
-            if (result != 0) {
-                return result;
-            }
-            return Double.compare(left.cost, right.cost);
         }
     }
 

@@ -94,15 +94,7 @@ public final class HttpPluginTransport implements PluginTransport {
 
     /** Sends one JSON-RPC request and reads a JSON or SSE response. */
     public String request(String method, String paramsJson, long timeoutMillis) throws IOException {
-        if (!connected || client == null) {
-            throw new IOException("Plugin HTTP transport is not connected");
-        }
-        if (method == null || method.length() == 0) {
-            throw new IOException("Plugin request method is empty");
-        }
-        if (timeoutMillis <= 0L) {
-            throw new IOException("Plugin request timeout must be positive");
-        }
+        requireRequest(method, timeoutMillis);
         String arguments = paramsJson == null ? "{}" : paramsJson;
         String id = Integer.toString(nextId.getAndIncrement());
         String message = "{\"jsonrpc\":\"2.0\",\"id\":" + id
@@ -150,6 +142,18 @@ public final class HttpPluginTransport implements PluginTransport {
             streams.remove(id);
             pending.remove(id);
             closeStream(stream);
+        }
+    }
+
+    private void requireRequest(String method, long timeoutMillis) throws IOException {
+        if (!connected || client == null) {
+            throw new IOException("Plugin HTTP transport is not connected");
+        }
+        if (method == null || method.length() == 0) {
+            throw new IOException("Plugin request method is empty");
+        }
+        if (timeoutMillis <= 0L) {
+            throw new IOException("Plugin request timeout must be positive");
         }
     }
 
@@ -322,7 +326,7 @@ public final class HttpPluginTransport implements PluginTransport {
             value = input.read();
         }
         if (value == -1 && buffer.size() == 0) {
-            return null;
+            return null; // why: end of stream with nothing buffered
         }
         String line = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
         if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
@@ -334,7 +338,7 @@ public final class HttpPluginTransport implements PluginTransport {
     private static String resultFrom(String json, String expectedId) throws IOException {
         String actualId = PluginJson.field(json, "id");
         if (!expectedId.equals(actualId)) {
-            return null;
+            return null; // why: the reply id does not match the request
         }
         String error = PluginJson.extractRaw(json, "error");
         if (error.length() > 0 && !"null".equals(error)) {
@@ -346,7 +350,7 @@ public final class HttpPluginTransport implements PluginTransport {
         }
         String result = PluginJson.extractRaw(json, "result");
         if (result.length() == 0) {
-            return null;
+            return null; // why: a reply without a result carries nothing
         }
         return result;
     }

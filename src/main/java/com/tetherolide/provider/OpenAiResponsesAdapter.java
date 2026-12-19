@@ -547,7 +547,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
 
     private Map<String, String> objectOrNull(String json) throws IOException {
         if (json == null || !json.startsWith("{")) {
-            return null;
+            return null; // why: a non-object value has no map
         }
         return Json.object(json);
     }
@@ -579,7 +579,7 @@ public final class OpenAiResponsesAdapter implements ProviderAdapter, ProviderHe
         public Void get() {
             try {
                 fetchModels(account);
-                return null;
+                return null; // why: the Void task has no value to return
             } catch (IOException error) {
                 throw new CompletionException(error);
             }

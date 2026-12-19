@@ -416,26 +416,26 @@ public final class PluginManifest {
 
     private static final class ManifestFields {
 
-        public String id = "";
-        public String name = "";
-        public String version = "";
-        public String protocolVersion = "";
-        public ArrayList<String> capabilities = new ArrayList<String>();
-        public ArrayList<String> permissions = new ArrayList<String>();
-        public String executable = "";
-        public String entrypoint = "";
-        public ArrayList<String> arguments = new ArrayList<String>();
-        public ArrayList<String> dependencies = new ArrayList<String>();
-        public String publisher = "";
-        public String license = "";
-        public String integrity = "";
-        public boolean trusted;
-        public String transport = "stdio";
-        public String endpoint = "";
-        public String tokenReference = "";
-        public boolean signaturePresent;
-        public String signatureAlgorithm = "";
-        public String signatureKeyId = "";
-        public String signatureValue = "";
+        private String id = "";
+        private String name = "";
+        private String version = "";
+        private String protocolVersion = "";
+        private ArrayList<String> capabilities = new ArrayList<String>();
+        private ArrayList<String> permissions = new ArrayList<String>();
+        private String executable = "";
+        private String entrypoint = "";
+        private ArrayList<String> arguments = new ArrayList<String>();
+        private ArrayList<String> dependencies = new ArrayList<String>();
+        private String publisher = "";
+        private String license = "";
+        private String integrity = "";
+        private boolean trusted;
+        private String transport = "stdio";
+        private String endpoint = "";
+        private String tokenReference = "";
+        private boolean signaturePresent;
+        private String signatureAlgorithm = "";
+        private String signatureKeyId = "";
+        private String signatureValue = "";
     }
 }

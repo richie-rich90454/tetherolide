@@ -86,7 +86,7 @@ public final class AgentRepository implements AgentStore {
             } finally {
                 statement.close();
             }
-            return null;
+            return null; // why: no row means no run
         } catch (SQLException error) {
             throw new IllegalStateException("Could not read agent run " + runId, error);
         } finally {
@@ -418,7 +418,7 @@ public final class AgentRepository implements AgentStore {
             } finally {
                 statement.close();
             }
-            return null;
+            return null; // why: no row means no event
         } catch (SQLException error) {
             throw new IllegalStateException("Could not read latest checkpoint for " + runId, error);
         } finally {

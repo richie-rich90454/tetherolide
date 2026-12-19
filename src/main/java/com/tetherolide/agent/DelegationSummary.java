@@ -110,23 +110,23 @@ public final class DelegationSummary {
 
     private static UUID parseUuid(String text) {
         if (text == null || text.length() == 0) {
-            return null;
+            return null; // why: an absent id has no value
         }
         try {
             return UUID.fromString(text);
         } catch (IllegalArgumentException error) {
-            return null;
+            return null; // why: a malformed id is treated as absent
         }
     }
 
     private static AgentState parseState(String text) {
         if (text == null || text.length() == 0) {
-            return null;
+            return null; // why: an absent state has no value
         }
         try {
             return AgentState.valueOf(text);
         } catch (IllegalArgumentException error) {
-            return null;
+            return null; // why: an unknown state name is treated as absent
         }
     }
 

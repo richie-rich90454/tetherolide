@@ -277,7 +277,7 @@ public final class WebSocketPluginTransport implements PluginTransport {
                 overflow = false;
             }
             webSocket.request(1);
-            return null;
+            return null; // why: the listener callback has no value to return
         }
 
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
@@ -289,7 +289,7 @@ public final class WebSocketPluginTransport implements PluginTransport {
                     future.completeExceptionally(new IOException("Plugin WebSocket closed"));
                 }
             }
-            return null;
+            return null; // why: the close callback has no value to return
         }
 
         public void onError(WebSocket webSocket, Throwable error) {

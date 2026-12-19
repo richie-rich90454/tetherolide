@@ -68,7 +68,7 @@ public final class ProjectRepository {
             } finally {
                 statement.close();
             }
-            return null;
+            return null; // why: no row means no project
         } catch (SQLException error) {
             throw new IllegalStateException("Could not read project " + id, error);
         } finally {

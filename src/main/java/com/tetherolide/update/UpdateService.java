@@ -319,7 +319,7 @@ public class UpdateService {
         if (uri.getUserInfo() != null) {
             return "must not contain credentials";
         }
-        return null;
+        return null; // why: null means the URL is valid
     }
 
     private static boolean isSha256(String value) {

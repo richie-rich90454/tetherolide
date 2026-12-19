@@ -189,7 +189,7 @@ public final class WindowsCredentialManagerStore implements NativeCredentialStor
                 Arrays.fill(bytes, (byte) 0);
             }
         } catch (IllegalArgumentException malformed) {
-            return null;
+            return null; // why: malformed stored bytes have no value
         }
     }
 

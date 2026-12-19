@@ -37,7 +37,7 @@ final class PooledConnection implements InvocationHandler {
         String name = method.getName();
         if ("close".equals(name) && (arguments == null || arguments.length == 0)) {
             this.closeOnce();
-            return null;
+            return null; // why: a proxy void method returns null
         }
         synchronized (this) {
             if (this.closed) {

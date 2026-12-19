@@ -34,7 +34,7 @@ final class BoundedLineReader {
             int current = input.read();
             if (current < 0) {
                 if (!sawByte) {
-                    return null;
+                    return null; // why: end of input before any byte
                 }
                 return line.toString("UTF-8");
             }

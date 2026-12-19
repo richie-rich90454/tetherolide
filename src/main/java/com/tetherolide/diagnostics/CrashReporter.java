@@ -101,7 +101,7 @@ public final class CrashReporter {
                 return target;
             } catch (Exception failure) {
                 deleteQuietly(temp);
-                return null;
+                return null; // why: the temp report could not be finished
             }
         }
     }

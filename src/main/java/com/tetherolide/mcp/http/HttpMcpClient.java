@@ -426,7 +426,7 @@ public class HttpMcpClient implements McpEndpoint {
             value = input.read();
         }
         if (value == -1 && buffer.size() == 0) {
-            return null;
+            return null; // why: end of stream with nothing buffered
         }
         String line = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
         if (line.length() > 0 && line.charAt(line.length() - 1) == '\r') {
@@ -438,14 +438,14 @@ public class HttpMcpClient implements McpEndpoint {
     private static String resultFrom(String json, String expectedId) throws IOException {
         String actualId = McpJson.field(json, "id");
         if (!expectedId.equals(actualId)) {
-            return null;
+            return null; // why: the reply id does not match the request
         }
         if (hasTopLevelField(json, "error")) {
             throw new McpRemoteError("MCP error: "
                     + ErrorText.safe(McpClient.extractRaw(json, "error"), "server error"));
         }
         if (!hasTopLevelField(json, "result")) {
-            return null;
+            return null; // why: a reply without a result carries nothing
         }
         return McpClient.extractRaw(json, "result");
     }

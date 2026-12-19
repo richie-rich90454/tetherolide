@@ -74,7 +74,7 @@ public class AppDataLocation {
 
     private String environment(String key) {
         if (environment == null) {
-            return null;
+            return null; // why: no environment map was provided
         }
         return environment.get(key);
     }

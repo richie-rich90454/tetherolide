@@ -86,7 +86,7 @@ public final class ReplaceInFileTool extends ToolBase {
                 return value;
             }
         }
-        return null;
+        return null; // why: no candidate value matched
     }
 
     private int count(String source, String needle) {

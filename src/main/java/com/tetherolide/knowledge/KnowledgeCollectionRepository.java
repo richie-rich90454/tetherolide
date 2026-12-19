@@ -532,7 +532,7 @@ public final class KnowledgeCollectionRepository {
 
     private static byte[] bytes(UUID id) {
         if (id == null) {
-            return null;
+            return null; // why: a null id has no bytes
         }
         ByteBuffer buffer = ByteBuffer.allocate(16);
         buffer.putLong(id.getMostSignificantBits());
@@ -542,7 +542,7 @@ public final class KnowledgeCollectionRepository {
 
     private static UUID uuid(byte[] value) {
         if (value == null || value.length != 16) {
-            return null;
+            return null; // why: only a 16-byte value is a UUID
         }
         ByteBuffer buffer = ByteBuffer.wrap(value);
         return new UUID(buffer.getLong(), buffer.getLong());

@@ -135,32 +135,59 @@ public final class ComparisonStore {
         while (token != null && token != JsonToken.END_OBJECT) {
             String field = parser.currentName();
             JsonToken value = parser.nextToken();
-            if ("modelId".equals(field) && value == JsonToken.VALUE_STRING) {
-                entry.setModelId(parser.getText());
-            } else if ("providerId".equals(field) && value == JsonToken.VALUE_STRING) {
-                entry.setProviderId(parser.getText());
-            } else if ("latencyMillis".equals(field) && value == JsonToken.VALUE_NUMBER_INT) {
-                entry.setLatencyMillis(parser.getLongValue());
-            } else if ("promptTokens".equals(field) && value == JsonToken.VALUE_NUMBER_INT) {
-                entry.setPromptTokens(parser.getLongValue());
-            } else if ("completionTokens".equals(field) && value == JsonToken.VALUE_NUMBER_INT) {
-                entry.setCompletionTokens(parser.getLongValue());
-            } else if ("cachedTokens".equals(field) && value == JsonToken.VALUE_NUMBER_INT) {
-                entry.setCachedTokens(parser.getLongValue());
-            } else if ("finishReason".equals(field) && value == JsonToken.VALUE_STRING) {
-                entry.setFinishReason(parser.getText());
-            } else if ("output".equals(field) && value == JsonToken.VALUE_STRING) {
-                entry.setOutput(parser.getText());
-            } else if ("error".equals(field) && value == JsonToken.VALUE_STRING) {
-                entry.setError(parser.getText());
-            } else if ("timestamp".equals(field) && value == JsonToken.VALUE_NUMBER_INT) {
-                entry.setTimestamp(parser.getLongValue());
-            } else {
+            if (!readField(entry, parser, field, value)) {
                 parser.skipChildren();
             }
             token = parser.nextToken();
         }
         return entry;
+    }
+
+    private static boolean readField(ComparisonEntry entry, JsonParser parser,
+                                     String field, JsonToken value) throws IOException {
+        if (value == JsonToken.VALUE_STRING) {
+            return readStringField(entry, parser, field);
+        }
+        if (value == JsonToken.VALUE_NUMBER_INT) {
+            return readNumberField(entry, parser, field);
+        }
+        return false;
+    }
+
+    private static boolean readStringField(ComparisonEntry entry, JsonParser parser,
+                                           String field) throws IOException {
+        if ("modelId".equals(field)) {
+            entry.setModelId(parser.getText());
+        } else if ("providerId".equals(field)) {
+            entry.setProviderId(parser.getText());
+        } else if ("finishReason".equals(field)) {
+            entry.setFinishReason(parser.getText());
+        } else if ("output".equals(field)) {
+            entry.setOutput(parser.getText());
+        } else if ("error".equals(field)) {
+            entry.setError(parser.getText());
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean readNumberField(ComparisonEntry entry, JsonParser parser,
+                                           String field) throws IOException {
+        if ("latencyMillis".equals(field)) {
+            entry.setLatencyMillis(parser.getLongValue());
+        } else if ("promptTokens".equals(field)) {
+            entry.setPromptTokens(parser.getLongValue());
+        } else if ("completionTokens".equals(field)) {
+            entry.setCompletionTokens(parser.getLongValue());
+        } else if ("cachedTokens".equals(field)) {
+            entry.setCachedTokens(parser.getLongValue());
+        } else if ("timestamp".equals(field)) {
+            entry.setTimestamp(parser.getLongValue());
+        } else {
+            return false;
+        }
+        return true;
     }
 
     private void replace(Path temporary) throws IOException {

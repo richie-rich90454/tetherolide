@@ -105,7 +105,7 @@ public final class SecurePathAccess implements Closeable {
     public Path resolve(String candidate) {
         Path resolved = PathGuard.resolveWithin(this.workspace, candidate);
         if (resolved == null || !resolved.startsWith(this.root)) {
-            return null;
+            return null; // why: an unresolved or escaping path is denied
         }
         return resolved;
     }
@@ -459,7 +459,7 @@ public final class SecurePathAccess implements Closeable {
         try {
             return attributes(parent);
         } catch (IOException error) {
-            return null;
+            return null; // why: unreadable attributes are treated as absent
         }
     }
 
@@ -470,11 +470,11 @@ public final class SecurePathAccess implements Closeable {
                     : directory.getFileAttributeView(name, BasicFileAttributeView.class,
                             LinkOption.NOFOLLOW_LINKS);
             if (view == null) {
-                return null;
+                return null; // why: the file has no attribute view
             }
             return view.readAttributes();
         } catch (IOException error) {
-            return null;
+            return null; // why: unreadable attributes are treated as absent
         }
     }
 

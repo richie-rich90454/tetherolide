@@ -197,7 +197,7 @@ public final class MigrationRunner {
                 return new CreatedObject("INDEX", objectName(trimmed, indexPrefixes[index]));
             }
         }
-        return null;
+        return null; // why: no known object prefix matched
     }
 
     private static String objectName(String statement, String prefix) {
@@ -371,60 +371,75 @@ public final class MigrationRunner {
     static List<String> splitStatements(String sql) {
         ArrayList<String> statements = new ArrayList<String>();
         StringBuilder current = new StringBuilder();
-        boolean inQuote = false;
-        boolean inLineComment = false;
-        boolean inBlockComment = false;
+        ScanState state = new ScanState();
         for (int index = 0; index < sql.length(); index++) {
             char character = sql.charAt(index);
             char next = index + 1 < sql.length() ? sql.charAt(index + 1) : '\0';
-            if (inLineComment) {
-                if (character == '\n') {
-                    inLineComment = false;
-                    current.append(character);
-                }
-                continue;
-            }
-            if (inBlockComment) {
-                if (character == '*' && next == '/') {
-                    inBlockComment = false;
-                    index++;
-                }
-                continue;
-            }
-            if (!inQuote && character == '-' && next == '-') {
-                inLineComment = true;
+            if (state.inLineComment) {
+                consumeLineComment(character, current, state);
+            } else if (state.inBlockComment) {
+                index = consumeBlockComment(character, next, index, state);
+            } else if (!state.inQuote && character == '-' && next == '-') {
+                state.inLineComment = true;
                 index++;
-                continue;
-            }
-            if (!inQuote && character == '/' && next == '*') {
-                inBlockComment = true;
+            } else if (!state.inQuote && character == '/' && next == '*') {
+                state.inBlockComment = true;
                 index++;
-                continue;
-            }
-            if (character == '\'') {
-                if (inQuote && index + 1 < sql.length() && sql.charAt(index + 1) == '\'') {
-                    // An escaped quote stays inside the literal and must be kept verbatim.
-                    current.append(character).append(character);
-                    index++;
-                } else {
-                    inQuote = !inQuote;
-                    current.append(character);
-                }
-            } else if (character == ';' && !inQuote) {
-                String statement = current.toString().trim();
-                if (statement.length() > 0) {
-                    statements.add(statement);
-                }
-                current.setLength(0);
+            } else if (character == '\'') {
+                index = consumeQuote(sql, index, current, state);
+            } else if (character == ';' && !state.inQuote) {
+                addStatement(statements, current);
             } else {
                 current.append(character);
             }
         }
-        String last = current.toString().trim();
-        if (last.length() > 0) {
-            statements.add(last);
-        }
+        addStatement(statements, current);
         return statements;
+    }
+
+    private static void consumeLineComment(char character, StringBuilder current,
+                                           ScanState state) {
+        if (character == '\n') {
+            state.inLineComment = false;
+            current.append(character);
+        }
+    }
+
+    private static int consumeBlockComment(char character, char next, int index,
+                                           ScanState state) {
+        if (character == '*' && next == '/') {
+            state.inBlockComment = false;
+            return index + 1;
+        }
+        return index;
+    }
+
+    private static int consumeQuote(String sql, int index, StringBuilder current,
+                                    ScanState state) {
+        char character = sql.charAt(index);
+        if (state.inQuote && index + 1 < sql.length() && sql.charAt(index + 1) == '\'') {
+            // An escaped quote stays inside the literal and must be kept verbatim.
+            current.append(character).append(character);
+            return index + 1;
+        }
+        state.inQuote = !state.inQuote;
+        current.append(character);
+        return index;
+    }
+
+    private static void addStatement(ArrayList<String> statements, StringBuilder current) {
+        String statement = current.toString().trim();
+        if (statement.length() > 0) {
+            statements.add(statement);
+        }
+        current.setLength(0);
+    }
+
+    private static final class ScanState {
+
+        private boolean inQuote;
+        private boolean inLineComment;
+        private boolean inBlockComment;
     }
 
     private List<MigrationScript> loadScripts() {

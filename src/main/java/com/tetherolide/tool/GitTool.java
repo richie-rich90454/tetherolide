@@ -102,7 +102,7 @@ public final class GitTool extends ToolBase {
         } else {
             return badArguments("unsupported git action: " + action);
         }
-        return null;
+        return null; // why: the action already filled argv
     }
 
     private boolean isBranchCreate(String action) {
@@ -118,7 +118,7 @@ public final class GitTool extends ToolBase {
             return badArguments("add requires path or paths");
         }
         argv.addAll(paths);
-        return null;
+        return null; // why: argv is built and null means success
     }
 
     private ToolResult appendCommit(List<String> argv, Arguments arguments) {
@@ -132,7 +132,7 @@ public final class GitTool extends ToolBase {
         argv.add("commit");
         argv.add("-m");
         argv.add(message);
-        return null;
+        return null; // why: argv is built and null means success
     }
 
     private ToolResult appendBranchCreate(List<String> argv, Arguments arguments) {
@@ -145,7 +145,7 @@ public final class GitTool extends ToolBase {
         }
         argv.add("branch");
         argv.add(name);
-        return null;
+        return null; // why: argv is built and null means success
     }
 
     private ToolResult appendCheckout(List<String> argv, String action, Arguments arguments) {
@@ -158,7 +158,7 @@ public final class GitTool extends ToolBase {
         }
         argv.add(action.equals("switch") ? "switch" : "checkout");
         argv.add(name);
-        return null;
+        return null; // why: argv is built and null means success
     }
 
     private ToolResult appendShow(List<String> argv, Arguments arguments) {
@@ -172,7 +172,7 @@ public final class GitTool extends ToolBase {
         argv.add("show");
         argv.add("--no-color");
         argv.add(ref);
-        return null;
+        return null; // why: argv is built and null means success
     }
 
     private ToolResult appendBlame(List<String> argv, String pathArgument) {
@@ -182,7 +182,7 @@ public final class GitTool extends ToolBase {
         argv.add("blame");
         argv.add("--");
         argv.add(pathArgument);
-        return null;
+        return null; // why: argv is built and null means success
     }
 
     private ToolResult conflictsResult(CommandOutput output, int timeout) {
@@ -322,11 +322,11 @@ public final class GitTool extends ToolBase {
     private String pathArgument(Arguments arguments) {
         String requested = arguments.get("path");
         if (requested == null || requested.length() == 0) {
-            return null;
+            return null; // why: no path was requested
         }
         Path resolved = resolve(requested);
         if (resolved == null) {
-            return null;
+            return null; // why: the path is outside the workspace
         }
         return relative(resolved);
     }
@@ -350,21 +350,32 @@ public final class GitTool extends ToolBase {
         if (value.charAt(0) == '-') {
             return false;
         }
+        if (hasUnsafeSeparator(value)) {
+            return false;
+        }
+        return hasOnlySafeChars(value);
+    }
+
+    private static boolean hasUnsafeSeparator(String value) {
         if (value.indexOf("..") >= 0 || value.indexOf("@{") >= 0) {
-            return false;
+            return true;
         }
-        if (value.endsWith(".") || value.endsWith("/") || value.endsWith(".lock")) {
-            return false;
-        }
+        return value.endsWith(".") || value.endsWith("/") || value.endsWith(".lock");
+    }
+
+    private static boolean hasOnlySafeChars(String value) {
         for (int index = 0; index < value.length(); index++) {
-            char current = value.charAt(index);
-            if (current <= ' ' || current == '~' || current == '^' || current == ':'
-                    || current == '?' || current == '*' || current == '['
-                    || current == '\\' || current == 127) {
+            if (isUnsafeRefChar(value.charAt(index))) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean isUnsafeRefChar(char current) {
+        return current <= ' ' || current == '~' || current == '^' || current == ':'
+                || current == '?' || current == '*' || current == '['
+                || current == '\\' || current == 127;
     }
 
     private List<String> pathList(Arguments arguments, String pathArgument) {

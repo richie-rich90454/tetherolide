@@ -111,7 +111,7 @@ public final class AccountRepository {
             } finally {
                 statement.close();
             }
-            return null;
+            return null; // why: no row means no account
         } catch (SQLException error) {
             throw new IllegalStateException("Could not read provider account " + id, error);
         } finally {

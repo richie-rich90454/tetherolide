@@ -139,6 +139,19 @@ public final class ModelFactory {
         if (target == null || rawEntry == null || rawEntry.length() == 0) {
             return false;
         }
+        ModelDescriptor overlay = buildOverlay(target, rawEntry);
+        boolean changed = applyDisplayName(target, overlay);
+        if (ensureCapabilities(target, overlay)) {
+            changed = true;
+        }
+        if (fillMissingFields(target, overlay)) {
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static ModelDescriptor buildOverlay(ModelDescriptor target, String rawEntry)
+            throws IOException {
         Map<String, String> fields = Json.object(rawEntry);
         ModelDescriptor overlay = new ModelDescriptor();
         overlay.setId(target.getId());
@@ -149,21 +162,29 @@ public final class ModelFactory {
         overlay.setOutputModalities(outputModalities(fields));
         applyModalityCapabilities(overlay);
         pricing(overlay, fields);
+        return overlay;
+    }
 
-        boolean changed = false;
+    private static boolean applyDisplayName(ModelDescriptor target, ModelDescriptor overlay) {
         if (!reportedDisplayName(target) && overlay.getDisplayName().length() > 0
                 && !overlay.getDisplayName().equals(target.getDisplayName())) {
             target.setDisplayName(overlay.getDisplayName());
-            changed = true;
+            return true;
         }
+        return false;
+    }
+
+    private static boolean ensureCapabilities(ModelDescriptor target, ModelDescriptor overlay) {
         ModelCapabilities targetCapabilities = target.getCapabilities();
         if (targetCapabilities == null) {
             targetCapabilities = new ModelCapabilities();
             target.setCapabilities(targetCapabilities);
         }
-        if (mergeCapabilities(targetCapabilities, overlay.getCapabilities())) {
-            changed = true;
-        }
+        return mergeCapabilities(targetCapabilities, overlay.getCapabilities());
+    }
+
+    private static boolean fillMissingFields(ModelDescriptor target, ModelDescriptor overlay) {
+        boolean changed = false;
         if (target.getContextWindow() <= 0 && overlay.getContextWindow() > 0) {
             target.setContextWindow(overlay.getContextWindow());
             changed = true;
@@ -208,6 +229,18 @@ public final class ModelFactory {
     }
 
     private static boolean mergeCapabilities(ModelCapabilities target, ModelCapabilities source) {
+        boolean changed = mergeCoreCapabilities(target, source);
+        if (mergeModelCapabilities(target, source)) {
+            changed = true;
+        }
+        if (mergeMediaCapabilities(target, source)) {
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static boolean mergeCoreCapabilities(ModelCapabilities target,
+                                                 ModelCapabilities source) {
         boolean changed = false;
         if (!target.isStreamingKnown() && source.isStreamingKnown()) {
             target.setStreaming(source.isStreaming());
@@ -221,6 +254,12 @@ public final class ModelFactory {
             target.setStructuredOutput(source.isStructuredOutput());
             changed = true;
         }
+        return changed;
+    }
+
+    private static boolean mergeModelCapabilities(ModelCapabilities target,
+                                                  ModelCapabilities source) {
+        boolean changed = false;
         if (!target.isReasoningKnown() && source.isReasoningKnown()) {
             target.setReasoning(source.isReasoning());
             changed = true;
@@ -233,6 +272,12 @@ public final class ModelFactory {
             target.setPromptCaching(source.isPromptCaching());
             changed = true;
         }
+        return changed;
+    }
+
+    private static boolean mergeMediaCapabilities(ModelCapabilities target,
+                                                  ModelCapabilities source) {
+        boolean changed = false;
         if (!target.isAudioKnown() && source.isAudioKnown()) {
             target.setAudio(source.isAudio());
             changed = true;

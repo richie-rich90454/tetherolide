@@ -93,10 +93,10 @@ public final class DiffTool extends ToolBase {
 
     private String[] readLines(Path file) throws IOException {
         if (!Files.isRegularFile(file)) {
-            return null;
+            return null; // why: a non-file has no lines
         }
         if (Files.size(file) > MAX_FILE_BYTES) {
-            return null;
+            return null; // why: an oversized file is not diffed
         }
         return splitLines(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
     }
@@ -116,7 +116,7 @@ public final class DiffTool extends ToolBase {
             count--;
         }
         if (count > MAX_LINES) {
-            return null;
+            return null; // why: the line limit is exceeded
         }
         String[] result = new String[count];
         for (int index = 0; index < count; index++) {

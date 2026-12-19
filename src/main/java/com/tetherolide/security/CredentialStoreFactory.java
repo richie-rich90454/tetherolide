@@ -119,12 +119,12 @@ public final class CredentialStoreFactory {
     public static NativeCredentialStore nativeVault() {
         NativeCredentialStore store = createNativeStore();
         if (store == null) {
-            return null;
+            return null; // why: no native store could be created
         }
         try {
             store.list();
         } catch (IOException unavailable) {
-            return null;
+            return null; // why: the native store is unusable
         }
         return store;
     }
@@ -142,10 +142,10 @@ public final class CredentialStoreFactory {
                 return new LinuxSecretServiceCredentialStore();
             }
         } catch (LinkageError unavailable) {
-            return null;
+            return null; // why: the platform backend is unavailable
         } catch (RuntimeException unavailable) {
-            return null;
+            return null; // why: the platform backend is unavailable
         }
-        return null;
+        return null; // why: no platform backend matched
     }
 }

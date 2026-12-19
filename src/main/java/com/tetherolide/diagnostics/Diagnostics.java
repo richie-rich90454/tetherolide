@@ -275,7 +275,7 @@ public class Diagnostics {
         String lowered = message.toLowerCase(Locale.ROOT);
         for (int index = 0; index < KEY_MARKERS.length; index++) {
             if (lowered.indexOf(KEY_MARKERS[index]) >= 0) {
-                return null;
+                return null; // why: a message with a key marker is not safe to show
             }
         }
         return message.trim();

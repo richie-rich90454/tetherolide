@@ -102,7 +102,7 @@ public final class KnowledgeRepository {
 
     public KnowledgeItem find(UUID id) {
         if (id == null) {
-            return null;
+            return null; // why: a null id cannot match an item
         }
         Connection connection = null;
         try {
@@ -117,7 +117,7 @@ public final class KnowledgeRepository {
                 if (result.next()) {
                     return this.readItem(result);
                 }
-                return null;
+                return null; // why: no row means no item
             } finally {
                 statement.close();
             }
@@ -788,7 +788,7 @@ public final class KnowledgeRepository {
 
     private byte[] bytes(UUID id) {
         if (id == null) {
-            return null;
+            return null; // why: a null id has no bytes
         }
         ByteBuffer buffer = ByteBuffer.allocate(16);
         buffer.putLong(id.getMostSignificantBits());
@@ -798,7 +798,7 @@ public final class KnowledgeRepository {
 
     private UUID uuid(byte[] bytes) {
         if (bytes == null || bytes.length != 16) {
-            return null;
+            return null; // why: only a 16-byte value is a UUID
         }
         ByteBuffer buffer = ByteBuffer.wrap(bytes);
         return new UUID(buffer.getLong(), buffer.getLong());

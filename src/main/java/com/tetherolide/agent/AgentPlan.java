@@ -45,7 +45,7 @@ public class AgentPlan {
                 return steps.get(index);
             }
         }
-        return null;
+        return null; // why: no step matches the id
     }
 
     /** Compact text for the cacheable context prefix; statuses stay out on purpose. */
@@ -162,11 +162,11 @@ public class AgentPlan {
     public static AgentPlan loadFromMetadata(String metadataJson) {
         String planJson = AgentJson.field(metadataJson, METADATA_KEY);
         if (planJson.length() == 0) {
-            return null;
+            return null; // why: no plan was stored
         }
         AgentPlan plan = fromJson(planJson);
         if (plan.steps.size() == 0) {
-            return null;
+            return null; // why: an empty plan is treated as absent
         }
         return plan;
     }

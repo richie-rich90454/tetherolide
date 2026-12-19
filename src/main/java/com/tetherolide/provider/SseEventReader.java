@@ -26,7 +26,7 @@ public final class SseEventReader {
                 if (hasData) {
                     return new SseEvent(eventType, data.toString());
                 }
-                return null;
+                return null; // why: no data line means no event
             }
             if (line.length() == 0) {
                 if (hasData) {

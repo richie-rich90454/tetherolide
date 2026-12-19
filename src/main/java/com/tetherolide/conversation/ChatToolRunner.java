@@ -156,7 +156,7 @@ public final class ChatToolRunner {
         while (true) {
             if (expired(deadline)) {
                 fail(listener, deadlineMessage());
-                return null;
+                return null; // why: the deadline already failed the turn
             }
             TurnCollector collector = new TurnCollector(listener);
             InferenceHandle handle = adapter.execute(request, collector);
@@ -176,7 +176,7 @@ public final class ChatToolRunner {
             if (cancelled.get()) {
                 handle.cancel();
                 listener.onComplete();
-                return null;
+                return null; // why: the turn was cancelled
             }
             Throwable failure = collector.getFailure();
             String errorText = collector.getError();
@@ -184,7 +184,7 @@ public final class ChatToolRunner {
                 handle.cancel();
                 if (expired(deadline)) {
                     fail(listener, deadlineMessage());
-                    return null;
+                    return null; // why: the deadline failed the turn during cancel
                 }
                 if (failure == null) {
                     failure = new ProviderFailure(ProviderErrorKind.UNAVAILABLE);
@@ -205,7 +205,7 @@ public final class ChatToolRunner {
                     + retries + " of " + MAX_STREAM_RETRIES + ").");
                 if (!pause(delay, cancelled)) {
                     listener.onComplete();
-                    return null;
+                    return null; // why: the pause was cancelled
                 }
                 continue;
             }
@@ -215,7 +215,7 @@ public final class ChatToolRunner {
             }
             fail(listener, ErrorText.safe(errorText,
                 "The provider returned an error. Check provider diagnostics."));
-            return null;
+            return null; // why: the provider error already ended the turn
         }
     }
 

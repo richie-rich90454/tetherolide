@@ -23,7 +23,7 @@ public final class SimpleToolRegistry implements ToolRegistry {
 
     public synchronized Tool find(String name) {
         if (name == null) {
-            return null;
+            return null; // why: an absent name matches no tool
         }
         return this.tools.get(name);
     }

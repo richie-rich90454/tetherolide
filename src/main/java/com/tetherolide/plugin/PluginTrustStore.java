@@ -74,7 +74,7 @@ public final class PluginTrustStore {
 
     public synchronized PublicKey publicKey(String keyId) {
         if (keyId == null) {
-            return null;
+            return null; // why: an absent key id matches no key
         }
         TrustedKey key = keys.get(keyId.trim().toLowerCase(Locale.ROOT));
         return key == null ? null : key.getPublicKey();

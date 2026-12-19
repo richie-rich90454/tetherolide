@@ -47,6 +47,12 @@ public final class RetentionService {
         void update(String phase, int completed, int total);
     }
 
+    /** Whether a retention pass deletes or only reports. */
+    enum Mode {
+        DRY_RUN,
+        APPLY
+    }
+
     /** Exact counts for one dry run or apply, plus whether the cap stopped it. */
     public static final class Report {
 
@@ -64,8 +70,8 @@ public final class RetentionService {
         private boolean capped;
         private boolean checkpointed;
 
-        Report(boolean dryRunValue, int ageDaysValue, boolean includePinnedValue, int capValue) {
-            this.dryRun = dryRunValue;
+        Report(Mode mode, int ageDaysValue, boolean includePinnedValue, int capValue) {
+            this.dryRun = mode == Mode.DRY_RUN;
             this.ageDays = ageDaysValue;
             this.includePinned = includePinnedValue;
             this.cap = capValue;
@@ -197,18 +203,18 @@ public final class RetentionService {
 
     /** Counts exactly what {@link #apply} would delete, changing nothing. */
     public Report dryRun(int ageDays, boolean includePinnedValue, int cap, Progress progress) {
-        return this.run(true, ageDays, includePinnedValue, cap, progress);
+        return this.run(Mode.DRY_RUN, ageDays, includePinnedValue, cap, progress);
     }
 
     /** Deletes exactly what a dry run with the same arguments reports. */
     public Report apply(int ageDays, boolean includePinnedValue, int cap, Progress progress) {
-        return this.run(false, ageDays, includePinnedValue, cap, progress);
+        return this.run(Mode.APPLY, ageDays, includePinnedValue, cap, progress);
     }
 
-    private Report run(boolean dryRunValue, int ageDays, boolean includePinnedValue,
+    private Report run(Mode mode, int ageDays, boolean includePinnedValue,
                        int cap, Progress progress) {
         int safeCap = cap < 1 ? 1 : cap;
-        Report report = new Report(dryRunValue, ageDays, includePinnedValue, safeCap);
+        Report report = new Report(mode, ageDays, includePinnedValue, safeCap);
         if (ageDays <= 0) {
             return report;
         }
@@ -221,7 +227,7 @@ public final class RetentionService {
             remaining = this.pruneConversations(connection, report, cutoff, remaining, progress);
             remaining = this.pruneEvents(connection, report, cutoff, remaining, progress);
             this.pruneCheckpoints(connection, report, cutoff, remaining, progress);
-            if (dryRunValue) {
+            if (mode == Mode.DRY_RUN) {
                 transaction.rollback();
             } else {
                 transaction.commit();
@@ -239,7 +245,7 @@ public final class RetentionService {
         }
         this.pruneCrashReports(report, cutoff, safeCap);
         this.pruneBackups(report, cutoff, safeCap);
-        if (!dryRunValue && report.totalDatabaseRows() >= CHECKPOINT_THRESHOLD) {
+        if (mode == Mode.APPLY && report.totalDatabaseRows() >= CHECKPOINT_THRESHOLD) {
             report.checkpointed = this.checkpoint();
         }
         return report;

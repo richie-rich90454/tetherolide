@@ -143,7 +143,7 @@ public final class DefaultPermissionEngine implements PermissionEngine {
             return "The rule limit of " + MAX_RULES + " is reached; remove a rule first.";
         }
         this.rules.add(rule.copy());
-        return null;
+        return null; // why: null means the rule was accepted
     }
 
     /**
@@ -159,7 +159,7 @@ public final class DefaultPermissionEngine implements PermissionEngine {
             return "Built-in rules cannot be removed; use Reset to defaults instead.";
         }
         this.rules.remove(target);
-        return null;
+        return null; // why: null means the rule was removed
     }
 
     /** Restores the built-in rules and drops every user rule. */
@@ -197,7 +197,7 @@ public final class DefaultPermissionEngine implements PermissionEngine {
 
     private PermissionRule findRule(UUID id) {
         if (id == null) {
-            return null;
+            return null; // why: an absent id matches no rule
         }
         for (int index = 0; index < this.rules.size(); index++) {
             PermissionRule rule = this.rules.get(index);
@@ -205,7 +205,7 @@ public final class DefaultPermissionEngine implements PermissionEngine {
                 return rule;
             }
         }
-        return null;
+        return null; // why: no rule matches the id
     }
 
     private boolean isDefaultRule(PermissionRule rule) {
@@ -236,7 +236,7 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         if (rule.getEffect() != PermissionOutcome.DENY && mentionsCredential(path)) {
             return "Only deny rules may target credential paths.";
         }
-        return null;
+        return null; // why: null means the rule is valid
     }
 
     private boolean hasExplicitDimension(PermissionRule rule) {
@@ -307,7 +307,7 @@ public final class DefaultPermissionEngine implements PermissionEngine {
             return new PermissionDecision(PermissionOutcome.DENY,
                     "deny: untrusted MCP tool has no explicit allow rule");
         }
-        return null;
+        return null; // why: null means no untrusted-tool override applies
     }
 
     private PermissionDecision ruleDecision(PermissionRequest request, String tool,
@@ -729,6 +729,18 @@ public final class DefaultPermissionEngine implements PermissionEngine {
     }
 
     private String normalizeOperation(String operation) {
+        String normalized = normalizeFileOperation(operation);
+        if (!normalized.equals(operation)) {
+            return normalized;
+        }
+        normalized = normalizeCommandOperation(operation);
+        if (!normalized.equals(operation)) {
+            return normalized;
+        }
+        return normalizeGitOperation(operation);
+    }
+
+    private static String normalizeFileOperation(String operation) {
         if (operation.equals("file_read")) {
             return "read";
         }
@@ -744,7 +756,12 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         if (operation.equals("file_delete")) {
             return "delete";
         }
-        if (operation.equals("command") || operation.equals("shell") || operation.equals("run_command")) {
+        return operation;
+    }
+
+    private static String normalizeCommandOperation(String operation) {
+        if (operation.equals("command") || operation.equals("shell")
+                || operation.equals("run_command")) {
             return "execute";
         }
         if (operation.equals("status") || operation.equals("git status")) {
@@ -753,6 +770,10 @@ public final class DefaultPermissionEngine implements PermissionEngine {
         if (operation.equals("diff") || operation.equals("git diff")) {
             return "git_diff";
         }
+        return operation;
+    }
+
+    private static String normalizeGitOperation(String operation) {
         if (operation.equals("git log")) {
             return "git_log";
         }
