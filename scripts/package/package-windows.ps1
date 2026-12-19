@@ -137,7 +137,7 @@ Remove-GeneratedDirectory $jlinkOutput
 
 $lines = @()
 foreach ($file in @(Get-ChildItem -LiteralPath $imageDir -Recurse -File | Sort-Object FullName)) {
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash
     $relative = [IO.Path]::GetRelativePath($out, $file.FullName).Replace('\', '/')
     $lines += "$hash  $relative"
 }

@@ -7,6 +7,8 @@ $ErrorActionPreference = 'Stop'
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $script:Results = New-Object System.Collections.Generic.List[string]
 $script:Failure = $null
+# Packaging needs a runtime image matching the JDK; only 17 and 25 are supported.
+$script:RuntimeProfile = '17'
 
 function Write-Prove([string]$Message) {
     Write-Host "[prove] $Message"
@@ -82,7 +84,14 @@ function Assert-JavaHome() {
             throw "JAVA_HOME is missing $tool : $exe"
         }
     }
-    Write-Prove "JAVA_HOME = $javaHome"
+    $releaseFile = Join-Path $javaHome 'release'
+    if (Test-Path -LiteralPath $releaseFile -PathType Leaf) {
+        $line = Select-String -Path $releaseFile -Pattern '^JAVA_VERSION="(\d+)' | Select-Object -First 1
+        if ($line -and [int]$line.Matches[0].Groups[1].Value -ge 25) {
+            $script:RuntimeProfile = '25'
+        }
+    }
+    Write-Prove "JAVA_HOME = $javaHome (runtime profile $script:RuntimeProfile)"
 }
 
 function Invoke-Step([string]$Key, [string]$Description, [scriptblock]$Body) {
@@ -197,15 +206,19 @@ try {
     }
     Invoke-Step 'screenshots' 'scripts/screenshots/capture.ps1' { Invoke-PowerShellScript 'screenshots' 'scripts/screenshots/capture.ps1' @() 360 }
     Invoke-Step 'jar' 'mvn -B package -DskipTests' { Invoke-JarBuild }
-    Invoke-Step 'package-windows' 'scripts/package/package-windows.ps1' { Invoke-PowerShellScript 'package-windows' 'scripts/package/package-windows.ps1' }
+    Invoke-Step 'package-windows' 'scripts/package/package-windows.ps1' {
+        Invoke-PowerShellScript 'package-windows' 'scripts/package/package-windows.ps1' @(
+            '-RuntimeProfile', $script:RuntimeProfile
+        )
+    }
     Invoke-Step 'copy-notices' 'scripts/package/copy-notices.ps1 on both parity roots' {
         $first = Invoke-PowerShellScript 'copy-notices app-image' 'scripts/package/copy-notices.ps1' @('-DistributionRoot', 'target/dist/Tetherolide')
         if ($first -ne 0) { return $first }
-        return Invoke-PowerShellScript 'copy-notices staging' 'scripts/package/copy-notices.ps1' @('-DistributionRoot', 'target/dist/staging-17')
+        return Invoke-PowerShellScript 'copy-notices staging' 'scripts/package/copy-notices.ps1' @('-DistributionRoot', "target/dist/staging-$script:RuntimeProfile")
     }
     Invoke-Step 'verify-parity' 'scripts/package/verify-parity.ps1' {
         Invoke-PowerShellScript 'verify-parity' 'scripts/package/verify-parity.ps1' @(
-            '-FirstRoot', 'target/dist/Tetherolide', '-SecondRoot', 'target/dist/staging-17'
+            '-FirstRoot', 'target/dist/Tetherolide', '-SecondRoot', "target/dist/staging-$script:RuntimeProfile"
         )
     }
 }
