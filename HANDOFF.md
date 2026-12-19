@@ -5,75 +5,73 @@
 Repository: `C:\Users\rjian\Desktop\tetherolide` on Windows, PowerShell, JDK 25
 (`C:\Program Files\Java\jdk-25`), Maven 3.9.14, JavaFX 21.0.13.1, classifier `win`.
 
-- Latest committed work: `0732b1b` (migration-statement fix and derived schema counts).
-- Latest full suite: **1255 tests, 0 failures, 0 errors, 9 skips, BUILD SUCCESS**
-  (`mvn -B test`).
-- Migration probe through V11: `MIGRATION OK`.
-- The nine-step proof (`scripts/verification/prove.ps1`) was re-run after this state;
-  its result is recorded in `docs/ACCEPTANCE_PROOF.md`.
+Verified on the merged tree (2026-12-19):
 
-The application is a complete JavaFX desktop AI workspace built from `FULL_PLAN.md`:
-Chat and Edit modes, a native agent harness, provider adapters, MCP/plugin/harness
-integrations, H2 persistence, permissions, context optimization, packaging and tests.
+- `mvn -B clean test`: **1327 tests, 0 failures, 0 errors, 10 skips, BUILD SUCCESS**.
+- `scripts/verification/prove.ps1 -TimeoutSeconds 1800`: **RESULT: PASS - 9 steps**
+  (tests 107 s, classpath 2 s, lint 7 s, benchmarks 618 s, screenshots 83 s, jar 6 s,
+  package-windows 15 s, copy-notices 4 s, parity 2 s), including `PARITY OK`.
+- The ordinary suite's 10 skips are four live-provider cases, three POSIX-only disk
+  cases, the gated budget probe, the gated warm-idle benchmark and the
+  SecureDirectoryStream assertion that cannot run on Windows. None is a disabled test.
 
-## 2. What the last work pass changed
+## 2. What this work pass delivered
 
-Dozens of batches were implemented in parallel, each with its own deterministic tests:
+The application is a complete JavaFX desktop AI workspace built from `FULL_PLAN.md`.
+Recent batches added, among others:
 
-- Agent and workspace: project-scoped tools, resume from the Agents page, delegation
-  checkpoints, persisted artifacts, run accounting, tool inspection.
-- Providers: Responses, Gemini, generic HTTP, WebSocket, Bedrock Converse with SigV4,
-  health, normalized errors, capability routing, structured deltas, lifecycle.
-- MCP/plugins/harnesses: resources/prompts/notifications/reconnect, dependency
-  resolution, tool ownership, permission enforcement, resource budgets, typed ACP events,
-  JSON-RPC responses.
-- Context and chat: untrusted-content envelopes, injection heuristics, file-identity
-  dedup, tool compaction, cache plans, history paging, incremental streaming, message
-  metadata, templates, tags, search and keyboard navigation.
-- Data and UI: model metadata, manual model entry, saved comparisons, usage analytics,
-  palette and global search, notifications, permissions management, retention, backups,
-  self-test, crash reports, update check, SVG pipeline, accessibility labels.
-- Storage and build: pooled connections, query timeouts, migration lock and recovery,
-  hot-query indexes, versioned knowledge collections, zero quality exemptions, CI
-  hardening (Dependabot, strict lint, license inventory, packaging matrix).
+- Provider breadth: OpenAI Responses, native Gemini, generic declarative HTTP,
+  WebSocket transport, AWS Bedrock Converse with SigV4, health and normalized errors,
+  capability-aware routing, request-side structured output (kept opt-in so tool calling
+  is unaffected).
+- MCP: resources, resource templates, prompts, notifications, bounded reconnect, version
+  negotiation, tool schemas, session stickiness.
+- Plugins and harnesses: Editable trust via Ed25519 signatures and a local trust store,
+  dependency resolution, runtime tool discovery and deregistration, permission
+  enforcement, resource budgets, typed ACP events, JSON-RPC server responses.
+- Data: optional H2 encryption at rest with OS-vault/passphrase keys, encrypted backups
+  and a migration/decrypt tool; pooled connections, query timeouts, cross-process
+  migration locking, V12 conversation-search index.
+- Conversation: collections, message editing by branch, typed parts, paging, saved
+  message metadata (model, tokens, latency, finish reason), templates, tags, unread
+  marks, export formats.
+- Search and files: conversation-wide SQL search, TOCTOU-anchored file access.
+- UI: command palette, global search, notification center, permission management,
+  retention controls, self-test, update check, SVG icon pipeline, responsive layouts,
+  accessibility labels.
+- Quality: zero structural quality exemptions, AP CSA scan across `src` and `scripts`.
 
-## 3. Verification commands
+## 3. Remaining work
+
+`docs/GAP_INVENTORY.md` is authoritative. Everything left is external to the
+repository:
+
+- live provider credentials for compatibility tests;
+- macOS/Linux visual acceptance, physical GPU rendering and native vault verification;
+- signed/notarized MSI/EXE/DMG/PKG/DEB/RPM (signing keys and release infrastructure);
+- exact Temurin artifact pinning and re-audit;
+- legal review and trademark clearance;
+- release review of the warm-idle RSS target (heap passes; GUI RSS is dominated by
+  JavaFX/Prism/glass native memory, and the launcher uses software rendering with
+  `TETHEROLIDE_RENDER` as an override).
+
+## 4. Verification commands
 
 ```powershell
 $env:MAVEN_OPTS='-Duser.language=en -Duser.country=US'
 mvn -B clean test
 
 $env:JAVA_HOME='C:\Program Files\Java\jdk-25'
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verification/prove.ps1 -TimeoutSeconds 1800
+pwsh -NoProfile -File scripts/verification/prove.ps1 -TimeoutSeconds 1800
 ```
 
-`prove.ps1` clears generated distribution output before `clean` to avoid a locked
-`Tetherolide.exe`. If `mvn clean` still cannot delete `target`, remove `target` manually.
+The proof selects the packaging runtime profile from `JAVA_HOME` (17 or 25) and keeps
+the staged dependency set under `target/dist/parity` for the parity check. If `mvn clean`
+cannot delete `target` because of a locked packaged `.exe`, remove `target` manually.
 
-## 4. Remaining work
-
-`docs/GAP_INVENTORY.md` is the authoritative list. In summary:
-
-- **EXTERNAL** (cannot be closed in this repository): live provider credentials,
-  macOS/Linux visual acceptance and native vault verification, signed/notarized
-  installers, Temurin artifact pinning, legal/trademark review, and release review of the
-  warm-idle RSS target.
-- **OPEN-CODE**: conversation search across all pages, plugin signing, OS-level sandbox,
-  database-at-rest encryption, TOCTOU hardening.
-
-## 5. Next actions
-
-1. Read `docs/GAP_INVENTORY.md` and pick OPEN-CODE items.
-2. Consult `architecture` + `plan-writing` before a large change, delegate to specialists
-   in parallel with disjoint file ownership, and require deterministic tests.
-3. Run `mvn -B clean test` and `prove.ps1` after every integrated batch; commit
-   Conventional Commits as you go.
-4. Do not push, publish, or claim live provider compatibility without credentials and
-   target hardware.
-
-## 6. Style constraints
+## 5. Style constraints
 
 Java 17 target, AP CSA-readable code: no lambdas, method references, `var`, streams,
 switch expressions, records, sealed classes, pattern matching, text blocks, or custom
 generic declarations. Named `Runnable`/`EventHandler` classes. `-Xlint:all -Werror` must
-stay clean. `QUALITY_POLICY.md` documents the enforced rules.
+stay clean; `docs/QUALITY_POLICY.md` documents the enforced rules.
