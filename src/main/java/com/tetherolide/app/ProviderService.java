@@ -6,6 +6,7 @@ import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.ProviderDescriptor;
 import com.tetherolide.provider.InferenceHandle;
 import com.tetherolide.provider.Json;
+import com.tetherolide.provider.ModelFactory;
 import com.tetherolide.provider.ProviderAdapter;
 import com.tetherolide.provider.ProviderHealth;
 import com.tetherolide.provider.ProviderHealthCheck;
@@ -27,6 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /** Accounts, discovery, routing and transparent fallback policy. */
 public class ProviderService {
@@ -519,6 +523,202 @@ public class ProviderService {
             saved++;
         }
         return saved;
+    }
+
+    /** Catalog files are untrusted input, so both size and entry count are bounded. */
+    public static final long MAX_CATALOG_FILE_BYTES = 4L * 1024L * 1024L;
+    public static final int MAX_CATALOG_ENTRIES = 5000;
+
+    /**
+     * Imports a user-selected catalog file into one account. The file only ever
+     * supplies model metadata; credentials and endpoints are never read from it.
+     */
+    public ImportResult importCatalog(ProviderAccount account, Path file) throws Exception {
+        if (account == null) {
+            throw new java.io.IOException("Choose a provider account first.");
+        }
+        String json = readCatalogFile(file);
+        ProviderDescriptor descriptor = profiles.get(account.getProviderId());
+        if (descriptor == null) {
+            descriptor = new ProviderDescriptor();
+            descriptor.setId(account.getProviderId() == null ? "" : account.getProviderId());
+            descriptor.setDisplayName(account.getProviderId());
+        }
+        ModelFactory.CatalogParse parsed = ModelFactory.parseCatalog(json, descriptor, account);
+        if (parsed.getEntryCount() > MAX_CATALOG_ENTRIES) {
+            throw new java.io.IOException("The catalog file has more than "
+                + MAX_CATALOG_ENTRIES + " entries.");
+        }
+        Map<String, ModelDescriptor> known = new HashMap<String, ModelDescriptor>();
+        List<ModelDescriptor> existing = accounts.models(account.getId());
+        for (int index = 0; index < existing.size(); index++) {
+            known.put(existing.get(index).getId(), existing.get(index));
+        }
+        ArrayList<String> errors = new ArrayList<String>(parsed.getErrors());
+        int added = 0;
+        int updated = 0;
+        List<ModelDescriptor> imported = parsed.getModels();
+        for (int index = 0; index < imported.size(); index++) {
+            ModelDescriptor model = imported.get(index);
+            model.setAccountId(Ids.text(account.getId()));
+            try {
+                accounts.saveModel(model);
+                if (known.containsKey(model.getId())) {
+                    updated++;
+                } else {
+                    added++;
+                }
+            } catch (RuntimeException error) {
+                errors.add(model.getId() + ": " + error.getMessage());
+            }
+        }
+        return new ImportResult(added, updated, parsed.getSkipped(), errors);
+    }
+
+    /**
+     * Applies community metadata keyed by model id across every account. Values
+     * already reported by a provider are kept; unknown ids are counted.
+     */
+    public OverlayResult applyCommunityMetadata(Path file) throws Exception {
+        String json = readCatalogFile(file);
+        Map<String, String> entries = Json.object(json);
+        String wrapped = entries.get("models");
+        if (wrapped != null && wrapped.startsWith("{")) {
+            entries = Json.object(wrapped);
+        }
+        Map<String, ArrayList<ModelDescriptor>> byId =
+            new HashMap<String, ArrayList<ModelDescriptor>>();
+        List<ProviderAccount> all = accounts.list();
+        for (int index = 0; index < all.size(); index++) {
+            List<ModelDescriptor> found = accounts.models(all.get(index).getId());
+            for (int modelIndex = 0; modelIndex < found.size(); modelIndex++) {
+                ModelDescriptor model = found.get(modelIndex);
+                ArrayList<ModelDescriptor> targets = byId.get(model.getId());
+                if (targets == null) {
+                    targets = new ArrayList<ModelDescriptor>();
+                    byId.put(model.getId(), targets);
+                }
+                targets.add(model);
+            }
+        }
+        int applied = 0;
+        int updated = 0;
+        int ignored = 0;
+        ArrayList<String> errors = new ArrayList<String>();
+        for (Map.Entry<String, String> entry : entries.entrySet()) {
+            String id = entry.getKey();
+            if (!ModelFactory.validModelId(id)) {
+                ignored++;
+                continue;
+            }
+            ArrayList<ModelDescriptor> targets = byId.get(id);
+            if (targets == null || targets.size() == 0) {
+                ignored++;
+                continue;
+            }
+            applied++;
+            for (int index = 0; index < targets.size(); index++) {
+                ModelDescriptor model = targets.get(index);
+                try {
+                    if (ModelFactory.applyOverlay(model, entry.getValue())) {
+                        accounts.saveModel(model);
+                        updated++;
+                    }
+                } catch (java.io.IOException error) {
+                    errors.add(id + ": " + error.getMessage());
+                }
+            }
+        }
+        return new OverlayResult(applied, updated, ignored, errors);
+    }
+
+    private static String readCatalogFile(Path file) throws java.io.IOException {
+        if (file == null) {
+            throw new java.io.IOException("No file was selected.");
+        }
+        if (!Files.isRegularFile(file)) {
+            throw new java.io.IOException("The selected file was not found.");
+        }
+        if (Files.size(file) > MAX_CATALOG_FILE_BYTES) {
+            throw new java.io.IOException("The selected file is larger than 4 MiB.");
+        }
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+    }
+
+    /** Outcome of importing a catalog file into one account. */
+    public static final class ImportResult {
+
+        private final int added;
+        private final int updated;
+        private final int skipped;
+        private final List<String> errors;
+
+        ImportResult(int added, int updated, int skipped, List<String> errors) {
+            this.added = added;
+            this.updated = updated;
+            this.skipped = skipped;
+            this.errors = errors;
+        }
+
+        public int getAdded() {
+            return added;
+        }
+
+        public int getUpdated() {
+            return updated;
+        }
+
+        public int getSkipped() {
+            return skipped;
+        }
+
+        public List<String> getErrors() {
+            return errors;
+        }
+
+        /** Honest one-line summary for the UI. */
+        public String summary() {
+            return added + " added, " + updated + " updated, " + skipped
+                + " skipped, " + errors.size() + " errors";
+        }
+    }
+
+    /** Outcome of overlaying community metadata across all accounts. */
+    public static final class OverlayResult {
+
+        private final int applied;
+        private final int updated;
+        private final int ignored;
+        private final List<String> errors;
+
+        OverlayResult(int applied, int updated, int ignored, List<String> errors) {
+            this.applied = applied;
+            this.updated = updated;
+            this.ignored = ignored;
+            this.errors = errors;
+        }
+
+        public int getApplied() {
+            return applied;
+        }
+
+        public int getUpdated() {
+            return updated;
+        }
+
+        public int getIgnored() {
+            return ignored;
+        }
+
+        public List<String> getErrors() {
+            return errors;
+        }
+
+        /** Honest one-line summary for the UI. */
+        public String summary() {
+            return applied + " ids matched, " + updated + " models updated, "
+                + ignored + " ids ignored, " + errors.size() + " errors";
+        }
     }
 
     public String resolveModel(ProviderAccount account, String requestedId) {

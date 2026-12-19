@@ -1,6 +1,7 @@
 package com.tetherolide.ui.models;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.app.ProviderService;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
@@ -46,7 +47,10 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+import javafx.stage.Window;
 import javafx.util.Callback;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -116,6 +120,10 @@ public class ModelsView {
         new RefreshCatalogHandler());
     private final Button refreshHealthButton = Ui.button("Check health", "subtle-button",
         new RefreshHealthHandler());
+    private final Button importCatalogButton = Ui.button("Import catalog", "subtle-button",
+        new ImportCatalogHandler());
+    private final Button applyMetadataButton = Ui.button("Apply metadata", "subtle-button",
+        new ApplyMetadataHandler());
     private final ArrayList<StackRow> responsiveRows = new ArrayList<StackRow>();
     private final ArrayList<StackRow> resultRows = new ArrayList<StackRow>();
     private ComparisonResult lastResult;
@@ -217,7 +225,8 @@ public class ModelsView {
     }
 
     public Parent root() {
-        StackRow filterRow = row(8, filter, refreshCatalogButton, refreshHealthButton);
+        StackRow filterRow = row(8, filter, importCatalogButton, applyMetadataButton,
+            refreshCatalogButton, refreshHealthButton);
         HBox.setHgrow(filter, Priority.ALWAYS);
         VBox catalogContent = new VBox(10, filterRow.node(), listArea);
         VBox.setVgrow(listArea, Priority.ALWAYS);
@@ -453,6 +462,8 @@ public class ModelsView {
         compareButton.setDisable(busy);
         addManualButton.setDisable(busy);
         refreshHealthButton.setDisable(busy);
+        importCatalogButton.setDisable(busy);
+        applyMetadataButton.setDisable(busy);
     }
 
     private boolean matchesFilter(ModelDescriptor model) {
@@ -959,6 +970,143 @@ public class ModelsView {
     private class RefreshCatalogHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             Ui.setStatus(status, "Reloading the model catalog...");
+            submit(new LoadCatalogTask());
+        }
+    }
+
+    private ProviderAccount selectedImportAccount() {
+        ProviderAccount owner = accountFor(list.getSelectionModel().getSelectedItem());
+        if (owner != null) {
+            return owner;
+        }
+        return selectedManualAccount();
+    }
+
+    private File chooseJsonFile(String title) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(title);
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+        Window window = list.getScene() == null ? null : list.getScene().getWindow();
+        return chooser.showOpenDialog(window);
+    }
+
+    private class ImportCatalogHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            ProviderAccount account = selectedImportAccount();
+            if (account == null) {
+                Ui.setStatus(status, "Select a provider account or model first.");
+                return;
+            }
+            File file = chooseJsonFile("Import model catalog");
+            if (file == null) {
+                return;
+            }
+            importCatalogButton.setDisable(true);
+            Ui.setStatus(status, "Importing model catalog...");
+            if (!submit(new ImportCatalogTask(account, file.toPath()))) {
+                importCatalogButton.setDisable(false);
+            }
+        }
+    }
+
+    private class ApplyMetadataHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            File file = chooseJsonFile("Apply community metadata");
+            if (file == null) {
+                return;
+            }
+            applyMetadataButton.setDisable(true);
+            Ui.setStatus(status, "Applying community metadata...");
+            if (!submit(new ApplyMetadataTask(file.toPath()))) {
+                applyMetadataButton.setDisable(false);
+            }
+        }
+    }
+
+    private class ImportCatalogTask implements Runnable {
+
+        private final ProviderAccount account;
+        private final Path file;
+
+        ImportCatalogTask(ProviderAccount accountValue, Path fileValue) {
+            this.account = accountValue;
+            this.file = fileValue;
+        }
+
+        public void run() {
+            // Reading the file and writing models are disk I/O, never the FX thread.
+            try {
+                ProviderService.ImportResult result =
+                    state.getProviders().importCatalog(this.account, this.file);
+                Platform.runLater(new ImportCatalogFinished(result.summary(), null));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new ImportCatalogFinished(null,
+                    message == null ? error.toString() : message));
+            }
+        }
+    }
+
+    private class ImportCatalogFinished implements Runnable {
+
+        private final String summary;
+        private final String error;
+
+        ImportCatalogFinished(String summaryValue, String errorValue) {
+            this.summary = summaryValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            importCatalogButton.setDisable(false);
+            if (this.error != null) {
+                Ui.setStatusError(status, "Catalog import failed: " + this.error);
+                return;
+            }
+            Ui.setStatusSuccess(status, "Catalog imported: " + this.summary);
+            submit(new LoadCatalogTask());
+        }
+    }
+
+    private class ApplyMetadataTask implements Runnable {
+
+        private final Path file;
+
+        ApplyMetadataTask(Path fileValue) {
+            this.file = fileValue;
+        }
+
+        public void run() {
+            // Overlay reads and model writes are disk I/O, never the FX thread.
+            try {
+                ProviderService.OverlayResult result =
+                    state.getProviders().applyCommunityMetadata(this.file);
+                Platform.runLater(new ApplyMetadataFinished(result.summary(), null));
+            } catch (Exception error) {
+                String message = error.getMessage();
+                Platform.runLater(new ApplyMetadataFinished(null,
+                    message == null ? error.toString() : message));
+            }
+        }
+    }
+
+    private class ApplyMetadataFinished implements Runnable {
+
+        private final String summary;
+        private final String error;
+
+        ApplyMetadataFinished(String summaryValue, String errorValue) {
+            this.summary = summaryValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            applyMetadataButton.setDisable(false);
+            if (this.error != null) {
+                Ui.setStatusError(status, "Metadata overlay failed: " + this.error);
+                return;
+            }
+            Ui.setStatusSuccess(status, "Metadata applied: " + this.summary);
             submit(new LoadCatalogTask());
         }
     }

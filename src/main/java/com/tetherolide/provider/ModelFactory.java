@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Builds conservative model descriptors from provider discovery payloads. */
-final class ModelFactory {
+public final class ModelFactory {
 
     private ModelFactory() {
     }
@@ -32,29 +32,253 @@ final class ModelFactory {
             if (id.length() == 0) {
                 continue;
             }
-            ModelDescriptor model = new ModelDescriptor();
-            model.setId(id);
-            model.setDisplayName(first(fields.get("display_name"), fields.get("name"), id));
-            model.setProviderId(descriptor.getId());
-            if (account != null && account.getId() != null) {
-                model.setAccountId(account.getId().toString());
-            }
-            model.setMetadataJson(raw);
-            model.setCapabilities(capabilities(fields));
-            model.setContextWindow(contextWindow(fields));
-            model.setInputModalities(inputModalities(fields));
-            model.setOutputModalities(outputModalities(fields));
-            applyModalityCapabilities(model);
-            model.setTokenizerId(first(fields.get("tokenizer_id"), fields.get("tokenizer")));
-            model.setCacheBehavior(cacheBehavior(fields));
-            pricing(model, fields);
-            model.setAvailabilityStatus(first(fields.get("availability_status"), fields.get("availability"),
-                    fields.get("status")));
-            model.setMetadataSchemaVersion((int) Json.number(
-                    first(fields.get("metadata_schema_version"), fields.get("schema_version")), 0));
-            models.add(model);
+            models.add(build(raw, fields, id, descriptor, account));
         }
         return models;
+    }
+
+    private static ModelDescriptor build(String raw, Map<String, String> fields, String id,
+                                         ProviderDescriptor descriptor, ProviderAccount account)
+            throws IOException {
+        ModelDescriptor model = new ModelDescriptor();
+        model.setId(id);
+        model.setDisplayName(first(fields.get("display_name"), fields.get("name"), id));
+        model.setProviderId(descriptor.getId());
+        if (account != null && account.getId() != null) {
+            model.setAccountId(account.getId().toString());
+        }
+        model.setMetadataJson(raw);
+        model.setCapabilities(capabilities(fields));
+        model.setContextWindow(contextWindow(fields));
+        model.setInputModalities(inputModalities(fields));
+        model.setOutputModalities(outputModalities(fields));
+        applyModalityCapabilities(model);
+        model.setTokenizerId(first(fields.get("tokenizer_id"), fields.get("tokenizer")));
+        model.setCacheBehavior(cacheBehavior(fields));
+        pricing(model, fields);
+        model.setAvailabilityStatus(first(fields.get("availability_status"), fields.get("availability"),
+                fields.get("status")));
+        model.setMetadataSchemaVersion((int) Json.number(
+                first(fields.get("metadata_schema_version"), fields.get("schema_version")), 0));
+        return model;
+    }
+
+    /**
+     * Parses a user-supplied catalog file. Accepts a bare array or an object
+     * wrapping one under "data" or "models"; invalid and duplicate entries are
+     * reported instead of aborting the whole file.
+     */
+    public static CatalogParse parseCatalog(String json, ProviderDescriptor descriptor,
+                                            ProviderAccount account) throws IOException {
+        ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>();
+        ArrayList<String> errors = new ArrayList<String>();
+        List<String> entries = catalogEntries(json);
+        Map<String, String> seen = new HashMap<String, String>();
+        int skipped = 0;
+        for (int index = 0; index < entries.size(); index++) {
+            String raw = entries.get(index);
+            Map<String, String> fields;
+            try {
+                fields = Json.object(raw);
+            } catch (IOException notAnObject) {
+                skipped++;
+                errors.add("Entry " + (index + 1) + " is not a JSON object.");
+                continue;
+            }
+            String id = first(fields.get("id"), fields.get("model"), fields.get("name"));
+            if (!validModelId(id)) {
+                skipped++;
+                errors.add("Entry " + (index + 1) + " has an invalid model id.");
+                continue;
+            }
+            if (seen.containsKey(id)) {
+                skipped++;
+                continue;
+            }
+            seen.put(id, id);
+            models.add(build(raw, fields, id, descriptor, account));
+        }
+        return new CatalogParse(models, skipped, errors, entries.size());
+    }
+
+    private static List<String> catalogEntries(String json) throws IOException {
+        String trimmed = json == null ? "" : json.trim();
+        if (trimmed.length() == 0) {
+            throw new IOException("The catalog file is empty.");
+        }
+        if (trimmed.charAt(0) == '[') {
+            return Json.elements(trimmed);
+        }
+        Map<String, String> root = Json.object(trimmed);
+        String arrayText = first(root.get("data"), root.get("models"));
+        if (arrayText.length() == 0) {
+            return new ArrayList<String>();
+        }
+        return Json.elements(arrayText);
+    }
+
+    /** A model id is bounded and free of control characters. */
+    public static boolean validModelId(String id) {
+        if (id == null || id.length() == 0 || id.length() > 512 || !id.equals(id.trim())) {
+            return false;
+        }
+        for (int index = 0; index < id.length(); index++) {
+            char current = id.charAt(index);
+            if (current < 0x20 || current == 0x7f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Enriches a descriptor from a community entry without overwriting values
+     * the provider already reported. Returns true when anything changed.
+     */
+    public static boolean applyOverlay(ModelDescriptor target, String rawEntry) throws IOException {
+        if (target == null || rawEntry == null || rawEntry.length() == 0) {
+            return false;
+        }
+        Map<String, String> fields = Json.object(rawEntry);
+        ModelDescriptor overlay = new ModelDescriptor();
+        overlay.setId(target.getId());
+        overlay.setDisplayName(first(fields.get("display_name"), fields.get("name")));
+        overlay.setCapabilities(capabilities(fields, new ModelCapabilities()));
+        overlay.setContextWindow(contextWindow(fields));
+        overlay.setInputModalities(inputModalities(fields));
+        overlay.setOutputModalities(outputModalities(fields));
+        applyModalityCapabilities(overlay);
+        pricing(overlay, fields);
+
+        boolean changed = false;
+        if (!reportedDisplayName(target) && overlay.getDisplayName().length() > 0
+                && !overlay.getDisplayName().equals(target.getDisplayName())) {
+            target.setDisplayName(overlay.getDisplayName());
+            changed = true;
+        }
+        ModelCapabilities targetCapabilities = target.getCapabilities();
+        if (targetCapabilities == null) {
+            targetCapabilities = new ModelCapabilities();
+            target.setCapabilities(targetCapabilities);
+        }
+        if (mergeCapabilities(targetCapabilities, overlay.getCapabilities())) {
+            changed = true;
+        }
+        if (target.getContextWindow() <= 0 && overlay.getContextWindow() > 0) {
+            target.setContextWindow(overlay.getContextWindow());
+            changed = true;
+        }
+        if (target.getInputModalities().length() == 0 && overlay.getInputModalities().length() > 0) {
+            target.setInputModalities(overlay.getInputModalities());
+            changed = true;
+        }
+        if (target.getOutputModalities().length() == 0 && overlay.getOutputModalities().length() > 0) {
+            target.setOutputModalities(overlay.getOutputModalities());
+            changed = true;
+        }
+        if (target.getInputPricePerMillion().length() == 0
+                && overlay.getInputPricePerMillion().length() > 0) {
+            target.setInputPricePerMillion(overlay.getInputPricePerMillion());
+            changed = true;
+        }
+        if (target.getOutputPricePerMillion().length() == 0
+                && overlay.getOutputPricePerMillion().length() > 0) {
+            target.setOutputPricePerMillion(overlay.getOutputPricePerMillion());
+            changed = true;
+        }
+        if (target.getPricingCurrency().length() == 0 && overlay.getPricingCurrency().length() > 0) {
+            target.setPricingCurrency(overlay.getPricingCurrency());
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static boolean reportedDisplayName(ModelDescriptor model) {
+        String name = model.getDisplayName();
+        if (name == null || name.length() == 0) {
+            return false;
+        }
+        Map<String, String> fields;
+        try {
+            fields = Json.object(model.getMetadataJson());
+        } catch (IOException invalid) {
+            return !name.equals(model.getId());
+        }
+        return first(fields.get("display_name"), fields.get("name")).length() > 0;
+    }
+
+    private static boolean mergeCapabilities(ModelCapabilities target, ModelCapabilities source) {
+        boolean changed = false;
+        if (!target.isStreamingKnown() && source.isStreamingKnown()) {
+            target.setStreaming(source.isStreaming());
+            changed = true;
+        }
+        if (!target.isToolsKnown() && source.isToolsKnown()) {
+            target.setTools(source.isTools());
+            changed = true;
+        }
+        if (!target.isStructuredOutputKnown() && source.isStructuredOutputKnown()) {
+            target.setStructuredOutput(source.isStructuredOutput());
+            changed = true;
+        }
+        if (!target.isReasoningKnown() && source.isReasoningKnown()) {
+            target.setReasoning(source.isReasoning());
+            changed = true;
+        }
+        if (!target.isVisionKnown() && source.isVisionKnown()) {
+            target.setVision(source.isVision());
+            changed = true;
+        }
+        if (!target.isPromptCachingKnown() && source.isPromptCachingKnown()) {
+            target.setPromptCaching(source.isPromptCaching());
+            changed = true;
+        }
+        if (!target.isAudioKnown() && source.isAudioKnown()) {
+            target.setAudio(source.isAudio());
+            changed = true;
+        }
+        if (!target.isVideoKnown() && source.isVideoKnown()) {
+            target.setVideo(source.isVideo());
+            changed = true;
+        }
+        if (!target.isDocumentKnown() && source.isDocumentKnown()) {
+            target.setDocument(source.isDocument());
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** Parsed catalog contents plus counts for what was rejected. */
+    public static final class CatalogParse {
+
+        private final List<ModelDescriptor> models;
+        private final int skipped;
+        private final List<String> errors;
+        private final int entryCount;
+
+        CatalogParse(List<ModelDescriptor> models, int skipped, List<String> errors,
+                      int entryCount) {
+            this.models = models;
+            this.skipped = skipped;
+            this.errors = errors;
+            this.entryCount = entryCount;
+        }
+
+        public List<ModelDescriptor> getModels() {
+            return models;
+        }
+
+        public int getSkipped() {
+            return skipped;
+        }
+
+        public List<String> getErrors() {
+            return errors;
+        }
+
+        public int getEntryCount() {
+            return entryCount;
+        }
     }
 
     static ModelCapabilities conservative() {
@@ -65,7 +289,12 @@ final class ModelFactory {
     }
 
     private static ModelCapabilities capabilities(Map<String, String> fields) throws IOException {
-        ModelCapabilities capabilities = conservative();
+        return capabilities(fields, conservative());
+    }
+
+    private static ModelCapabilities capabilities(Map<String, String> fields,
+                                                 ModelCapabilities capabilities)
+            throws IOException {
         Map<String, String> reported = fields;
         String nested = fields.get("capabilities");
         if (nested != null && nested.startsWith("{")) {
