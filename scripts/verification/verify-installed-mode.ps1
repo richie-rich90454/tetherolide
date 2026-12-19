@@ -16,6 +16,7 @@ $script:ParityScript = Join-Path $script:RepoRoot "scripts/package/verify-instal
 $script:HelperSource = @'
 import com.tetherolide.app.AppState;
 import com.tetherolide.domain.Conversation;
+import com.tetherolide.mcp.McpServerConfig;
 import com.tetherolide.plugin.PluginDescriptor;
 import com.tetherolide.security.CredentialStore;
 import com.tetherolide.security.CredentialStoreFactory;
@@ -45,12 +46,14 @@ public final class InstalledModeCheck {
         String secret = args[2];
 
         String exported;
+        int schemaVersion;
         AppState state = AppState.create(data);
         try {
             try (Connection connection = state.getDatabase().connection();
                     Statement statement = connection.createStatement();
-                    ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM schema_version")) {
+                    ResultSet rows = statement.executeQuery("SELECT MAX(version) FROM schema_version")) {
                 check(rows.next() && rows.getInt(1) > 0, "database created and migrated");
+                schemaVersion = rows.getInt(1);
             }
 
             CredentialStore credentials = CredentialStoreFactory.create(
@@ -64,6 +67,32 @@ public final class InstalledModeCheck {
             List<PluginDescriptor> plugins = state.getPlugins().getDescriptors();
             check(plugins.size() == 1 && "verify-plugin".equals(plugins.get(0).getManifest().getId()),
                 "plugin manifest loaded from the data directory");
+            Path trustFile = state.getPlugins().getTrustStore().getFile();
+            check(trustFile.equals(data.resolve("plugin-trust.json")),
+                "plugin trust store lives in the data directory");
+            Path pluginManifest = data.resolve("plugins").resolve("verify-plugin.json");
+            check(Files.isRegularFile(pluginManifest),
+                "plugin manifest is read from the data directory");
+
+            McpServerConfig mcp = new McpServerConfig();
+            mcp.setId("verify-mcp");
+            mcp.setName("Verification MCP");
+            mcp.setCommand("verify-mcp");
+            mcp.setTransport("stdio");
+            mcp.setTrusted(true);
+            mcp.setEnabled(false);
+            state.getMcp().addOrUpdate(mcp);
+            Path mcpConfig = data.resolve("mcp-servers.json");
+            check(Files.isRegularFile(mcpConfig), "MCP config stored under the data directory");
+            check(state.getMcp().configs().size() == 1,
+                "MCP config reloads from the data directory");
+
+            System.out.println("PARITY data.dir="
+                + (state.getDataDirectory().equals(data) ? "same" : "different"));
+            System.out.println("PARITY schema.version=" + schemaVersion);
+            System.out.println("PARITY plugin.trust=" + relative(data, trustFile));
+            System.out.println("PARITY plugin.manifest=" + relative(data, pluginManifest));
+            System.out.println("PARITY mcp.config=" + relative(data, mcpConfig));
 
             Conversation conversation = new Conversation();
             conversation.setTitle("installed-mode verification");
@@ -99,6 +128,11 @@ public final class InstalledModeCheck {
             throw new IllegalStateException("CHECK FAILED: " + message);
         }
         System.out.println("CHECK ok: " + message);
+    }
+
+    private static String relative(Path root, Path child) {
+        return root.toAbsolutePath().relativize(child.toAbsolutePath()).toString()
+            .replace('\\', '/');
     }
 
     private static boolean containsPlaintext(Path root, String secret) throws IOException {
@@ -167,8 +201,13 @@ function Start-And-WaitForDatabase([string]$Exe, [string]$DataDirectory, [string
     if ($DataDirectory) { $argumentList += "--data-dir=`"$DataDirectory`"" }
 
     $savedAppData = $env:APPDATA
+    $savedPassphrase = $env:TETHEROLIDE_DB_PASSPHRASE
     try {
         $env:APPDATA = $AppData
+        # why: a fresh data directory prompts for a passphrase when the OS vault is
+        # unavailable (for example in an unattended verification run); a known
+        # passphrase keeps the launch deterministic without touching the vault.
+        $env:TETHEROLIDE_DB_PASSPHRASE = $script:DatabasePassphrase
         $startArguments = @{
             FilePath               = $Exe
             PassThru               = $true
@@ -179,6 +218,7 @@ function Start-And-WaitForDatabase([string]$Exe, [string]$DataDirectory, [string
         $process = Start-Process @startArguments
     } finally {
         $env:APPDATA = $savedAppData
+        $env:TETHEROLIDE_DB_PASSPHRASE = $savedPassphrase
     }
 
     $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
@@ -221,6 +261,7 @@ $installedExe = Join-Path $installedDirectory "Tetherolide.exe"
 $dataRoot = Join-Path $tempRoot "data"
 $workDirectory = Join-Path $tempRoot "work"
 $script:LogDirectory = Join-Path $tempRoot "logs"
+$script:DatabasePassphrase = [guid]::NewGuid().ToString('N')
 New-Item -ItemType Directory -Force -Path $dataRoot, $workDirectory, $script:LogDirectory | Out-Null
 
 $extensionKey = "HKCU:\Software\Classes\.tethel"
@@ -273,64 +314,97 @@ try {
         }
     }
 
-    Write-Step "Drive data checks against the installed application (headless helper)"
-    $installedData = Join-Path $tempRoot "installed-data"
+    Write-Step "Drive data checks against the installed and portable applications (headless helper)"
     $installedJava = Join-Path $installedDirectory "runtime/bin/java.exe"
-    $appJars = Join-Path $installedDirectory "app"
-    if (-not (Test-Path -LiteralPath $installedJava -PathType Leaf)) {
-        throw "Installed runtime is missing java.exe: $installedJava"
-    }
-    if (-not (Test-Path -LiteralPath $appJars -PathType Container)) {
-        throw "Installed application jars are missing: $appJars"
+    $installedJars = Join-Path $installedDirectory "app"
+    $portableJava = Join-Path $source "runtime/bin/java.exe"
+    $portableJars = Join-Path $source "app"
+    foreach ($candidate in @(
+            @{ Path = $installedJava; Kind = 'Leaf' },
+            @{ Path = $installedJars; Kind = 'Container' },
+            @{ Path = $portableJava; Kind = 'Leaf' },
+            @{ Path = $portableJars; Kind = 'Container' })) {
+        if (-not (Test-Path -LiteralPath $candidate.Path -PathType $candidate.Kind)) {
+            throw "Runtime artifact is missing: $($candidate.Path)"
+        }
     }
 
-    $pluginDirectory = Join-Path $installedData "plugins"
-    New-Item -ItemType Directory -Force -Path $pluginDirectory | Out-Null
-    $pluginEntrypoint = Join-Path $pluginDirectory "verify-plugin.cmd"
-    Set-Content -LiteralPath $pluginEntrypoint -Value "@echo off`r`nexit /b 0" -NoNewline
-    $pluginHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $pluginEntrypoint).Hash.ToLowerInvariant()
-    $pluginManifest = [ordered]@{
-        id              = "verify-plugin"
-        name            = "Verification plugin"
-        version         = "1.0.0"
-        protocolVersion = "1"
-        capabilities    = @()
-        permissions     = @()
-        executable      = "verify-plugin.cmd"
-        entrypoint      = "verify-plugin.cmd"
-        arguments       = @()
-        dependencies    = @()
-        publisher       = "verification"
-        license         = "none"
-        integrity       = $pluginHash
-        trusted         = $false
-        transport       = "stdio"
-        endpoint        = ""
-    } | ConvertTo-Json -Compress
-    Set-Content -LiteralPath (Join-Path $pluginDirectory "verify-plugin.json") -Value $pluginManifest
+    function New-PluginFixture([string]$DataDirectory) {
+        $pluginDirectory = Join-Path $DataDirectory "plugins"
+        New-Item -ItemType Directory -Force -Path $pluginDirectory | Out-Null
+        $pluginEntrypoint = Join-Path $pluginDirectory "verify-plugin.cmd"
+        Set-Content -LiteralPath $pluginEntrypoint -Value "@echo off`r`nexit /b 0" -NoNewline
+        $pluginHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $pluginEntrypoint).Hash.ToLowerInvariant()
+        $pluginManifest = [ordered]@{
+            id              = "verify-plugin"
+            name            = "Verification plugin"
+            version         = "1.0.0"
+            protocolVersion = "1"
+            capabilities    = @()
+            permissions     = @()
+            executable      = "verify-plugin.cmd"
+            entrypoint      = "verify-plugin.cmd"
+            arguments       = @()
+            dependencies    = @()
+            publisher       = "verification"
+            license         = "none"
+            integrity       = $pluginHash
+            trusted         = $false
+            transport       = "stdio"
+            endpoint        = ""
+        } | ConvertTo-Json -Compress
+        Set-Content -LiteralPath (Join-Path $pluginDirectory "verify-plugin.json") -Value $pluginManifest
+    }
 
     $secret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
     $passphrase = [guid]::NewGuid().ToString('N')
-    $helperSource = Join-Path $tempRoot "InstalledModeCheck.java"
+    # why: PowerShell variable names are case-insensitive, so this path must not
+    # collide with $script:HelperSource, which holds the Java source text.
+    $helperSourceFile = Join-Path $tempRoot "InstalledModeCheck.java"
     $helperClasses = Join-Path $tempRoot "helper-classes"
     New-Item -ItemType Directory -Force -Path $helperClasses | Out-Null
-    Set-Content -LiteralPath $helperSource -Value $script:HelperSource -Encoding utf8
+    Set-Content -LiteralPath $helperSourceFile -Value $script:HelperSource -Encoding utf8
 
     $javac = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME "bin/javac.exe" } else {
         (Get-Command javac -ErrorAction Stop).Source
     }
-    $classpath = Join-Path $appJars "*"
-    & $javac -d $helperClasses -cp $classpath --release 17 $helperSource
+    $installedClasspath = Join-Path $installedJars "*"
+    & $javac -d $helperClasses -cp $installedClasspath --release 17 $helperSourceFile
     if ($LASTEXITCODE -ne 0) { throw "Compiling the installed-mode helper failed." }
 
-    $helperOutput = & $installedJava `
-        "-Dtetherolide.credential-store=encrypted" `
-        "-Dtetherolide.credential-passphrase=$passphrase" `
-        "-cp" "$helperClasses;$classpath" `
-        "InstalledModeCheck" $installedData $workDirectory $secret 2>&1
-    $helperCode = $LASTEXITCODE
-    foreach ($line in @($helperOutput)) { Write-Host $line }
-    if ($helperCode -ne 0) { throw "Installed-mode data checks failed with exit code $helperCode." }
+    $parityMarkers = @{}
+    foreach ($mode in @(
+            @{ Label = "installed"; Java = $installedJava; Jars = $installedJars },
+            @{ Label = "portable"; Java = $portableJava; Jars = $portableJars })) {
+        $modeData = Join-Path $tempRoot ("runtime-data-" + $mode.Label)
+        $modeWork = Join-Path $tempRoot ("runtime-work-" + $mode.Label)
+        New-Item -ItemType Directory -Force -Path $modeData, $modeWork | Out-Null
+        New-PluginFixture $modeData
+
+        $classpath = Join-Path $mode.Jars "*"
+        $helperOutput = & $mode.Java `
+            "-Dtetherolide.database.passphrase=$script:DatabasePassphrase" `
+            "-Dtetherolide.credential-store=encrypted" `
+            "-Dtetherolide.credential-passphrase=$passphrase" `
+            "-cp" "$helperClasses;$classpath" `
+            "InstalledModeCheck" $modeData $modeWork $secret 2>&1
+        $helperCode = $LASTEXITCODE
+        foreach ($line in @($helperOutput)) { Write-Host "[$($mode.Label)] $line" }
+        if ($helperCode -ne 0) {
+            throw "$($mode.Label) data checks failed with exit code $helperCode."
+        }
+        $parityMarkers[$mode.Label] = @(
+            $helperOutput | Where-Object { "$_" -like "PARITY *" } |
+                ForEach-Object { "$_".Trim() } | Sort-Object)
+    }
+
+    $differences = @(Compare-Object $parityMarkers["installed"] $parityMarkers["portable"])
+    if ($differences.Count -gt 0) {
+        $report = $differences | ForEach-Object { "  $($_.SideIndicator) $($_.InputObject)" }
+        throw ("Runtime parity mismatch between installed and portable:`n" +
+            ($report -join "`n"))
+    }
+    Write-Host "PASS: installed and portable runtime behavior match ($($parityMarkers['installed'].Count) markers)."
 
     Write-Step "Uninstall: app artifacts removed, user data preserved"
     $marker = Join-Path $dataRoot "preserve-me.txt"

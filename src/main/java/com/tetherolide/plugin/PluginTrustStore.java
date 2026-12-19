@@ -33,9 +33,14 @@ public final class PluginTrustStore {
     private static final long MAX_BYTES = 1024L * 1024L;
     private static final int MAX_KEYS = 64;
     private static final int MAX_KEY_BYTES = 1024;
+    private static final Set<PosixFilePermission> FILE_PERMISSIONS =
+        PosixFilePermissions.fromString("rw-------");
+    private static final Set<PosixFilePermission> DIRECTORY_PERMISSIONS =
+        PosixFilePermissions.fromString("rwx------");
 
     private final Path file;
     private final TreeMap<String, TrustedKey> keys = new TreeMap<String, TrustedKey>();
+    private volatile String permissionWarning;
 
     public PluginTrustStore(Path fileValue) {
         if (fileValue == null) {
@@ -46,6 +51,15 @@ public final class PluginTrustStore {
 
     public Path getFile() {
         return file;
+    }
+
+    /**
+     * A user-visible warning when owner-only permissions cannot be proven, for
+     * example on Windows where the trust file inherits the parent NTFS ACL.
+     * Null when the trust store was never saved or owner-only access was verified.
+     */
+    public String getPermissionWarning() {
+        return permissionWarning;
     }
 
     /** Replaces the in-memory keys from disk. Missing file means no keys. */
@@ -303,8 +317,10 @@ public final class PluginTrustStore {
 
     private void save() throws IOException {
         Path parent = file.toAbsolutePath().getParent();
+        String warning = null;
         if (parent != null) {
             Files.createDirectories(parent);
+            warning = enforceOwnerOnly(parent, DIRECTORY_PERMISSIONS);
         }
         StringBuilder json = new StringBuilder(128);
         json.append("{\"version\":1,\"keys\":[");
@@ -324,7 +340,7 @@ public final class PluginTrustStore {
         Path temp = Files.createTempFile(parent, ".plugin-trust-", ".tmp");
         try {
             Files.write(temp, json.toString().getBytes(StandardCharsets.UTF_8));
-            restrictPermissions(temp);
+            warning = merge(warning, enforceOwnerOnly(temp, FILE_PERMISSIONS));
             try {
                 Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
@@ -334,28 +350,63 @@ public final class PluginTrustStore {
                 // why: some filesystems refuse atomic replacement of an existing file
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
-            restrictPermissions(file);
+            warning = merge(warning, enforceOwnerOnly(file, FILE_PERMISSIONS));
         } finally {
             Files.deleteIfExists(temp);
         }
+        this.permissionWarning = warning;
     }
 
-    /** Best-effort owner-only access; platforms without POSIX permissions ignore it. */
-    private static void restrictPermissions(Path path) {
-        try {
-            Set<PosixFilePermission> ownerOnly =
-                PosixFilePermissions.fromString("rw-------");
-            Files.setPosixFilePermissions(path, ownerOnly);
-            return;
-        } catch (UnsupportedOperationException error) {
-            // fall through to the portable best effort
-        } catch (IOException error) {
-            // fall through to the portable best effort
+    /**
+     * Applies owner-only access and verifies it. On POSIX the file mode is set
+     * and read back; a mismatch fails closed. Windows has no POSIX mode, so the
+     * inherited ACL is documented and the effective owner is returned as a
+     * warning for the UI.
+     */
+    static String enforceOwnerOnly(Path path, Set<PosixFilePermission> expected)
+            throws IOException {
+        if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            try {
+                Files.setPosixFilePermissions(path, expected);
+            } catch (IOException error) {
+                throw new IOException("Cannot enforce owner-only permissions on " + path
+                    + ": " + error.getMessage(), error);
+            }
+            Set<PosixFilePermission> actual = Files.getPosixFilePermissions(path);
+            if (!actual.equals(expected)) {
+                throw new IOException("Owner-only permissions were not applied to " + path
+                    + ": expected " + PosixFilePermissions.toString(expected)
+                    + " but found " + PosixFilePermissions.toString(actual));
+            }
+            return null;
         }
-        path.toFile().setReadable(false, false);
-        path.toFile().setReadable(true, true);
-        path.toFile().setWritable(false, false);
-        path.toFile().setWritable(true, true);
+        // why: Windows has no POSIX mode; the file inherits the parent NTFS ACL,
+        // so report the effective owner instead of rewriting the ACL.
+        String owner;
+        try {
+            owner = Files.getOwner(path).getName();
+        } catch (IOException error) {
+            owner = "unknown (" + error.getMessage() + ")";
+        }
+        return "Plugin trust store relies on inherited ACLs; effective owner is " + owner;
+    }
+
+    /** True when no group or other permission bit is set; always true off POSIX. */
+    static boolean isOwnerOnly(Path path) throws IOException {
+        if (!path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            return true; // why: Windows ACLs are inherited and reported separately
+        }
+        for (PosixFilePermission permission : Files.getPosixFilePermissions(path)) {
+            String name = permission.name();
+            if (name.startsWith("GROUP_") || name.startsWith("OTHERS_")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String merge(String first, String second) {
+        return second != null ? second : first;
     }
 
     /** One trusted publisher key; the keyId is always the recomputed fingerprint. */
