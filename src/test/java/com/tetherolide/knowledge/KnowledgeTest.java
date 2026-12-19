@@ -130,9 +130,9 @@ public final class KnowledgeTest {
         Assertions.assertTrue(this.service.setFavorite(first.getId(), true));
         Assertions.assertFalse(this.service.setFavorite(null, true));
         Assertions.assertTrue(this.service.find(first.getId()).isFavorite());
-        Assertions.assertEquals(1, this.service.count(true, false, null));
-        Assertions.assertEquals(1, this.service.count(false, false, "physics"));
-        Assertions.assertEquals(0, this.service.count(false, false, "art"));
+        Assertions.assertEquals(1, this.service.count(CountOptions.favorites(), null));
+        Assertions.assertEquals(1, this.service.count(CountOptions.active(), "physics"));
+        Assertions.assertEquals(0, this.service.count(CountOptions.active(), "art"));
         Assertions.assertEquals(3, this.service.tags().size());
 
         List<KnowledgeItem> titleSorted = this.service.list(false, false, null,
@@ -150,8 +150,8 @@ public final class KnowledgeTest {
 
         Assertions.assertTrue(this.service.setArchived(second.getId(), true));
         Assertions.assertTrue(this.service.find(second.getId()).isArchived());
-        Assertions.assertEquals(1, this.service.count(false, false, null));
-        Assertions.assertEquals(1, this.service.count(false, true, null));
+        Assertions.assertEquals(1, this.service.count(CountOptions.active(), null));
+        Assertions.assertEquals(1, this.service.count(CountOptions.archived(), null));
         Assertions.assertEquals(1, this.service.listAll().size());
         Assertions.assertEquals(second.getId(), this.service.list(false, true, null,
             "updated", false, 10, 0).get(0).getId());

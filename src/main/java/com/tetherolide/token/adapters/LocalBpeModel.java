@@ -92,10 +92,12 @@ public class LocalBpeModel {
 
     private String matchAddedToken(String text, int index) {
         if (addedByFirstChar.isEmpty()) {
+            // why: no added tokens are registered, so nothing can match
             return null;
         }
         List<String> candidates = addedByFirstChar.get(Character.valueOf(text.charAt(index)));
         if (candidates == null) {
+            // why: no added token starts with this character
             return null;
         }
         for (int position = 0; position < candidates.size(); position++) {
@@ -104,6 +106,7 @@ public class LocalBpeModel {
                 return candidate;
             }
         }
+        // why: candidates exist for this character but none matches at this position
         return null;
     }
 

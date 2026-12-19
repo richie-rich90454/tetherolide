@@ -238,13 +238,13 @@ public final class KnowledgeRepository {
     }
 
     /** Counts active or archived entries matching the same filters as {@link #list}. */
-    public int count(boolean favoritesOnly, boolean archivedOnly, String tag) {
-        return this.count("", favoritesOnly, archivedOnly, tag);
+    public int count(CountOptions options, String tag) {
+        return this.count("", options, tag);
     }
 
-    public int count(String query, boolean favoritesOnly, boolean archivedOnly, String tag) {
-        String key = String.valueOf(query) + '\u0000' + favoritesOnly + '\u0000'
-            + archivedOnly + '\u0000' + String.valueOf(tag);
+    public int count(String query, CountOptions options, String tag) {
+        String key = String.valueOf(query) + '\u0000' + options.isFavoritesOnly() + '\u0000'
+            + options.isArchivedOnly() + '\u0000' + String.valueOf(tag);
         long version;
         synchronized (this.cacheLock) {
             Integer cached = this.countCache.get(key);
@@ -253,7 +253,7 @@ public final class KnowledgeRepository {
             }
             version = this.cacheVersion;
         }
-        int value = this.readCount(query, favoritesOnly, archivedOnly, tag);
+        int value = this.readCount(query, options, tag);
         synchronized (this.cacheLock) {
             // A write that committed during the read must win over this stale value.
             if (version == this.cacheVersion) {
@@ -266,16 +266,17 @@ public final class KnowledgeRepository {
         return value;
     }
 
-    private int readCount(String query, boolean favoritesOnly, boolean archivedOnly, String tag) {
+    private int readCount(String query, CountOptions options, String tag) {
         List<String> terms = this.tokens(query);
         String sql = "SELECT COUNT(*) FROM knowledge_entries "
-            + this.whereSql(terms, favoritesOnly, archivedOnly, tag);
+            + this.whereSql(terms, options.isFavoritesOnly(), options.isArchivedOnly(), tag);
         Connection connection = null;
         try {
             connection = this.database.connection();
             PreparedStatement statement = this.prepare(connection, sql);
             try {
-                this.bindFilters(statement, terms, favoritesOnly, archivedOnly, tag, 1);
+                this.bindFilters(statement, terms, options.isFavoritesOnly(),
+                    options.isArchivedOnly(), tag, 1);
                 ResultSet result = statement.executeQuery();
                 return result.next() ? result.getInt(1) : 0;
             } finally {

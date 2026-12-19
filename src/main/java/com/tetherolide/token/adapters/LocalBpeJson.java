@@ -226,40 +226,57 @@ public class LocalBpeJson {
                 parser.skipChildren();
                 continue;
             }
-            String content = null;
-            int id = -1;
-            boolean losesPositions = false;
-            while (parser.nextToken() == JsonToken.FIELD_NAME) {
-                String field = parser.currentName();
-                JsonToken value = parser.nextToken();
-                if ("content".equals(field) && value == JsonToken.VALUE_STRING) {
-                    content = parser.getText();
-                } else if ("id".equals(field) && value == JsonToken.VALUE_NUMBER_INT) {
-                    id = parser.getIntValue();
-                } else if (("lstrip".equals(field) || "rstrip".equals(field)
-                        || "single_word".equals(field)) && value == JsonToken.VALUE_TRUE) {
-                    losesPositions = true;
-                } else {
-                    parser.skipChildren();
-                }
-            }
-            if (content != null) {
-                count++;
-                if (count > MAX_ADDED_TOKENS) {
-                    throw new IllegalArgumentException("added_tokens is larger than "
-                        + MAX_ADDED_TOKENS + " entries");
-                }
-                if (content.length() > MAX_TOKEN_CHARS) {
-                    throw new IllegalArgumentException("an added token is longer than "
-                        + MAX_TOKEN_CHARS + " characters");
-                }
-                build.addedTokenIds.put(content, Integer.valueOf(id));
-                if (losesPositions) {
-                    // lstrip/rstrip/single_word matching is not reproduced.
-                    build.addedTokenExact = false;
-                }
-            }
+            count = readAddedToken(parser, build, count);
         }
+    }
+
+    private static int readAddedToken(JsonParser parser, Build build, int count)
+            throws IOException {
+        AddedToken token = new AddedToken();
+        while (parser.nextToken() == JsonToken.FIELD_NAME) {
+            readAddedTokenField(parser, token);
+        }
+        if (token.content == null) {
+            return count;
+        }
+        return storeAddedToken(build, token, count);
+    }
+
+    private static void readAddedTokenField(JsonParser parser, AddedToken token)
+            throws IOException {
+        String field = parser.currentName();
+        JsonToken value = parser.nextToken();
+        if ("content".equals(field) && value == JsonToken.VALUE_STRING) {
+            token.content = parser.getText();
+        } else if ("id".equals(field) && value == JsonToken.VALUE_NUMBER_INT) {
+            token.id = parser.getIntValue();
+        } else if (isPositionField(field) && value == JsonToken.VALUE_TRUE) {
+            token.losesPositions = true;
+        } else {
+            parser.skipChildren();
+        }
+    }
+
+    private static boolean isPositionField(String field) {
+        return "lstrip".equals(field) || "rstrip".equals(field) || "single_word".equals(field);
+    }
+
+    private static int storeAddedToken(Build build, AddedToken token, int count) {
+        int next = count + 1;
+        if (next > MAX_ADDED_TOKENS) {
+            throw new IllegalArgumentException("added_tokens is larger than "
+                + MAX_ADDED_TOKENS + " entries");
+        }
+        if (token.content.length() > MAX_TOKEN_CHARS) {
+            throw new IllegalArgumentException("an added token is longer than "
+                + MAX_TOKEN_CHARS + " characters");
+        }
+        build.addedTokenIds.put(token.content, Integer.valueOf(token.id));
+        if (token.losesPositions) {
+            // lstrip/rstrip/single_word matching is not reproduced.
+            build.addedTokenExact = false;
+        }
+        return next;
     }
 
     private static BpePreTokenizer readPreTokenizer(JsonParser parser) throws IOException {
@@ -270,41 +287,23 @@ public class LocalBpeJson {
             parser.skipChildren();
             return BpePreTokenizer.approximate();
         }
-        String type = null;
-        String prependScheme = null;
-        boolean addPrefixSpace = false;
-        boolean useRegex = true;
-        ArrayList<String> stages = new ArrayList<String>();
-        boolean exact = true;
-        boolean metaspacePrepend = false;
+        PreTokenizerState state = new PreTokenizerState();
         while (parser.nextToken() == JsonToken.FIELD_NAME) {
-            String field = parser.currentName();
-            JsonToken value = parser.nextToken();
-            if ("type".equals(field) && value == JsonToken.VALUE_STRING) {
-                type = parser.getText();
-            } else if ("pretokenizers".equals(field) && value == JsonToken.START_ARRAY) {
-                while (parser.nextToken() != JsonToken.END_ARRAY) {
-                    BpePreTokenizer child = readPreTokenizer(parser);
-                    stages.addAll(child.getStages());
-                    exact = exact && child.isExact();
-                    metaspacePrepend = metaspacePrepend || child.isMetaspacePrepend();
-                }
-            } else if ("use_regex".equals(field)
-                    && (value == JsonToken.VALUE_TRUE || value == JsonToken.VALUE_FALSE)) {
-                useRegex = parser.getBooleanValue();
-            } else if ("prepend_scheme".equals(field) && value == JsonToken.VALUE_STRING) {
-                prependScheme = parser.getText();
-            } else if ("add_prefix_space".equals(field) && value == JsonToken.VALUE_TRUE) {
-                addPrefixSpace = true;
-            } else {
-                parser.skipChildren();
-            }
+            readPreTokenizerField(parser, state);
         }
+        String type = state.type;
         if (type == null) {
             return BpePreTokenizer.approximate();
         }
         if ("Sequence".equals(type)) {
-            return new BpePreTokenizer(stages, exact, metaspacePrepend);
+            BpePreTokenizer tokenizer = BpePreTokenizer.sequence(state.stages);
+            if (!state.exact) {
+                tokenizer = tokenizer.inexact();
+            }
+            if (state.metaspacePrepend) {
+                tokenizer = tokenizer.withMetaspacePrepend();
+            }
+            return tokenizer;
         }
         if ("Whitespace".equals(type) || "WhitespaceSplit".equals(type)) {
             return BpePreTokenizer.single(BpePreTokenizer.STAGE_WHITESPACE);
@@ -316,19 +315,71 @@ public class LocalBpeJson {
             return BpePreTokenizer.single(BpePreTokenizer.STAGE_PUNCTUATION);
         }
         if ("Metaspace".equals(type)) {
-            boolean prepend = addPrefixSpace || !"never".equals(prependScheme);
-            boolean metaspaceExact = !"first".equals(prependScheme);
-            ArrayList<String> metaspaceStage = new ArrayList<String>();
-            metaspaceStage.add(BpePreTokenizer.STAGE_METASPACE);
-            return new BpePreTokenizer(metaspaceStage, metaspaceExact, prepend);
+            return metaspace(state);
         }
         if ("ByteLevel".equals(type)) {
-            if (useRegex) {
+            if (state.useRegex) {
                 return BpePreTokenizer.single(BpePreTokenizer.STAGE_BYTE_LEVEL);
             }
             return BpePreTokenizer.single(BpePreTokenizer.STAGE_BYTE_LEVEL_PLAIN);
         }
         return BpePreTokenizer.approximate();
+    }
+
+    private static BpePreTokenizer metaspace(PreTokenizerState state) {
+        boolean prepend = state.addPrefixSpace || !"never".equals(state.prependScheme);
+        boolean exact = !"first".equals(state.prependScheme);
+        BpePreTokenizer tokenizer = BpePreTokenizer.single(BpePreTokenizer.STAGE_METASPACE);
+        if (!exact) {
+            tokenizer = tokenizer.inexact();
+        }
+        if (prepend) {
+            tokenizer = tokenizer.withMetaspacePrepend();
+        }
+        return tokenizer;
+    }
+
+    private static void readPreTokenizerField(JsonParser parser, PreTokenizerState state)
+            throws IOException {
+        String field = parser.currentName();
+        JsonToken value = parser.nextToken();
+        if ("type".equals(field) && value == JsonToken.VALUE_STRING) {
+            state.type = parser.getText();
+        } else if ("pretokenizers".equals(field) && value == JsonToken.START_ARRAY) {
+            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                BpePreTokenizer child = readPreTokenizer(parser);
+                state.stages.addAll(child.getStages());
+                state.exact = state.exact && child.isExact();
+                state.metaspacePrepend = state.metaspacePrepend || child.isMetaspacePrepend();
+            }
+        } else if ("use_regex".equals(field)
+                && (value == JsonToken.VALUE_TRUE || value == JsonToken.VALUE_FALSE)) {
+            state.useRegex = parser.getBooleanValue();
+        } else if ("prepend_scheme".equals(field) && value == JsonToken.VALUE_STRING) {
+            state.prependScheme = parser.getText();
+        } else if ("add_prefix_space".equals(field) && value == JsonToken.VALUE_TRUE) {
+            state.addPrefixSpace = true;
+        } else {
+            parser.skipChildren();
+        }
+    }
+
+    /** Mutable parse state for one added_tokens entry. */
+    private static final class AddedToken {
+        private String content;
+        private int id = -1;
+        private boolean losesPositions;
+    }
+
+    /** Mutable parse state for one pre-tokenizer object. */
+    private static final class PreTokenizerState {
+        private String type;
+        private String prependScheme;
+        private boolean addPrefixSpace;
+        private boolean useRegex = true;
+        private final ArrayList<String> stages = new ArrayList<String>();
+        private boolean exact = true;
+        private boolean metaspacePrepend;
     }
 
     private static BpeNormalizer readNormalizer(JsonParser parser) throws IOException {

@@ -35,35 +35,50 @@ public class BpePreTokenizer {
         Pattern.UNICODE_CHARACTER_CLASS);
     private static final String METASPACE_MARKER = "\u2581";
     private static final String[] BYTE_TO_UNICODE = buildByteToUnicode();
+    private static final int EXACT = 1;
+    private static final int METASPACE_PREPEND = 2;
 
     private final List<String> stages;
-    private final boolean exact;
-    private final boolean metaspacePrepend;
+    private final int flags;
 
-    public BpePreTokenizer(List<String> stages, boolean exact, boolean metaspacePrepend) {
+    private BpePreTokenizer(List<String> stages, int flags) {
         this.stages = new ArrayList<String>(stages);
-        this.exact = exact;
-        this.metaspacePrepend = metaspacePrepend;
+        this.flags = flags;
     }
 
     public static BpePreTokenizer identity() {
-        return new BpePreTokenizer(new ArrayList<String>(), true, false);
+        return new BpePreTokenizer(new ArrayList<String>(), EXACT);
     }
 
     public static BpePreTokenizer approximate() {
         ArrayList<String> stages = new ArrayList<String>();
         stages.add(STAGE_BERT);
-        return new BpePreTokenizer(stages, false, false);
+        return new BpePreTokenizer(stages, 0);
     }
 
     public static BpePreTokenizer single(String stage) {
         ArrayList<String> stages = new ArrayList<String>();
         stages.add(stage);
-        return new BpePreTokenizer(stages, true, false);
+        return new BpePreTokenizer(stages, EXACT);
+    }
+
+    /** Builds an exact tokenizer from a sequence of stages. */
+    public static BpePreTokenizer sequence(List<String> stages) {
+        return new BpePreTokenizer(stages, EXACT);
+    }
+
+    /** Returns a copy that reports its counts as estimated. */
+    public BpePreTokenizer inexact() {
+        return new BpePreTokenizer(this.stages, this.flags & ~EXACT);
+    }
+
+    /** Returns a copy that prepends the metaspace marker. */
+    public BpePreTokenizer withMetaspacePrepend() {
+        return new BpePreTokenizer(this.stages, this.flags | METASPACE_PREPEND);
     }
 
     public boolean isExact() {
-        return exact;
+        return (this.flags & EXACT) != 0;
     }
 
     public boolean isByteLevel() {
@@ -71,7 +86,7 @@ public class BpePreTokenizer {
     }
 
     public boolean isMetaspacePrepend() {
-        return metaspacePrepend;
+        return (this.flags & METASPACE_PREPEND) != 0;
     }
 
     public List<String> getStages() {
@@ -160,7 +175,7 @@ public class BpePreTokenizer {
             return;
         }
         StringBuilder prepared = new StringBuilder();
-        if (metaspacePrepend && chunk.charAt(0) != METASPACE_MARKER.charAt(0)) {
+        if (this.isMetaspacePrepend() && chunk.charAt(0) != METASPACE_MARKER.charAt(0)) {
             prepared.append(METASPACE_MARKER);
         }
         for (int index = 0; index < chunk.length(); index++) {

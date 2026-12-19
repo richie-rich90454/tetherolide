@@ -71,12 +71,12 @@ public class KnowledgeService {
             ascending, limit, offset);
     }
 
-    public int count(boolean favoritesOnly, boolean archivedOnly, String tag) {
-        return this.repository.count(favoritesOnly, archivedOnly, tag);
+    public int count(CountOptions options, String tag) {
+        return this.repository.count(options, tag);
     }
 
-    public int count(String query, boolean favoritesOnly, boolean archivedOnly, String tag) {
-        return this.repository.count(query, favoritesOnly, archivedOnly, tag);
+    public int count(String query, CountOptions options, String tag) {
+        return this.repository.count(query, options, tag);
     }
 
     public List<String> tags() {

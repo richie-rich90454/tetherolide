@@ -70,6 +70,7 @@ public class BpeNormalizer {
         if ("NFKD".equals(operation)) {
             return Normalizer.Form.NFKD;
         }
+        // why: readNormalizer only records the four forms checked above
         return null;
     }
 }

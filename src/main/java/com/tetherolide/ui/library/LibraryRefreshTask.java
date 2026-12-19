@@ -1,6 +1,7 @@
 package com.tetherolide.ui.library;
 
 import com.tetherolide.app.AppState;
+import com.tetherolide.knowledge.CountOptions;
 import com.tetherolide.knowledge.KnowledgeCollection;
 import com.tetherolide.knowledge.KnowledgeCollectionRepository;
 import com.tetherolide.knowledge.KnowledgeItem;
@@ -101,11 +102,18 @@ final class LibraryRefreshTask implements Runnable {
         } else {
             items = state.getKnowledge().list(term, favoriteOnly, archiveOnly, tag, sort,
                 ascending, PAGE_SIZE, resultOffset);
-            count = state.getKnowledge().count(term, favoriteOnly, archiveOnly, tag);
+            CountOptions options = CountOptions.active();
+            if (favoriteOnly) {
+                options = options.withFavorites();
+            }
+            if (archiveOnly) {
+                options = options.withArchived();
+            }
+            count = state.getKnowledge().count(term, options, tag);
         }
-        final int itemCount = state.getKnowledge().count(false, false, null);
-        final int favoriteCount = state.getKnowledge().count(true, false, null);
-        final int archivedCount = state.getKnowledge().count(false, true, null);
+        final int itemCount = state.getKnowledge().count(CountOptions.active(), null);
+        final int favoriteCount = state.getKnowledge().count(CountOptions.favorites(), null);
+        final int archivedCount = state.getKnowledge().count(CountOptions.archived(), null);
         final List<String> tags = state.getKnowledge().tags();
         final List<KnowledgeCollection> collectionList =
             collections.list(KnowledgeCollectionRepository.MAX_PAGE_SIZE, 0);

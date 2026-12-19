@@ -63,15 +63,15 @@ public final class KnowledgeCacheExportTest {
     public void countCacheReflectsSavesAndFlagChanges() {
         KnowledgeItem first = item("one", "First", "body", "alpha");
         this.repository.save(first);
-        Assertions.assertEquals(1, this.repository.count(false, false, null));
+        Assertions.assertEquals(1, this.repository.count(CountOptions.active(), null));
 
         KnowledgeItem second = item("two", "Second", "body", "beta");
         this.repository.save(second);
-        Assertions.assertEquals(2, this.repository.count(false, false, null));
+        Assertions.assertEquals(2, this.repository.count(CountOptions.active(), null));
 
         Assertions.assertTrue(this.repository.setArchived(second.getId(), true));
-        Assertions.assertEquals(1, this.repository.count(false, false, null));
-        Assertions.assertEquals(1, this.repository.count(false, true, null));
+        Assertions.assertEquals(1, this.repository.count(CountOptions.active(), null));
+        Assertions.assertEquals(1, this.repository.count(CountOptions.archived(), null));
     }
 
     @Test
