@@ -181,37 +181,61 @@ public class AgentPlan {
         if (colon < 0) {
             return json;
         }
-        int start = position;
-        int before = start - 1;
+        int start = fieldStart(json, position);
+        int end = fieldEnd(json, colon + 1);
+        return json.substring(0, start) + json.substring(end);
+    }
+
+    private static int fieldStart(String json, int position) {
+        int before = position - 1;
         while (before >= 0 && Character.isWhitespace(json.charAt(before))) {
             before--;
         }
         if (before >= 0 && json.charAt(before) == ',') {
-            start = before;
+            return before;
         }
-        int cursor = colon + 1;
-        while (cursor < json.length() && Character.isWhitespace(json.charAt(cursor))) {
-            cursor++;
-        }
-        if (cursor < json.length() && json.charAt(cursor) == '"') {
-            cursor = skipQuoted(json, cursor);
-        } else if (cursor < json.length() && (json.charAt(cursor) == '{'
-            || json.charAt(cursor) == '[')) {
-            cursor = skipBalanced(json, cursor);
-        } else {
-            while (cursor < json.length() && json.charAt(cursor) != ','
-                && json.charAt(cursor) != '}') {
-                cursor++;
-            }
-        }
-        int end = cursor;
-        while (end < json.length() && Character.isWhitespace(json.charAt(end))) {
-            end++;
-        }
+        return position;
+    }
+
+    private static int fieldEnd(String json, int from) {
+        int cursor = skipWhitespace(json, from);
+        cursor = skipValue(json, cursor);
+        int end = skipWhitespace(json, cursor);
         if (end < json.length() && json.charAt(end) == ',') {
             end++;
         }
-        return json.substring(0, start) + json.substring(end);
+        return end;
+    }
+
+    private static int skipWhitespace(String text, int from) {
+        int cursor = from;
+        while (cursor < text.length() && Character.isWhitespace(text.charAt(cursor))) {
+            cursor++;
+        }
+        return cursor;
+    }
+
+    private static int skipValue(String text, int cursor) {
+        if (cursor >= text.length()) {
+            return cursor;
+        }
+        char current = text.charAt(cursor);
+        if (current == '"') {
+            return skipQuoted(text, cursor);
+        }
+        if (current == '{' || current == '[') {
+            return skipBalanced(text, cursor);
+        }
+        return skipPlain(text, cursor);
+    }
+
+    private static int skipPlain(String text, int from) {
+        int cursor = from;
+        while (cursor < text.length() && text.charAt(cursor) != ','
+                && text.charAt(cursor) != '}') {
+            cursor++;
+        }
+        return cursor;
     }
 
     private static int skipQuoted(String text, int opening) {

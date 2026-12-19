@@ -63,6 +63,13 @@ contents.
 | Empty catch | a catch body must contain a statement or an explanatory comment | `QualityMetricsTest.sourcesHaveNoEmptyCatchBlocks` |
 | Work markers | no `TODO` / `FIXME` | `QualityMetricsTest.sourcesHaveNoMarkerComments` |
 | Magic endpoints | no hardcoded host/port literals in `src/main/java` | `QualityMetricsTest.mainSourcesHaveNoMagicEndpoints` |
+| Cyclomatic complexity | at most 15 decision points per method | `QualityMetricsTest.methodsStayWithinComplexityLimit` |
+| Parameters | at most 6 per method or constructor | `QualityMetricsTest.methodsStayWithinParameterLimit` |
+| Boolean parameters | at most 1 per method | `QualityMetricsTest.methodsTakeAtMostOneBooleanParameter` |
+| Class length | at most 900 lines per top-level type | `QualityMetricsTest.classesStayWithinLengthLimit` |
+| File length | at most 1200 lines per file | `QualityMetricsTest.filesStayWithinLengthLimit` |
+| Public fields | a `public` field must be `static final` | `QualityMetricsTest.sourcesExposeNoMutablePublicFields` |
+| Null returns | every `return null` needs a nearby why-comment | `QualityMetricsTest.sourcesExplainEveryNullReturn` |
 
 Details:
 
@@ -85,6 +92,28 @@ Details:
   `ui/providers/ProvidersView.java`. Scheme prefixes used for validation
   (`startsWith("http://")`) are not endpoints and are not flagged.
 
+## Style metrics
+
+These rules exist because readability and testability fail long before the
+compiler complains.
+
+- **Cyclomatic complexity** counts one decision per `if`, `for`, `while`, `do`,
+  `case`, `catch`, and per `&&`, `||`, and `?:`. A method above 15 is doing too
+  many things to review or test in one place; extract a named helper.
+- **Parameters** above six means callers pass a positional soup and every new
+  input breaks every call site. Group related inputs into a small named
+  parameter object.
+- **Boolean parameters** above one means a call such as `render(true, false)` is
+  unreadable at the call site and usually hides two different methods. Split it
+  or pass a named enum.
+- **Class and file length** cap how much a reader must hold in mind. Split a
+  class only where a cohesive subset exists (a helper type, a rendering
+  concern, a repository concern); do not split for the sake of the number.
+- **Public fields** are mutable global state and cannot enforce invariants. Use
+  `private` fields with accessors, or `static final` constants.
+- **Null returns** are silent failure modes. When a method can return `null`,
+  a nearby comment must say why and what the caller should do.
+
 ## Exemptions
 
 `QualityMetricsTest` carries two explicit arrays,
@@ -99,6 +128,26 @@ break the build on legacy code, and they are keyed by `path#methodName`.
   exempted name is exempt too. Prefer splitting a method over relying on that.
 
 New code must pass the rules without an exemption.
+
+The seven style metrics use a count ratchet instead of an exemption array:
+`COMPLEXITY_BASELINE`, `PARAMETER_BASELINE`, `BOOLEAN_PARAMETER_BASELINE`,
+`CLASS_LENGTH_BASELINE`, `FILE_LENGTH_BASELINE`, `PUBLIC_FIELD_BASELINE`, and
+`NULL_RETURN_BASELINE` record the violation count measured when the rules were
+introduced. A test fails when the count grows, so new code cannot add debt, and
+a count may only be lowered as violations are fixed. This is an incremental
+adoption: the backlog is large (the biggest classes are UI views and the main
+shell), so the ratchet keeps the build green while the work proceeds. The
+current counts are:
+
+| Metric | Baseline |
+|---|---|
+| Complexity | 22 |
+| Parameters | 0 |
+| Boolean parameters | 11 |
+| Class length | 12 |
+| File length | 7 |
+| Public fields | 30 |
+| Null returns | 211 |
 
 ## Verification
 

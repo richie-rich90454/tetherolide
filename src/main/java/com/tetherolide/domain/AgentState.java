@@ -14,43 +14,53 @@ public enum AgentState {
     CANCELLED;
 
     public boolean canTransitionTo(AgentState next) {
-        if (next == null) {
-            return false;
-        }
-        if (this == next) {
+        if (next == null || this == next) {
             return false;
         }
         // A live run can always be failed or cancelled, so failure handling never
         // depends on the exact state it started from. Terminal states stay terminal.
         if (next == FAILED || next == CANCELLED) {
-            return this != COMPLETED && this != FAILED && this != CANCELLED;
+            return !isTerminal();
         }
-        if (this == COMPLETED || this == FAILED || this == CANCELLED) {
+        if (isTerminal()) {
             return false;
         }
-        if (this == CREATED) {
-            return next == QUEUED || next == CANCELLED;
+        return allowsFrom(next);
+    }
+
+    private boolean isTerminal() {
+        return this == COMPLETED || this == FAILED || this == CANCELLED;
+    }
+
+    private boolean allowsFrom(AgentState next) {
+        switch (this) {
+            case CREATED:
+                return oneOf(next, QUEUED, CANCELLED);
+            case QUEUED:
+                return oneOf(next, PLANNING, PAUSED, CANCELLED);
+            case PLANNING:
+                return oneOf(next, WAITING_FOR_MODEL, WAITING_FOR_APPROVAL,
+                        PAUSED, FAILED, CANCELLED);
+            case WAITING_FOR_MODEL:
+                return oneOf(next, EXECUTING, WAITING_FOR_APPROVAL, COMPLETED,
+                        FAILED, PAUSED, CANCELLED);
+            case WAITING_FOR_APPROVAL:
+                // A denied approval returns the loop to the model instead of trapping it.
+                return oneOf(next, WAITING_FOR_MODEL, EXECUTING, COMPLETED, PAUSED);
+            case EXECUTING:
+                return oneOf(next, WAITING_FOR_MODEL, WAITING_FOR_APPROVAL,
+                        COMPLETED, FAILED, PAUSED, CANCELLED);
+            default:
+                return oneOf(next, QUEUED, EXECUTING, CANCELLED);
         }
-        if (this == QUEUED) {
-            return next == PLANNING || next == PAUSED || next == CANCELLED;
+    }
+
+    private static boolean oneOf(AgentState next, AgentState... allowed) {
+        for (int index = 0; index < allowed.length; index++) {
+            if (next == allowed[index]) {
+                return true;
+            }
         }
-        if (this == PLANNING) {
-            return next == WAITING_FOR_MODEL || next == WAITING_FOR_APPROVAL
-                || next == PAUSED || next == FAILED || next == CANCELLED;
-        }
-        if (this == WAITING_FOR_MODEL) {
-            return next == EXECUTING || next == WAITING_FOR_APPROVAL || next == COMPLETED
-                || next == FAILED || next == PAUSED || next == CANCELLED;
-        }
-        if (this == WAITING_FOR_APPROVAL) {
-            // A denied approval returns the loop to the model instead of trapping it.
-            return next == WAITING_FOR_MODEL || next == EXECUTING || next == COMPLETED
-                || next == PAUSED;
-        }
-        if (this == EXECUTING) {
-            return next == WAITING_FOR_MODEL || next == WAITING_FOR_APPROVAL
-                || next == COMPLETED || next == FAILED || next == PAUSED || next == CANCELLED;
-        }
-        return next == QUEUED || next == EXECUTING || next == CANCELLED;
+        return false;
     }
 }

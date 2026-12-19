@@ -70,6 +70,18 @@ public final class ProjectCommandTool extends ToolBase {
 
     /** Prefers a wrapper that exists in the workspace, then an absolute tool path, then PATH. */
     private List<String> choose(List<List<String>> candidates) {
+        List<String> workspaceMatch = firstWorkspaceCandidate(candidates);
+        if (workspaceMatch != null) {
+            return workspaceMatch;
+        }
+        List<String> absoluteMatch = firstAbsoluteCandidate(candidates);
+        if (absoluteMatch != null) {
+            return absoluteMatch;
+        }
+        return firstBareCandidate(candidates);
+    }
+
+    private List<String> firstWorkspaceCandidate(List<List<String>> candidates) {
         for (int index = 0; index < candidates.size(); index++) {
             List<String> candidate = candidates.get(index);
             if (candidate == null || candidate.isEmpty()) {
@@ -80,6 +92,11 @@ public final class ProjectCommandTool extends ToolBase {
                 return candidate;
             }
         }
+        // why: null tells choose to try the next resolution strategy
+        return null;
+    }
+
+    private List<String> firstAbsoluteCandidate(List<List<String>> candidates) {
         for (int index = 0; index < candidates.size(); index++) {
             List<String> candidate = candidates.get(index);
             if (candidate == null || candidate.isEmpty()) {
@@ -90,6 +107,11 @@ public final class ProjectCommandTool extends ToolBase {
                 return candidate;
             }
         }
+        // why: null tells choose to try the next resolution strategy
+        return null;
+    }
+
+    private List<String> firstBareCandidate(List<List<String>> candidates) {
         for (int index = 0; index < candidates.size(); index++) {
             List<String> candidate = candidates.get(index);
             if (candidate == null || candidate.isEmpty()) {
@@ -100,6 +122,7 @@ public final class ProjectCommandTool extends ToolBase {
                 return candidate;
             }
         }
+        // why: null means no candidate resolved, which callers treat as "no command"
         return null;
     }
 

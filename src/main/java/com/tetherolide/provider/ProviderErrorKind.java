@@ -57,31 +57,59 @@ public enum ProviderErrorKind {
         if (value.length() == 0) {
             return UNKNOWN;
         }
-        try {
-            return fromStatus(Integer.parseInt(value));
-        } catch (NumberFormatException notNumeric) {
-            // Provider codes are usually names, not status numbers.
+        ProviderErrorKind numeric = numericKind(value);
+        if (numeric != null) {
+            return numeric;
         }
-        if (value.contains("auth") || value.contains("api_key") || value.contains("api-key")
-                || value.contains("permission") || value.contains("unauthorized")
-                || value.contains("forbidden") || value.contains("credential")) {
+        if (matchesAuth(value)) {
             return AUTH;
         }
-        if (value.contains("rate") || value.contains("quota") || value.contains("429")) {
+        if (matchesRate(value)) {
             return RATE_LIMIT;
         }
-        if (value.contains("overload") || value.contains("unavailable")
-                || value.contains("server_error") || value.contains("timeout")) {
+        if (matchesUnavailable(value)) {
             return UNAVAILABLE;
         }
-        if (value.contains("content_filter") || value.contains("content_policy")
-                || value.contains("safety") || value.contains("blocked")) {
+        if (matchesContent(value)) {
             return CONTENT_FILTER;
         }
-        if (value.contains("invalid") || value.contains("bad_request")
-                || value.contains("not_found") || value.contains("unsupported")) {
+        if (matchesInvalid(value)) {
             return INVALID_REQUEST;
         }
         return UNKNOWN;
+    }
+
+    private static ProviderErrorKind numericKind(String value) {
+        try {
+            return fromStatus(Integer.parseInt(value));
+        } catch (NumberFormatException notNumeric) {
+            // why: provider codes are usually names, not status numbers
+            return null;
+        }
+    }
+
+    private static boolean matchesAuth(String value) {
+        return value.contains("auth") || value.contains("api_key") || value.contains("api-key")
+                || value.contains("permission") || value.contains("unauthorized")
+                || value.contains("forbidden") || value.contains("credential");
+    }
+
+    private static boolean matchesRate(String value) {
+        return value.contains("rate") || value.contains("quota") || value.contains("429");
+    }
+
+    private static boolean matchesUnavailable(String value) {
+        return value.contains("overload") || value.contains("unavailable")
+                || value.contains("server_error") || value.contains("timeout");
+    }
+
+    private static boolean matchesContent(String value) {
+        return value.contains("content_filter") || value.contains("content_policy")
+                || value.contains("safety") || value.contains("blocked");
+    }
+
+    private static boolean matchesInvalid(String value) {
+        return value.contains("invalid") || value.contains("bad_request")
+                || value.contains("not_found") || value.contains("unsupported");
     }
 }

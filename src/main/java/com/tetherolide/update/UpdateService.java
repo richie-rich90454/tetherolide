@@ -222,9 +222,7 @@ public class UpdateService {
     }
 
     private static Manifest parse(String text) {
-        String version = null;
-        String downloadUrl = null;
-        String notesUrl = "";
+        ManifestFields fields = new ManifestFields();
         String[] lines = text.split("\n", -1);
         for (int index = 0; index < lines.length; index++) {
             String line = lines[index].trim();
@@ -232,50 +230,36 @@ public class UpdateService {
                 continue;
             }
             if (line.charAt(0) == '#') {
-                String metadata = line.substring(1).trim();
-                int colon = metadata.indexOf(':');
-                if (colon <= 0) {
-                    continue;
-                }
-                String key = metadata.substring(0, colon).trim().toLowerCase();
-                String value = metadata.substring(colon + 1).trim();
-                if ("version".equals(key)) {
-                    if (version != null) {
-                        throw new IllegalArgumentException("duplicate version entry");
-                    }
-                    version = value;
-                } else if ("download".equals(key)) {
-                    if (downloadUrl != null) {
-                        throw new IllegalArgumentException("duplicate download entry");
-                    }
-                    downloadUrl = value;
-                } else if ("notes".equals(key)) {
-                    notesUrl = value;
-                }
-                continue;
-            }
-            parseArtifactLine(line, index + 1);
-        }
-        if (version == null) {
-            throw new IllegalArgumentException("missing version entry");
-        }
-        if (!isValidVersion(version)) {
-            throw new IllegalArgumentException("invalid version: " + version);
-        }
-        if (downloadUrl == null) {
-            throw new IllegalArgumentException("missing download entry");
-        }
-        String downloadProblem = validateLink(downloadUrl);
-        if (downloadProblem != null) {
-            throw new IllegalArgumentException("download URL " + downloadProblem);
-        }
-        if (notesUrl.length() > 0) {
-            String notesProblem = validateLink(notesUrl);
-            if (notesProblem != null) {
-                throw new IllegalArgumentException("notes URL " + notesProblem);
+                parseMetadata(line, fields);
+            } else {
+                parseArtifactLine(line, index + 1);
             }
         }
-        return new Manifest(version, downloadUrl, notesUrl);
+        return fields.toManifest();
+    }
+
+    private static void parseMetadata(String line, ManifestFields fields) {
+        String metadata = line.substring(1).trim();
+        int colon = metadata.indexOf(':');
+        if (colon <= 0) {
+            return;
+        }
+        String key = metadata.substring(0, colon).trim().toLowerCase();
+        String value = metadata.substring(colon + 1).trim();
+        if ("version".equals(key)) {
+            fields.version = requireNew(fields.version, value, "version");
+        } else if ("download".equals(key)) {
+            fields.downloadUrl = requireNew(fields.downloadUrl, value, "download");
+        } else if ("notes".equals(key)) {
+            fields.notesUrl = value;
+        }
+    }
+
+    private static String requireNew(String existing, String value, String label) {
+        if (existing != null) {
+            throw new IllegalArgumentException("duplicate " + label + " entry");
+        }
+        return value;
     }
 
     private static void parseArtifactLine(String line, int lineNumber) {
@@ -471,6 +455,37 @@ public class UpdateService {
             return singleLine.substring(0, MAX_DETAIL_LENGTH) + "...";
         }
         return singleLine;
+    }
+
+    /** Mutable accumulator for the metadata lines before validation. */
+    private static final class ManifestFields {
+
+        private String version;
+        private String downloadUrl;
+        private String notesUrl = "";
+
+        private Manifest toManifest() {
+            if (version == null) {
+                throw new IllegalArgumentException("missing version entry");
+            }
+            if (!isValidVersion(version)) {
+                throw new IllegalArgumentException("invalid version: " + version);
+            }
+            if (downloadUrl == null) {
+                throw new IllegalArgumentException("missing download entry");
+            }
+            String downloadProblem = validateLink(downloadUrl);
+            if (downloadProblem != null) {
+                throw new IllegalArgumentException("download URL " + downloadProblem);
+            }
+            if (notesUrl.length() > 0) {
+                String notesProblem = validateLink(notesUrl);
+                if (notesProblem != null) {
+                    throw new IllegalArgumentException("notes URL " + notesProblem);
+                }
+            }
+            return new Manifest(version, downloadUrl, notesUrl);
+        }
     }
 
     /** Manifest metadata after validation; artifact lines are checked but not retained. */

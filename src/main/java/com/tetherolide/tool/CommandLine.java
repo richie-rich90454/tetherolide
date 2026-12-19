@@ -20,8 +20,7 @@ public final class CommandLine {
         boolean started = false;
         for (int index = 0; index < text.length(); index++) {
             char value = text.charAt(index);
-            if (value == '\\' && index + 1 < text.length() && !singleQuoted
-                    && isEscapable(text.charAt(index + 1))) {
+            if (escaped(text, index, singleQuoted)) {
                 index++;
                 current.append(text.charAt(index));
                 started = true;
@@ -31,7 +30,7 @@ public final class CommandLine {
             } else if (value == '"' && !singleQuoted) {
                 doubleQuoted = !doubleQuoted;
                 started = true;
-            } else if (Character.isWhitespace(value) && !singleQuoted && !doubleQuoted) {
+            } else if (separator(value, singleQuoted || doubleQuoted)) {
                 if (started) {
                     tokens.add(current.toString());
                     current.setLength(0);
@@ -46,6 +45,15 @@ public final class CommandLine {
             tokens.add(current.toString());
         }
         return tokens;
+    }
+
+    private static boolean escaped(String text, int index, boolean singleQuoted) {
+        return text.charAt(index) == '\\' && index + 1 < text.length() && !singleQuoted
+                && isEscapable(text.charAt(index + 1));
+    }
+
+    private static boolean separator(char value, boolean quoted) {
+        return Character.isWhitespace(value) && !quoted;
     }
 
     private static boolean isEscapable(char value) {

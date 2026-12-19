@@ -6,6 +6,10 @@ import javafx.scene.text.TextFlow;
 /** Renders inline Markdown spans into coalesced, styled Text nodes. */
 final class InlineTextBuilder {
 
+    private static final char[] ESCAPABLE = {
+        '\\', '`', '*', '_', '[', ']', '(', ')', '#', '>', '-', '+', '.', '!', '|', '~'
+    };
+
     private final NodeBudget budget;
     private final TextFlow target;
 
@@ -135,9 +139,11 @@ final class InlineTextBuilder {
     }
 
     private static boolean isEscapable(char value) {
-        return value == '\\' || value == '`' || value == '*' || value == '_'
-            || value == '[' || value == ']' || value == '(' || value == ')'
-            || value == '#' || value == '>' || value == '-' || value == '+'
-            || value == '.' || value == '!' || value == '|' || value == '~';
+        for (int index = 0; index < ESCAPABLE.length; index++) {
+            if (ESCAPABLE[index] == value) {
+                return true;
+            }
+        }
+        return false;
     }
 }
