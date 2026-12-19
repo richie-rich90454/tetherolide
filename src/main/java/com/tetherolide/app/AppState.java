@@ -117,15 +117,7 @@ public class AppState {
             new com.tetherolide.mcp.http.CredentialTokenSource(credentials);
         this.mcp = new McpManager(dataDirectory.resolve("mcp-servers.json"), tools, tokenSource);
         mcp.start();
-        this.harnesses = new HarnessRegistry(
-            settings.get("harness.codex.executable", ""),
-            settings.get("harness.opencode.url", ""),
-            settings.get("harness.claude.executable", ""),
-            settings.get("harness.acp.executable", ""));
-        // External harnesses are separate trust domains; Tetherolide still enforces its policy.
-        harnesses.configurePolicy(
-            new com.tetherolide.harness.EngineHarnessPermissionGate(permissions),
-            new com.tetherolide.harness.HarnessResourceMonitor(null));
+        this.harnesses = createHarnesses();
         this.agents = new AgentCoordinator(agentStore, cacheMetrics);
         // Mark state and record events only; startup must never wait on a model call.
         this.agents.recoverInterruptedRuns(new RecoveryNoticeHandler());
@@ -149,6 +141,19 @@ public class AppState {
         diagnostics.setSources(new LocalDiagnosticsSources());
         this.theme = settings.get("theme", "dark");
         this.backupScheduler.start();
+    }
+
+    private HarnessRegistry createHarnesses() {
+        HarnessRegistry registry = new HarnessRegistry(
+            settings.get("harness.codex.executable", ""),
+            settings.get("harness.opencode.url", ""),
+            settings.get("harness.claude.executable", ""),
+            settings.get("harness.acp.executable", ""));
+        // External harnesses are separate trust domains; Tetherolide still enforces its policy.
+        registry.configurePolicy(
+            new com.tetherolide.harness.EngineHarnessPermissionGate(permissions),
+            new com.tetherolide.harness.HarnessResourceMonitor(null));
+        return registry;
     }
 
     private BackupService createBackups(DatabaseKey key) {
