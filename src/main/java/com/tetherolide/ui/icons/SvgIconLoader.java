@@ -48,6 +48,7 @@ public final class SvgIconLoader {
     public static Group create(String name, String variant) {
         String resource = SvgIconCatalog.resourceFor(name);
         if (resource == null) {
+            // why: the name is not in the catalog.
             return null;
         }
         String key = resource + "|" + normalize(variant);
@@ -58,6 +59,7 @@ public final class SvgIconLoader {
         if (cached == null) {
             String source = read(resource);
             if (source == null) {
+                // why: the catalog entry has no readable resource.
                 return null;
             }
             cached = SvgIconParser.parse(source);
@@ -101,6 +103,7 @@ public final class SvgIconLoader {
     private static String read(String resource) {
         InputStream stream = SvgIconLoader.class.getResourceAsStream("/" + resource);
         if (stream == null) {
+            // why: the resource is missing from the classpath.
             return null;
         }
         try {

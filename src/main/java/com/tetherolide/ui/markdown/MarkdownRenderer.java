@@ -296,6 +296,7 @@ public final class MarkdownRenderer {
 
     private static TextFlow createFlow(NodeBudget budget, String style) {
         if (!budget.take()) {
+            // why: the render budget is exhausted.
             return null;
         }
         TextFlow flow = new TextFlow();
@@ -342,6 +343,7 @@ public final class MarkdownRenderer {
         if ("md-code-number".equals(style)) {
             return "#d19a66";
         }
+        // why: the style has no token color.
         return null;
     }
 
@@ -654,15 +656,28 @@ public final class MarkdownRenderer {
     }
 
     private static int scanNumber(String source, int start) {
-        int index = start;
-        if (source.charAt(index) == '0' && index + 1 < source.length()
-                && (source.charAt(index + 1) == 'x' || source.charAt(index + 1) == 'X')) {
-            index += 2;
-            while (index < source.length() && isHexDigit(source.charAt(index))) {
-                index++;
-            }
-            return index;
+        if (isHexPrefix(source, start)) {
+            return scanHexDigits(source, start + 2);
         }
+        int index = scanDecimalDigits(source, start);
+        return scanExponent(source, index);
+    }
+
+    private static boolean isHexPrefix(String source, int index) {
+        return source.charAt(index) == '0' && index + 1 < source.length()
+            && (source.charAt(index + 1) == 'x' || source.charAt(index + 1) == 'X');
+    }
+
+    private static int scanHexDigits(String source, int index) {
+        int end = index;
+        while (end < source.length() && isHexDigit(source.charAt(end))) {
+            end++;
+        }
+        return end;
+    }
+
+    private static int scanDecimalDigits(String source, int start) {
+        int index = start;
         while (index < source.length()) {
             char current = source.charAt(index);
             if (Character.isDigit(current) || current == '.' || current == '_') {
@@ -671,21 +686,35 @@ public final class MarkdownRenderer {
                 break;
             }
         }
-        if (index < source.length()
-                && (source.charAt(index) == 'e' || source.charAt(index) == 'E')) {
-            int exponent = index + 1;
-            if (exponent < source.length()
-                    && (source.charAt(exponent) == '+' || source.charAt(exponent) == '-')) {
-                exponent++;
-            }
-            if (exponent < source.length() && Character.isDigit(source.charAt(exponent))) {
-                index = exponent + 1;
-                while (index < source.length() && Character.isDigit(source.charAt(index))) {
-                    index++;
-                }
-            }
+        return index;
+    }
+
+    private static int scanExponent(String source, int index) {
+        if (index >= source.length()
+                || (source.charAt(index) != 'e' && source.charAt(index) != 'E')) {
+            return index;
+        }
+        int exponent = skipExponentSign(source, index + 1);
+        if (exponent < source.length() && Character.isDigit(source.charAt(exponent))) {
+            return scanDigits(source, exponent + 1);
         }
         return index;
+    }
+
+    private static int skipExponentSign(String source, int index) {
+        if (index < source.length()
+                && (source.charAt(index) == '+' || source.charAt(index) == '-')) {
+            return index + 1;
+        }
+        return index;
+    }
+
+    private static int scanDigits(String source, int index) {
+        int end = index;
+        while (end < source.length() && Character.isDigit(source.charAt(end))) {
+            end++;
+        }
+        return end;
     }
 
     private static boolean isHexDigit(char value) {

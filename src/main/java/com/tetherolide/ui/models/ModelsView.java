@@ -65,81 +65,83 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-public class ModelsView {
+public final class ModelsView {
 
-    private static final int FIRST = 0;
-    private static final int SECOND = 1;
+    static final int FIRST = 0;
+    static final int SECOND = 1;
     private static final int MAX_DIFF_ROWS = 200;
-    private static final int MAX_STORED_ROWS = 5;
+    static final int MAX_STORED_ROWS = 5;
     private static final double COMPACT_WIDTH = 900;
 
-    private final AppState state;
+    final AppState state;
+    private final ModelsTasks tasks = new ModelsTasks(this);
     private final TextField filter = new TextField();
     private final ObservableList<ModelDescriptor> models = FXCollections.observableArrayList();
-    private final ListView<ModelDescriptor> list = new ListView<ModelDescriptor>(models);
-    private final VBox listArea = new VBox(8);
-    private final VBox detailArea = new VBox(8);
-    private final VBox comparisonArea = new VBox(8);
-    private final VBox resultArea = new VBox(10);
-    private final EmptyState resultEmpty = new EmptyState("models", "No comparison yet",
+    final ListView<ModelDescriptor> list = new ListView<ModelDescriptor>(models);
+    final VBox listArea = new VBox(8);
+    final VBox detailArea = new VBox(8);
+    final VBox comparisonArea = new VBox(8);
+    final VBox resultArea = new VBox(10);
+    final EmptyState resultEmpty = new EmptyState("models", "No comparison yet",
         "Choose two models, enter a prompt and select Compare.");
     private final ObservableList<String> accountNames = FXCollections.observableArrayList();
-    private final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
-    private final Map<String, ArrayList<ModelDescriptor>> modelsByAccount =
+    final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
+    final Map<String, ArrayList<ModelDescriptor>> modelsByAccount =
         new HashMap<String, ArrayList<ModelDescriptor>>();
     private final ComboBox<String> leftAccountChoice = new ComboBox<String>(accountNames);
     private final ComboBox<String> rightAccountChoice = new ComboBox<String>(accountNames);
-    private final ObservableList<String> leftOptions = FXCollections.observableArrayList();
-    private final ObservableList<String> rightOptions = FXCollections.observableArrayList();
-    private final ComboBox<String> leftChoice = new ComboBox<String>(leftOptions);
-    private final ComboBox<String> rightChoice = new ComboBox<String>(rightOptions);
+    final ObservableList<String> leftOptions = FXCollections.observableArrayList();
+    final ObservableList<String> rightOptions = FXCollections.observableArrayList();
+    final ComboBox<String> leftChoice = new ComboBox<String>(leftOptions);
+    final ComboBox<String> rightChoice = new ComboBox<String>(rightOptions);
     private final ComboBox<String> manualAccountChoice = new ComboBox<String>(accountNames);
-    private final TextField manualModelId = new TextField();
-    private final TextField manualDisplayName = new TextField();
-    private final Label manualStatus = Ui.status("");
-    private final Map<String, ModelDescriptor> byLabel = new HashMap<String, ModelDescriptor>();
-    private final TextArea prompt = new TextArea();
-    private final TextField presetName = new TextField();
+    final TextField manualModelId = new TextField();
+    final TextField manualDisplayName = new TextField();
+    final Label manualStatus = Ui.status("");
+    final Map<String, ModelDescriptor> byLabel = new HashMap<String, ModelDescriptor>();
+    final TextArea prompt = new TextArea();
+    final TextField presetName = new TextField();
     private final ObservableList<String> presetNames = FXCollections.observableArrayList();
     private final ComboBox<String> presetChoice = new ComboBox<String>(presetNames);
-    private final ArrayList<PromptPreset> presets = new ArrayList<PromptPreset>();
-    private final ComparisonStore comparisonStore;
-    private final VBox storedArea = new VBox(6);
-    private final ArrayList<ComparisonEntry> storedEntries = new ArrayList<ComparisonEntry>();
-    private final Label status = Ui.status("");
+    final ArrayList<PromptPreset> presets = new ArrayList<PromptPreset>();
+    final ComparisonStore comparisonStore;
+    final VBox storedArea = new VBox(6);
+    final ArrayList<ComparisonEntry> storedEntries = new ArrayList<ComparisonEntry>();
+    final Label status = Ui.status("");
     // A bounded queue keeps repeated clicks from accumulating network work.
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
         new UiThreadFactory("models"), new ThreadPoolExecutor.AbortPolicy());
-    private final Button compareButton;
-    private final Button savePresetButton;
-    private final Button addManualButton;
-    private final Button exportMarkdownButton;
-    private final Button exportJsonButton;
-    private final Button refreshCatalogButton = Ui.button("Refresh", "subtle-button",
-        new RefreshCatalogHandler());
-    private final Button refreshHealthButton = Ui.button("Check health", "subtle-button",
-        new RefreshHealthHandler());
-    private final Button importCatalogButton = Ui.button("Import catalog", "subtle-button",
-        new ImportCatalogHandler());
-    private final Button applyMetadataButton = Ui.button("Apply metadata", "subtle-button",
-        new ApplyMetadataHandler());
+    final Button compareButton;
+    final Button savePresetButton;
+    final Button addManualButton;
+    final Button exportMarkdownButton;
+    final Button exportJsonButton;
+    final Button refreshCatalogButton = Ui.button("Refresh", "subtle-button",
+        tasks.new RefreshCatalogHandler());
+    final Button refreshHealthButton = Ui.button("Check health", "subtle-button",
+        tasks.new RefreshHealthHandler());
+    final Button importCatalogButton = Ui.button("Import catalog", "subtle-button",
+        tasks.new ImportCatalogHandler());
+    final Button applyMetadataButton = Ui.button("Apply metadata", "subtle-button",
+        tasks.new ApplyMetadataHandler());
     private final ArrayList<StackRow> responsiveRows = new ArrayList<StackRow>();
     private final ArrayList<StackRow> resultRows = new ArrayList<StackRow>();
-    private ComparisonResult lastResult;
-    private ModelDescriptor lastFirstModel;
-    private ModelDescriptor lastSecondModel;
+    ComparisonResult lastResult;
+    ModelDescriptor lastFirstModel;
+    ModelDescriptor lastSecondModel;
     private double currentWidth;
+    final ModelDetailsPanel details = new ModelDetailsPanel(this);
 
     public ModelsView(AppState stateValue) {
         this.state = stateValue;
-        this.compareButton = Ui.button("Compare", "primary-button", new CompareHandler());
-        this.savePresetButton = Ui.button("Save preset", "subtle-button", new SavePresetHandler());
-        this.addManualButton = Ui.button("Add model", "primary-button", new AddManualModelHandler());
+        this.compareButton = Ui.button("Compare", "primary-button", tasks.new CompareHandler());
+        this.savePresetButton = Ui.button("Save preset", "subtle-button", tasks.new SavePresetHandler());
+        this.addManualButton = Ui.button("Add model", "primary-button", tasks.new AddManualModelHandler());
         this.exportMarkdownButton = Ui.button("Export Markdown", "subtle-button",
-            new ExportMarkdownHandler());
+            tasks.new ExportMarkdownHandler());
         this.exportJsonButton = Ui.button("Export JSON", "subtle-button",
-            new ExportJsonHandler());
+            tasks.new ExportJsonHandler());
         this.exportMarkdownButton.setDisable(true);
         this.exportJsonButton.setDisable(true);
         this.comparisonStore = new ComparisonStore(
@@ -156,19 +158,19 @@ public class ModelsView {
         resultArea.getChildren().add(resultEmpty);
         listArea.getChildren().setAll(Ui.muted("Loading model catalog..."));
         setCatalogLoading(true);
-        submit(new LoadCatalogTask());
-        submit(new LoadPresetsTask());
-        submit(new LoadComparisonsTask());
+        submit(tasks.new LoadCatalogTask());
+        submit(tasks.new LoadPresetsTask());
+        submit(tasks.new LoadComparisonsTask());
     }
 
     private void configureCatalogControls() {
         filter.getStyleClass().add("text-field");
         filter.setPromptText("Filter model identifiers");
         filter.setAccessibleText("Filter the loaded model catalog by identifier");
-        filter.textProperty().addListener(new FilterListener());
+        filter.textProperty().addListener(tasks.new FilterListener());
         list.setAccessibleText("Model catalog");
         list.setCellFactory(new ModelCellFactory());
-        list.getSelectionModel().selectedItemProperty().addListener(new DetailListener());
+        list.getSelectionModel().selectedItemProperty().addListener(tasks.new DetailListener());
     }
 
     private void configureComparisonChoices() {
@@ -178,8 +180,8 @@ public class ModelsView {
         rightAccountChoice.setPromptText("Second account");
         leftAccountChoice.setAccessibleText("First account");
         rightAccountChoice.setAccessibleText("Second account");
-        leftAccountChoice.valueProperty().addListener(new AccountListener(FIRST));
-        rightAccountChoice.valueProperty().addListener(new AccountListener(SECOND));
+        leftAccountChoice.valueProperty().addListener(tasks.new AccountListener(FIRST));
+        rightAccountChoice.valueProperty().addListener(tasks.new AccountListener(SECOND));
 
         leftChoice.getStyleClass().add("combo-box");
         rightChoice.getStyleClass().add("combo-box");
@@ -187,8 +189,8 @@ public class ModelsView {
         rightChoice.setPromptText("Second model");
         leftChoice.setAccessibleText("First model");
         rightChoice.setAccessibleText("Second model");
-        leftChoice.valueProperty().addListener(new ComparisonListener());
-        rightChoice.valueProperty().addListener(new ComparisonListener());
+        leftChoice.valueProperty().addListener(tasks.new ComparisonListener());
+        rightChoice.valueProperty().addListener(tasks.new ComparisonListener());
     }
 
     private void configurePromptControls() {
@@ -203,7 +205,7 @@ public class ModelsView {
         presetChoice.getStyleClass().add("combo-box");
         presetChoice.setPromptText("Saved presets");
         presetChoice.setAccessibleText("Saved prompt presets");
-        presetChoice.valueProperty().addListener(new PresetSelectedListener());
+        presetChoice.valueProperty().addListener(tasks.new PresetSelectedListener());
         status.getStyleClass().add("label-muted");
         status.setAccessibleRole(AccessibleRole.TEXT);
         status.setWrapText(true);
@@ -260,7 +262,7 @@ public class ModelsView {
         scroll.getStyleClass().add("page-scroll");
         scroll.setFitToWidth(true);
         scroll.setContent(page);
-        scroll.widthProperty().addListener(new WidthListener());
+        scroll.widthProperty().addListener(tasks.new WidthListener());
         applyWidth(scroll.getWidth());
         return scroll;
     }
@@ -278,7 +280,7 @@ public class ModelsView {
         StackRow presetRow = row(8, presetChoice, presetName, savePresetButton);
         VBox presetBox = new VBox(4, fieldLabel("Prompt presets", presetChoice), presetRow.node());
         StackRow actions = row(8, compareButton, exportMarkdownButton, exportJsonButton,
-            Ui.button("Clear results", "ghost-button", new ClearResultsHandler()));
+            Ui.button("Clear results", "ghost-button", tasks.new ClearResultsHandler()));
         return new VBox(12, choices.node(), promptBox, presetBox, actions.node(), comparisonArea);
     }
 
@@ -312,18 +314,20 @@ public class ModelsView {
         if (trimmedName.length() > 512) {
             return "Display name must be 512 characters or fewer.";
         }
+        // why: the identifier and display name are valid.
         return null;
     }
 
-    private ProviderAccount selectedManualAccount() {
+    ProviderAccount selectedManualAccount() {
         int index = manualAccountChoice.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= accounts.size()) {
+            // why: nothing valid is selected in the manual account choice.
             return null;
         }
         return accounts.get(index);
     }
 
-    private List<ModelDescriptor> modelsFor(ProviderAccount account) {
+    List<ModelDescriptor> modelsFor(ProviderAccount account) {
         ArrayList<ModelDescriptor> found = modelsByAccount.get(account.getId().toString());
         if (found == null) {
             return new ArrayList<ModelDescriptor>();
@@ -331,7 +335,7 @@ public class ModelsView {
         return found;
     }
 
-    private void refresh() {
+    void refresh() {
         String firstAccount = leftAccountChoice.getValue();
         String secondAccount = rightAccountChoice.getValue();
         String manualAccount = manualAccountChoice.getValue();
@@ -346,8 +350,8 @@ public class ModelsView {
         updateModelOptions(FIRST, leftChoice, leftOptions);
         updateModelOptions(SECOND, rightChoice, rightOptions);
         rebuildCatalog();
-        showDetail(list.getSelectionModel().getSelectedItem());
-        updateComparison();
+        details.showDetail(list.getSelectionModel().getSelectedItem());
+        details.updateComparison();
     }
 
     private void restoreAccount(ComboBox<String> box, String previous) {
@@ -368,21 +372,23 @@ public class ModelsView {
         ComboBox<String> box = side == FIRST ? leftAccountChoice : rightAccountChoice;
         int index = box.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= accounts.size()) {
+            // why: no account is selected on this side.
             return null;
         }
         return accounts.get(index);
     }
 
-    private ModelDescriptor selectedModel(int side) {
+    ModelDescriptor selectedModel(int side) {
         ComboBox<String> box = side == FIRST ? leftChoice : rightChoice;
         String value = box.getValue();
         if (value == null) {
+            // why: no model is selected on this side.
             return null;
         }
         return byLabel.get(value);
     }
 
-    private void updateModelOptions(int side, ComboBox<String> choice,
+    void updateModelOptions(int side, ComboBox<String> choice,
                                     ObservableList<String> options) {
         String previous = choice.getValue();
         options.clear();
@@ -448,7 +454,7 @@ public class ModelsView {
         return created;
     }
 
-    private void applyWidth(double width) {
+    void applyWidth(double width) {
         currentWidth = width;
         for (int index = 0; index < responsiveRows.size(); index++) {
             responsiveRows.get(index).apply(width);
@@ -458,7 +464,7 @@ public class ModelsView {
         }
     }
 
-    private void setCatalogLoading(boolean busy) {
+    void setCatalogLoading(boolean busy) {
         compareButton.setDisable(busy);
         addManualButton.setDisable(busy);
         refreshHealthButton.setDisable(busy);
@@ -545,17 +551,19 @@ public class ModelsView {
         }
     }
 
-    private ProviderHealth healthFor(ModelDescriptor model) {
+    ProviderHealth healthFor(ModelDescriptor model) {
         if (model == null || state.getProviders() == null) {
+            // why: there is no model or provider service to ask for health.
             return null;
         }
         UUID accountId = accountId(model.getAccountId());
         return state.getProviders().lastHealth(accountId);
     }
 
-    private ProviderAccount accountFor(ModelDescriptor model) {
+    ProviderAccount accountFor(ModelDescriptor model) {
         UUID accountId = accountId(model == null ? null : model.getAccountId());
         if (accountId == null) {
+            // why: the model has no usable account id.
             return null;
         }
         for (int index = 0; index < accounts.size(); index++) {
@@ -563,6 +571,7 @@ public class ModelsView {
                 return accounts.get(index);
             }
         }
+        // why: no configured account matches the id.
         return null;
     }
 
@@ -615,20 +624,22 @@ public class ModelsView {
 
     private static UUID accountId(String value) {
         if (value == null || value.length() == 0) {
+            // why: a blank value has no id.
             return null;
         }
         try {
             return UUID.fromString(value);
         } catch (RuntimeException invalid) {
+            // why: the value is not a UUID.
             return null;
         }
     }
 
-    private String label(ModelDescriptor model) {
+    String label(ModelDescriptor model) {
         return model.getProviderId() + " / " + model.getId();
     }
 
-    private String text(String raw) {
+    String text(String raw) {
         if (raw == null || raw.length() == 0) {
             return "unknown";
         }
@@ -642,149 +653,9 @@ public class ModelsView {
         return "no";
     }
 
-    private String reported(boolean value, boolean known) {
-        return known ? yesNo(value) : "unknown";
-    }
 
-    private HBox value(String name, String content) {
-        Label key = new Label(name + ":");
-        key.getStyleClass().add("list-subtitle");
-        Label body = new Label(content);
-        body.getStyleClass().add("list-title");
-        body.setWrapText(true);
-        HBox.setHgrow(body, Priority.ALWAYS);
-        return new HBox(10, key, body);
-    }
 
-    private void showDetail(ModelDescriptor model) {
-        detailArea.getChildren().clear();
-        if (model == null) {
-            detailArea.getChildren().add(new EmptyState("models", "No model selected",
-                "Select a model from the catalog to inspect its capabilities."));
-            return;
-        }
-        ModelCapabilities capabilities = model.getCapabilities();
-        detailArea.getChildren().add(value("Identifier", text(model.getId())));
-        detailArea.getChildren().add(value("Display name", text(model.getDisplayName())));
-        detailArea.getChildren().add(value("Provider", text(model.getProviderId())));
-        detailArea.getChildren().add(value("Context window",
-            Long.toString(model.getContextWindow())));
-        detailArea.getChildren().add(value("Input modalities", text(model.getInputModalities())));
-        detailArea.getChildren().add(value("Output modalities", text(model.getOutputModalities())));
-        detailArea.getChildren().add(value("Tokenizer", text(model.getTokenizerId())));
-        detailArea.getChildren().add(value("Cache behavior", text(model.getCacheBehavior())));
-        detailArea.getChildren().add(value("Input price / million",
-            text(model.getInputPricePerMillion())));
-        detailArea.getChildren().add(value("Output price / million",
-            text(model.getOutputPricePerMillion())));
-        detailArea.getChildren().add(value("Pricing currency", text(model.getPricingCurrency())));
-        detailArea.getChildren().add(value("Availability", text(model.getAvailabilityStatus())));
-        detailArea.getChildren().add(value("Provider health", healthLabel(healthFor(model))));
-        ProviderAccount owner = accountFor(model);
-        detailArea.getChildren().add(value("Account last error", lastErrorLabel(owner)));
-        detailArea.getChildren().add(value("Account last success", lastSuccessLabel(owner)));
-        detailArea.getChildren().add(value("Account quota note", quotaLabel(owner)));
-        detailArea.getChildren().add(value("Account auth", authLabel(owner)));
-        detailArea.getChildren().add(value("Capability summary",
-            capabilitySummary(capabilities)));
-        detailArea.getChildren().add(value("Streaming", reported(capabilities.isStreaming(),
-            capabilities.isStreamingKnown())));
-        detailArea.getChildren().add(value("Tools", reported(capabilities.isTools(),
-            capabilities.isToolsKnown())));
-        detailArea.getChildren().add(value("Structured output",
-            reported(capabilities.isStructuredOutput(), capabilities.isStructuredOutputKnown())));
-        detailArea.getChildren().add(value("Reasoning", reported(capabilities.isReasoning(),
-            capabilities.isReasoningKnown())));
-        detailArea.getChildren().add(value("Vision", reported(capabilities.isVision(),
-            capabilities.isVisionKnown())));
-        detailArea.getChildren().add(value("Prompt caching",
-            reported(capabilities.isPromptCaching(), capabilities.isPromptCachingKnown())));
-        detailArea.getChildren().add(value("Audio", reported(capabilities.isAudio(),
-            capabilities.isAudioKnown())));
-        detailArea.getChildren().add(value("Video", reported(capabilities.isVideo(),
-            capabilities.isVideoKnown())));
-        detailArea.getChildren().add(value("Document", reported(capabilities.isDocument(),
-            capabilities.isDocumentKnown())));
-        Label metadata = Ui.muted("Metadata: " + text(model.getMetadataJson()));
-        metadata.setWrapText(true);
-        detailArea.getChildren().add(metadata);
-    }
-
-    private void addCapabilityDifferences(ArrayList<String> differences,
-            ModelCapabilities leftCaps, ModelCapabilities rightCaps) {
-        addDifference(differences, "Streaming",
-            reported(leftCaps.isStreaming(), leftCaps.isStreamingKnown()),
-            reported(rightCaps.isStreaming(), rightCaps.isStreamingKnown()));
-        addDifference(differences, "Tools", reported(leftCaps.isTools(), leftCaps.isToolsKnown()),
-            reported(rightCaps.isTools(), rightCaps.isToolsKnown()));
-        addDifference(differences, "Structured output",
-            reported(leftCaps.isStructuredOutput(), leftCaps.isStructuredOutputKnown()),
-            reported(rightCaps.isStructuredOutput(), rightCaps.isStructuredOutputKnown()));
-        addDifference(differences, "Reasoning",
-            reported(leftCaps.isReasoning(), leftCaps.isReasoningKnown()),
-            reported(rightCaps.isReasoning(), rightCaps.isReasoningKnown()));
-        addDifference(differences, "Vision", reported(leftCaps.isVision(), leftCaps.isVisionKnown()),
-            reported(rightCaps.isVision(), rightCaps.isVisionKnown()));
-        addDifference(differences, "Prompt caching",
-            reported(leftCaps.isPromptCaching(), leftCaps.isPromptCachingKnown()),
-            reported(rightCaps.isPromptCaching(), rightCaps.isPromptCachingKnown()));
-        addDifference(differences, "Audio", reported(leftCaps.isAudio(), leftCaps.isAudioKnown()),
-            reported(rightCaps.isAudio(), rightCaps.isAudioKnown()));
-        addDifference(differences, "Video", reported(leftCaps.isVideo(), leftCaps.isVideoKnown()),
-            reported(rightCaps.isVideo(), rightCaps.isVideoKnown()));
-        addDifference(differences, "Document",
-            reported(leftCaps.isDocument(), leftCaps.isDocumentKnown()),
-            reported(rightCaps.isDocument(), rightCaps.isDocumentKnown()));
-    }
-
-    private void updateComparison() {
-        comparisonArea.getChildren().clear();
-        String leftValue = leftChoice.getValue();
-        String rightValue = rightChoice.getValue();
-        if (leftValue == null || rightValue == null) {
-            comparisonArea.getChildren().add(Ui.muted("Select two models to compare."));
-            return;
-        }
-        ModelDescriptor left = byLabel.get(leftValue);
-        ModelDescriptor right = byLabel.get(rightValue);
-        if (left == null || right == null) {
-            comparisonArea.getChildren().add(Ui.muted(
-                "The selected models are no longer available in the catalog."));
-            return;
-        }
-        ArrayList<String> differences = new ArrayList<String>();
-        addDifference(differences, "Provider", left.getProviderId(), right.getProviderId());
-        addDifference(differences, "Context window",
-            Long.toString(left.getContextWindow()), Long.toString(right.getContextWindow()));
-        ModelCapabilities leftCaps = left.getCapabilities();
-        ModelCapabilities rightCaps = right.getCapabilities();
-        addCapabilityDifferences(differences, leftCaps, rightCaps);
-        addDifference(differences, "Input modalities", text(left.getInputModalities()),
-            text(right.getInputModalities()));
-        addDifference(differences, "Output modalities", text(left.getOutputModalities()),
-            text(right.getOutputModalities()));
-        addDifference(differences, "Input price / million", text(left.getInputPricePerMillion()),
-            text(right.getInputPricePerMillion()));
-        if (differences.size() == 0) {
-            comparisonArea.getChildren().add(
-                Ui.muted("No reported differences between these models."));
-            return;
-        }
-        for (int index = 0; index < differences.size(); index++) {
-            Label row = new Label(differences.get(index));
-            row.getStyleClass().add("list-title");
-            row.setWrapText(true);
-            comparisonArea.getChildren().add(row);
-        }
-    }
-
-    private void addDifference(ArrayList<String> target, String name, String left, String right) {
-        if (!left.equals(right)) {
-            target.add(name + ": " + left + " vs " + right);
-        }
-    }
-
-    private ComparisonRequest buildRequest() {
+    ComparisonRequest buildRequest() {
         ProviderAccount firstAccount = selectedAccount(FIRST);
         ProviderAccount secondAccount = selectedAccount(SECOND);
         ModelDescriptor firstModel = selectedModel(FIRST);
@@ -792,14 +663,17 @@ public class ModelsView {
         String promptText = prompt.getText();
         if (firstAccount == null || secondAccount == null) {
             Ui.setStatus(status, "Choose an account for each side first.");
+            // why: a comparison needs an account on both sides.
             return null;
         }
         if (firstModel == null || secondModel == null) {
             Ui.setStatus(status, "Choose a model for each side first.");
+            // why: a comparison needs a model on both sides.
             return null;
         }
         if (promptText == null || promptText.trim().length() == 0) {
             Ui.setStatus(status, "Enter a prompt first.");
+            // why: a comparison needs a prompt.
             return null;
         }
         ComparisonSide firstSide = new ComparisonSide(firstAccount, firstModel.getId());
@@ -807,7 +681,7 @@ public class ModelsView {
         return new ComparisonRequest(firstSide, secondSide, promptText);
     }
 
-    private boolean submit(Runnable task) {
+    boolean submit(Runnable task) {
         try {
             background.execute(task);
             return true;
@@ -817,7 +691,7 @@ public class ModelsView {
         }
     }
 
-    private void showResult(ComparisonResult result, ModelDescriptor firstModel,
+    void showResult(ComparisonResult result, ModelDescriptor firstModel,
                             ModelDescriptor secondModel) {
         resultArea.getChildren().clear();
         resultRows.clear();
@@ -941,7 +815,7 @@ public class ModelsView {
         return "incomplete";
     }
 
-    private void applyPresets(List<PromptPreset> loaded) {
+    void applyPresets(List<PromptPreset> loaded) {
         presets.clear();
         for (int index = 0; index < loaded.size(); index++) {
             presets.add(loaded.get(index));
@@ -952,774 +826,13 @@ public class ModelsView {
         }
     }
 
-    private void applyFilterInMemory() {
+    void applyFilterInMemory() {
         rebuildCatalog();
         updateModelOptions(FIRST, leftChoice, leftOptions);
         updateModelOptions(SECOND, rightChoice, rightOptions);
-        showDetail(list.getSelectionModel().getSelectedItem());
+        details.showDetail(list.getSelectionModel().getSelectedItem());
     }
 
-    private class FilterListener implements ChangeListener<String> {
-        public void changed(ObservableValue<? extends String> source,
-                            String oldValue, String newValue) {
-            // Filtering runs against the already-loaded catalog, not the database.
-            applyFilterInMemory();
-        }
-    }
-
-    private class RefreshCatalogHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            Ui.setStatus(status, "Reloading the model catalog...");
-            submit(new LoadCatalogTask());
-        }
-    }
-
-    private ProviderAccount selectedImportAccount() {
-        ProviderAccount owner = accountFor(list.getSelectionModel().getSelectedItem());
-        if (owner != null) {
-            return owner;
-        }
-        return selectedManualAccount();
-    }
-
-    private File chooseJsonFile(String title) {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(title);
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
-        Window window = list.getScene() == null ? null : list.getScene().getWindow();
-        return chooser.showOpenDialog(window);
-    }
-
-    private class ImportCatalogHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            ProviderAccount account = selectedImportAccount();
-            if (account == null) {
-                Ui.setStatus(status, "Select a provider account or model first.");
-                return;
-            }
-            File file = chooseJsonFile("Import model catalog");
-            if (file == null) {
-                return;
-            }
-            importCatalogButton.setDisable(true);
-            Ui.setStatus(status, "Importing model catalog...");
-            if (!submit(new ImportCatalogTask(account, file.toPath()))) {
-                importCatalogButton.setDisable(false);
-            }
-        }
-    }
-
-    private class ApplyMetadataHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            File file = chooseJsonFile("Apply community metadata");
-            if (file == null) {
-                return;
-            }
-            applyMetadataButton.setDisable(true);
-            Ui.setStatus(status, "Applying community metadata...");
-            if (!submit(new ApplyMetadataTask(file.toPath()))) {
-                applyMetadataButton.setDisable(false);
-            }
-        }
-    }
-
-    private class ImportCatalogTask implements Runnable {
-
-        private final ProviderAccount account;
-        private final Path file;
-
-        ImportCatalogTask(ProviderAccount accountValue, Path fileValue) {
-            this.account = accountValue;
-            this.file = fileValue;
-        }
-
-        public void run() {
-            // Reading the file and writing models are disk I/O, never the FX thread.
-            try {
-                ProviderService.ImportResult result =
-                    state.getProviders().importCatalog(this.account, this.file);
-                Platform.runLater(new ImportCatalogFinished(result.summary(), null));
-            } catch (Exception error) {
-                String message = error.getMessage();
-                Platform.runLater(new ImportCatalogFinished(null,
-                    message == null ? error.toString() : message));
-            }
-        }
-    }
-
-    private class ImportCatalogFinished implements Runnable {
-
-        private final String summary;
-        private final String error;
-
-        ImportCatalogFinished(String summaryValue, String errorValue) {
-            this.summary = summaryValue;
-            this.error = errorValue;
-        }
-
-        public void run() {
-            importCatalogButton.setDisable(false);
-            if (this.error != null) {
-                Ui.setStatusError(status, "Catalog import failed: " + this.error);
-                return;
-            }
-            Ui.setStatusSuccess(status, "Catalog imported: " + this.summary);
-            submit(new LoadCatalogTask());
-        }
-    }
-
-    private class ApplyMetadataTask implements Runnable {
-
-        private final Path file;
-
-        ApplyMetadataTask(Path fileValue) {
-            this.file = fileValue;
-        }
-
-        public void run() {
-            // Overlay reads and model writes are disk I/O, never the FX thread.
-            try {
-                ProviderService.OverlayResult result =
-                    state.getProviders().applyCommunityMetadata(this.file);
-                Platform.runLater(new ApplyMetadataFinished(result.summary(), null));
-            } catch (Exception error) {
-                String message = error.getMessage();
-                Platform.runLater(new ApplyMetadataFinished(null,
-                    message == null ? error.toString() : message));
-            }
-        }
-    }
-
-    private class ApplyMetadataFinished implements Runnable {
-
-        private final String summary;
-        private final String error;
-
-        ApplyMetadataFinished(String summaryValue, String errorValue) {
-            this.summary = summaryValue;
-            this.error = errorValue;
-        }
-
-        public void run() {
-            applyMetadataButton.setDisable(false);
-            if (this.error != null) {
-                Ui.setStatusError(status, "Metadata overlay failed: " + this.error);
-                return;
-            }
-            Ui.setStatusSuccess(status, "Metadata applied: " + this.summary);
-            submit(new LoadCatalogTask());
-        }
-    }
-
-    private class RefreshHealthHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            ArrayList<ProviderAccount> snapshot = new ArrayList<ProviderAccount>();
-            snapshot.addAll(accounts);
-            if (snapshot.size() == 0) {
-                Ui.setStatus(status, "Add a provider account before checking health.");
-                return;
-            }
-            Ui.setStatus(status, "Checking provider health...");
-            refreshHealthButton.setDisable(true);
-            if (!submit(new CheckHealthTask(snapshot))) {
-                refreshHealthButton.setDisable(false);
-            }
-        }
-    }
-
-    private class CheckHealthTask implements Runnable {
-
-        private final ArrayList<ProviderAccount> targets;
-
-        CheckHealthTask(ArrayList<ProviderAccount> snapshot) {
-            this.targets = snapshot;
-        }
-
-        public void run() {
-            // Health probes perform network I/O, so they never run on the JavaFX thread.
-            String failure = null;
-            for (int index = 0; index < targets.size(); index++) {
-                try {
-                    state.getProviders().checkHealth(targets.get(index).getId());
-                } catch (Exception error) {
-                    failure = error.getMessage() == null ? error.toString() : error.getMessage();
-                }
-            }
-            Platform.runLater(new HealthChecked(failure));
-        }
-    }
-
-    private class HealthChecked implements Runnable {
-
-        private final String failure;
-
-        HealthChecked(String message) {
-            this.failure = message;
-        }
-
-        public void run() {
-            refreshHealthButton.setDisable(false);
-            if (failure != null) {
-                Ui.setStatusError(status, "Health check failed: " + failure);
-                return;
-            }
-            Ui.setStatusSuccess(status, "Provider health updated.");
-            showDetail(list.getSelectionModel().getSelectedItem());
-        }
-    }
-
-    private class DetailListener implements ChangeListener<ModelDescriptor> {
-        public void changed(ObservableValue<? extends ModelDescriptor> source,
-                            ModelDescriptor oldValue, ModelDescriptor newValue) {
-            showDetail(newValue);
-        }
-    }
-
-    private class ComparisonListener implements ChangeListener<String> {
-        public void changed(ObservableValue<? extends String> source,
-                            String oldValue, String newValue) {
-            updateComparison();
-        }
-    }
-
-    private class AccountListener implements ChangeListener<String> {
-
-        private final int side;
-
-        AccountListener(int sideValue) {
-            this.side = sideValue;
-        }
-
-        public void changed(ObservableValue<? extends String> source,
-                            String oldValue, String newValue) {
-            if (side == FIRST) {
-                updateModelOptions(FIRST, leftChoice, leftOptions);
-            } else {
-                updateModelOptions(SECOND, rightChoice, rightOptions);
-            }
-        }
-    }
-
-    private class PresetSelectedListener implements ChangeListener<String> {
-        public void changed(ObservableValue<? extends String> source,
-                            String oldValue, String newValue) {
-            if (newValue == null) {
-                return;
-            }
-            for (int index = 0; index < presets.size(); index++) {
-                PromptPreset preset = presets.get(index);
-                if (newValue.equals(preset.getName())) {
-                    prompt.setText(preset.getPrompt());
-                    return;
-                }
-            }
-        }
-    }
-
-    private class CompareHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            ComparisonRequest request = buildRequest();
-            if (request == null) {
-                return;
-            }
-            Ui.setStatus(status, "Comparing in the background...");
-            compareButton.setDisable(true);
-            ModelDescriptor firstModel = selectedModel(FIRST);
-            ModelDescriptor secondModel = selectedModel(SECOND);
-            if (!submit(new CompareTask(request, firstModel, secondModel))) {
-                compareButton.setDisable(false);
-            }
-        }
-    }
-
-    private class SavePresetHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            String name = presetName.getText();
-            String body = prompt.getText();
-            if (name == null || name.trim().length() == 0) {
-                Ui.setStatus(status, "Enter a preset name first.");
-                return;
-            }
-            if (body == null || body.trim().length() == 0) {
-                Ui.setStatus(status, "Enter a prompt first.");
-                return;
-            }
-            PromptPreset preset = new PromptPreset();
-            preset.setName(name.trim());
-            preset.setPrompt(body);
-            ArrayList<PromptPreset> snapshot = new ArrayList<PromptPreset>();
-            for (int index = 0; index < presets.size(); index++) {
-                snapshot.add(presets.get(index));
-            }
-            int existing = -1;
-            for (int index = 0; index < snapshot.size(); index++) {
-                if (preset.getName().equals(snapshot.get(index).getName())) {
-                    existing = index;
-                }
-            }
-            if (existing >= 0) {
-                snapshot.set(existing, preset);
-            } else {
-                snapshot.add(preset);
-            }
-            Ui.setStatus(status, "Saving preset in the background...");
-            savePresetButton.setDisable(true);
-            if (!submit(new SavePresetsTask(snapshot, preset.getName()))) {
-                savePresetButton.setDisable(false);
-            }
-        }
-    }
-
-    private class ClearResultsHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            resultArea.getChildren().setAll(resultEmpty);
-            Ui.setStatus(status, "Results cleared.");
-        }
-    }
-
-    private class ExportMarkdownHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            exportLastResult(true);
-        }
-    }
-
-    private class ExportJsonHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            exportLastResult(false);
-        }
-    }
-
-    private void exportLastResult(boolean markdown) {
-        if (lastResult == null) {
-            Ui.setStatus(status, "Run a comparison first.");
-            return;
-        }
-        String content = markdown
-            ? ComparisonExport.toMarkdown(lastResult) : ComparisonExport.toJson(lastResult);
-        String name = "comparison-" + System.currentTimeMillis()
-            + (markdown ? ".md" : ".json");
-        Path directory = state.getDataDirectory().resolve("exports");
-        Ui.setStatus(status, "Exporting comparison...");
-        submit(new ExportTask(directory, name, content));
-    }
-
-    private class ExportTask implements Runnable {
-
-        private final Path directory;
-        private final String name;
-        private final String content;
-
-        ExportTask(Path directoryValue, String nameValue, String contentValue) {
-            this.directory = directoryValue;
-            this.name = nameValue;
-            this.content = contentValue;
-        }
-
-        public void run() {
-            // File writes are disk I/O, so they stay off the JavaFX thread.
-            try {
-                Files.createDirectories(this.directory);
-                Path target = this.directory.resolve(this.name);
-                Files.write(target, this.content.getBytes(StandardCharsets.UTF_8));
-                Platform.runLater(new ExportFinished(target.toString(), null));
-            } catch (IOException error) {
-                Platform.runLater(new ExportFinished(null, error.getMessage()));
-            }
-        }
-    }
-
-    private class ExportFinished implements Runnable {
-
-        private final String path;
-        private final String message;
-
-        ExportFinished(String pathValue, String messageValue) {
-            this.path = pathValue;
-            this.message = messageValue;
-        }
-
-        public void run() {
-            if (this.message != null) {
-                Ui.setStatusError(status, "Export failed: " + this.message);
-                return;
-            }
-            Ui.setStatusSuccess(status, "Exported to " + this.path);
-        }
-    }
-
-    private class LoadComparisonsTask implements Runnable {
-        public void run() {
-            // Comparison history is disk I/O, so it stays off the JavaFX thread.
-            try {
-                List<ComparisonEntry> loaded = comparisonStore.load();
-                Platform.runLater(new ComparisonsLoaded(loaded, null));
-            } catch (IOException error) {
-                Platform.runLater(new ComparisonsLoaded(null,
-                    "Could not load comparisons: " + error.getMessage()));
-            }
-        }
-    }
-
-    private class SaveComparisonsTask implements Runnable {
-
-        private final ComparisonResult result;
-
-        SaveComparisonsTask(ComparisonResult resultValue) {
-            this.result = resultValue;
-        }
-
-        public void run() {
-            try {
-                ComparisonEntry first = ComparisonEntry.fromSide(this.result.getFirst(),
-                    this.result.getCreatedAt());
-                ComparisonEntry second = ComparisonEntry.fromSide(this.result.getSecond(),
-                    this.result.getCreatedAt());
-                comparisonStore.append(first);
-                List<ComparisonEntry> bounded = comparisonStore.append(second);
-                Platform.runLater(new ComparisonsLoaded(bounded, null));
-            } catch (IOException error) {
-                Platform.runLater(new ComparisonsLoaded(null,
-                    "Could not save comparison: " + error.getMessage()));
-            }
-        }
-    }
-
-    private class ComparisonsLoaded implements Runnable {
-
-        private final List<ComparisonEntry> loaded;
-        private final String message;
-
-        ComparisonsLoaded(List<ComparisonEntry> loadedValue, String messageValue) {
-            this.loaded = loadedValue;
-            this.message = messageValue;
-        }
-
-        public void run() {
-            if (this.loaded != null) {
-                storedEntries.clear();
-                storedEntries.addAll(this.loaded);
-                renderStored();
-            }
-            if (this.message != null) {
-                Ui.setStatusError(status, this.message);
-            }
-        }
-    }
-
-    private void renderStored() {
-        storedArea.getChildren().clear();
-        if (storedEntries.size() == 0) {
-            storedArea.getChildren().add(Ui.muted("Stored comparisons: none yet."));
-            return;
-        }
-        storedArea.getChildren().add(Ui.muted("Stored comparisons: "
-            + storedEntries.size() + " (newest first, bounded history)"));
-        int shown = 0;
-        for (int index = storedEntries.size() - 1; index >= 0 && shown < MAX_STORED_ROWS;
-             index--) {
-            ComparisonEntry entry = storedEntries.get(index);
-            Label line = new Label(entry.getModelId() + " - " + entry.getLatencyMillis()
-                + " ms, " + entry.getTotalTokens() + " tokens, finish "
-                + text(entry.getFinishReason()) + " at " + timeLabel(entry.getTimestamp()));
-            line.getStyleClass().add("list-title");
-            line.setWrapText(true);
-            storedArea.getChildren().add(line);
-            if (entry.getOutput().length() > 0) {
-                Label preview = Ui.muted(shorten(entry.getOutput()));
-                preview.setWrapText(true);
-                storedArea.getChildren().add(preview);
-            }
-            shown++;
-        }
-    }
-
-    private static String shorten(String text) {
-        String single = text.replace('\n', ' ');
-        return single.length() > 120 ? single.substring(0, 120) + "..." : single;
-    }
-
-    private class AddManualModelHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            ProviderAccount account = selectedManualAccount();
-            String problem = manualEntryProblem(account, manualModelId.getText(),
-                manualDisplayName.getText());
-            if (problem != null) {
-                Ui.setStatusError(manualStatus, problem);
-                return;
-            }
-            ModelDescriptor model = new ModelDescriptor();
-            model.setAccountId(account.getId().toString());
-            model.setProviderId(account.getProviderId());
-            model.setId(manualModelId.getText().trim());
-            model.setDisplayName(manualDisplayName.getText().trim());
-            model.setCapabilities(new ModelCapabilities());
-            addManualButton.setDisable(true);
-            Ui.setStatus(manualStatus, "Saving model...");
-            if (!submit(new SaveManualModelTask(model))) {
-                addManualButton.setDisable(false);
-            }
-        }
-    }
-
-    private class SaveManualModelTask implements Runnable {
-
-        private final ModelDescriptor model;
-
-        SaveManualModelTask(ModelDescriptor modelValue) {
-            this.model = modelValue;
-        }
-
-        public void run() {
-            // The repository write is disk I/O, so it never runs on the JavaFX thread.
-            try {
-                AccountRepository repository = new AccountRepository(state.getDatabase());
-                repository.saveModel(this.model);
-                Platform.runLater(new ManualModelSaved(this.model.getId(), null));
-            } catch (Exception error) {
-                String message = error.getMessage();
-                Platform.runLater(new ManualModelSaved(this.model.getId(),
-                    message == null ? error.toString() : message));
-            }
-        }
-    }
-
-    private class ManualModelSaved implements Runnable {
-
-        private final String modelId;
-        private final String message;
-
-        ManualModelSaved(String modelIdValue, String messageValue) {
-            this.modelId = modelIdValue;
-            this.message = messageValue;
-        }
-
-        public void run() {
-            addManualButton.setDisable(false);
-            if (this.message != null) {
-                Ui.setStatusError(manualStatus, "Could not save model: " + this.message);
-                return;
-            }
-            manualModelId.clear();
-            manualDisplayName.clear();
-            Ui.setStatusSuccess(manualStatus, "Saved model: " + this.modelId);
-            submit(new LoadCatalogTask());
-        }
-    }
-
-    private class CompareTask implements Runnable {
-
-        private final ComparisonRequest request;
-        private final ModelDescriptor firstModel;
-        private final ModelDescriptor secondModel;
-
-        CompareTask(ComparisonRequest requestValue, ModelDescriptor firstModelValue,
-                    ModelDescriptor secondModelValue) {
-            this.request = requestValue;
-            this.firstModel = firstModelValue;
-            this.secondModel = secondModelValue;
-        }
-
-        public void run() {
-            // Comparison blocks on provider I/O, so it never runs on the JavaFX thread.
-            try {
-                ModelLabService lab = state.getModelLab();
-                ComparisonResult result = lab.compare(this.request);
-                Platform.runLater(new ComparisonPosted(result, this.firstModel,
-                    this.secondModel));
-            } catch (Exception error) {
-                String message = error.getMessage();
-                if (message == null || message.length() == 0) {
-                    message = error.getClass().getSimpleName();
-                }
-                Platform.runLater(new ComparisonFailed(message));
-            }
-        }
-    }
-
-    private class ComparisonPosted implements Runnable {
-
-        private final ComparisonResult result;
-        private final ModelDescriptor firstModel;
-        private final ModelDescriptor secondModel;
-
-        ComparisonPosted(ComparisonResult resultValue, ModelDescriptor firstModelValue,
-                          ModelDescriptor secondModelValue) {
-            this.result = resultValue;
-            this.firstModel = firstModelValue;
-            this.secondModel = secondModelValue;
-        }
-
-        public void run() {
-            compareButton.setDisable(false);
-            lastResult = this.result;
-            lastFirstModel = this.firstModel;
-            lastSecondModel = this.secondModel;
-            exportMarkdownButton.setDisable(false);
-            exportJsonButton.setDisable(false);
-            showResult(this.result, this.firstModel, this.secondModel);
-            Ui.setStatusSuccess(status, "Comparison complete.");
-            submit(new SaveComparisonsTask(this.result));
-        }
-    }
-
-    private class ComparisonFailed implements Runnable {
-
-        private final String message;
-
-        ComparisonFailed(String messageValue) {
-            this.message = messageValue;
-        }
-
-        public void run() {
-            compareButton.setDisable(false);
-            Ui.setStatusError(status, "Comparison failed: " + this.message);
-        }
-    }
-
-    // Account and model reads hit storage, so the catalog is loaded off the JavaFX thread.
-    private class LoadCatalogTask implements Runnable {
-        public void run() {
-            try {
-                List<ProviderAccount> found = state.getProviders().listAccounts();
-                ArrayList<ProviderAccount> loadedAccounts = new ArrayList<ProviderAccount>();
-                loadedAccounts.addAll(found);
-                Map<String, ArrayList<ModelDescriptor>> loadedModels =
-                    new HashMap<String, ArrayList<ModelDescriptor>>();
-                for (int index = 0; index < loadedAccounts.size(); index++) {
-                    ProviderAccount account = loadedAccounts.get(index);
-                    ArrayList<ModelDescriptor> descriptors =
-                        new ArrayList<ModelDescriptor>(state.getProviders().models(account.getId()));
-                    loadedModels.put(account.getId().toString(), descriptors);
-                }
-                Platform.runLater(new CatalogPosted(loadedAccounts, loadedModels));
-            } catch (Exception error) {
-                String message = error.getMessage();
-                Platform.runLater(new CatalogFailed(message == null ? error.toString() : message));
-            }
-        }
-    }
-
-    private class CatalogPosted implements Runnable {
-        private final ArrayList<ProviderAccount> loadedAccounts;
-        private final Map<String, ArrayList<ModelDescriptor>> loadedModels;
-
-        CatalogPosted(ArrayList<ProviderAccount> accountValues,
-                      Map<String, ArrayList<ModelDescriptor>> modelValues) {
-            this.loadedAccounts = accountValues;
-            this.loadedModels = modelValues;
-        }
-
-        public void run() {
-            accounts.clear();
-            accounts.addAll(this.loadedAccounts);
-            modelsByAccount.clear();
-            modelsByAccount.putAll(this.loadedModels);
-            refresh();
-            setCatalogLoading(false);
-        }
-    }
-
-    private class CatalogFailed implements Runnable {
-        private final String message;
-
-        CatalogFailed(String value) {
-            this.message = value;
-        }
-
-        public void run() {
-            setCatalogLoading(false);
-            listArea.getChildren().setAll(Ui.muted("Could not load the model catalog."));
-            Ui.setStatusError(status, "Could not load the model catalog: " + this.message);
-        }
-    }
-
-    private class LoadPresetsTask implements Runnable {
-        public void run() {
-            // Preset storage is disk I/O, so it stays off the JavaFX thread too.
-            try {
-                PromptPresetStore store = state.getPromptPresets();
-                Platform.runLater(new PresetsLoaded(store.load(), null));
-            } catch (IOException error) {
-                Platform.runLater(new PresetsLoaded(null,
-                    "Could not load presets: " + error.getMessage()));
-            }
-        }
-    }
-
-    private class PresetsLoaded implements Runnable {
-
-        private final List<PromptPreset> loaded;
-        private final String message;
-
-        PresetsLoaded(List<PromptPreset> loadedValue, String messageValue) {
-            this.loaded = loadedValue;
-            this.message = messageValue;
-        }
-
-        public void run() {
-            if (this.loaded != null) {
-                applyPresets(this.loaded);
-            }
-            if (this.message != null) {
-                Ui.setStatusError(status, this.message);
-            } else {
-                Ui.setStatus(status, "");
-            }
-        }
-    }
-
-    private class SavePresetsTask implements Runnable {
-
-        private final ArrayList<PromptPreset> snapshot;
-        private final String name;
-
-        SavePresetsTask(ArrayList<PromptPreset> snapshotValue, String nameValue) {
-            this.snapshot = snapshotValue;
-            this.name = nameValue;
-        }
-
-        public void run() {
-            // The combo updates only after a successful write, so failures keep the old list.
-            try {
-                PromptPresetStore store = state.getPromptPresets();
-                store.save(this.snapshot);
-                Platform.runLater(new PresetsSaved(this.snapshot, this.name, null));
-            } catch (IOException error) {
-                Platform.runLater(new PresetsSaved(null, this.name,
-                    "Could not save preset: " + error.getMessage()));
-            }
-        }
-    }
-
-    private class PresetsSaved implements Runnable {
-
-        private final List<PromptPreset> saved;
-        private final String name;
-        private final String message;
-
-        PresetsSaved(List<PromptPreset> savedValue, String nameValue, String messageValue) {
-            this.saved = savedValue;
-            this.name = nameValue;
-            this.message = messageValue;
-        }
-
-        public void run() {
-            savePresetButton.setDisable(false);
-            if (this.saved != null) {
-                applyPresets(this.saved);
-                Ui.setStatusSuccess(status, "Saved preset: " + this.name);
-            } else {
-                Ui.setStatusError(status, this.message);
-            }
-        }
-    }
-
-    private class WidthListener implements ChangeListener<Number> {
-        public void changed(ObservableValue<? extends Number> source,
-                            Number oldValue, Number newValue) {
-            applyWidth(newValue.doubleValue());
-        }
-    }
 
     /** Swaps a horizontal row for a vertical stack below the compact threshold. */
     private static final class StackRow {

@@ -55,8 +55,9 @@ public final class IntegrationsView {
 
     private static final double COMPACT_WIDTH = 900;
 
-    private final AppState state;
+    final AppState state;
     private final McpManager mcp;
+    private final McpDialogs dialogs = new McpDialogs(this);
     private final ObservableList<String> mcpNames = FXCollections.observableArrayList();
     private final ListView<String> mcpList = new ListView<String>(mcpNames);
     private final ArrayList<McpServerConfig> mcpConfigs = new ArrayList<McpServerConfig>();
@@ -81,10 +82,10 @@ public final class IntegrationsView {
     private final Button rescanButton = Ui.button("Rescan plugins", "subtle-button",
         new RescanHandler());
     private final Button trustedKeysButton = Ui.button("Trusted keys...", "subtle-button",
-        new TrustedKeysHandler());
-    private StackRow toolsWorkspace;
-    private StackRow mcpActions;
-    private StackRow mcpDetails;
+        dialogs.trustedKeysHandler());
+    StackRow toolsWorkspace;
+    StackRow mcpActions;
+    StackRow mcpDetails;
     private boolean loadingFirst;
 
     public IntegrationsView(AppState stateValue) {
@@ -92,7 +93,7 @@ public final class IntegrationsView {
         this.mcp = state.getMcp();
         mcpList.setPrefHeight(160);
         mcpList.setAccessibleText("Configured MCP servers");
-        mcpList.getSelectionModel().selectedItemProperty().addListener(new McpSelectionHandler());
+        mcpList.getSelectionModel().selectedItemProperty().addListener(new McpSelectionListener(this));
         status.getStyleClass().add("footer-hint");
         status.setAccessibleRole(AccessibleRole.TEXT);
         renderPlugins();
@@ -118,7 +119,7 @@ public final class IntegrationsView {
             nativeContent()));
         executionColumn.getChildren().add(new SectionCard("Execution adapters",
             "Configured adapters can be selected for a run; configuration alone does not verify a live connection.",
-            harnessContent()));
+            HarnessSection.render(state)));
 
         VBox servicesColumn = new VBox(14);
         servicesColumn.getStyleClass().add("workspace-column");
@@ -141,7 +142,7 @@ public final class IntegrationsView {
             new HarnessRunPanel(state).root()));
         runColumn.getChildren().add(new SectionCard("Protocols and trust",
             "Review the execution and trust boundaries before enabling integrations.",
-            trustContent()));
+            TrustContent.render()));
         inner.getChildren().add(runColumn);
         inner.getChildren().add(status);
         Label workspace = new Label("Workspace: " + state.getWorkspace().toString());
@@ -149,64 +150,16 @@ public final class IntegrationsView {
         inner.getChildren().add(workspace);
 
         scroll.setContent(inner);
-        scroll.widthProperty().addListener(new WidthListener());
-        applyWidth(scroll.getWidth());
+        IntegrationsWidthListener widthListener = new IntegrationsWidthListener(this);
+        scroll.widthProperty().addListener(widthListener);
+        widthListener.apply(scroll.getWidth());
         return scroll;
     }
 
     private VBox nativeContent() {
-        VBox box = new VBox(8);
-        box.getChildren().add(Ui.muted(
-            "The built-in Tetherolide harness runs locally and is independent of "
-            + "every optional adapter listed below."));
-        box.getChildren().add(Ui.muted(
-            "Native tools: filesystem, terminal, git and search."));
-        return box;
+        return HarnessSection.nativeTools();
     }
 
-    private VBox harnessContent() {
-        VBox box = new VBox(8);
-        List<HarnessDescriptor> descriptors = state.getHarnesses().descriptors();
-        if (descriptors.isEmpty()) {
-            box.getChildren().add(new EmptyState("integrations",
-                "No external harnesses configured",
-                "Set an executable path or server URL in Settings to register one."));
-            return box;
-        }
-        for (int index = 0; index < descriptors.size(); index++) {
-            box.getChildren().add(harnessRow(descriptors.get(index)));
-        }
-        return box;
-    }
-
-    private VBox harnessRow(HarnessDescriptor descriptor) {
-        Label name = new Label(descriptor.getDisplayName());
-        name.getStyleClass().add("list-title");
-        HBox badges = new HBox(6, Ui.chip("v" + descriptor.getVersion()));
-        if (descriptor.isExperimental()) {
-            Label experimental = new Label("Experimental");
-            experimental.getStyleClass().addAll("badge", "badge-experimental");
-            badges.getChildren().add(experimental);
-        }
-        if (isPinned(descriptor)) {
-            badges.getChildren().add(Ui.chip("Pinned interface"));
-        }
-        badges.getChildren().add(Ui.chip(
-            descriptor.isAvailable() ? "Configured" : "Not configured"));
-
-        Label detail = Ui.muted(descriptor.isAvailable()
-            ? "Configured locally. Live behavior has not been verified."
-            : "No executable or URL is set, so this adapter is inactive.");
-        detail.getStyleClass().add("list-subtitle");
-        VBox row = new VBox(6, new HBox(8, name, Ui.spacer(), badges), detail);
-        row.getStyleClass().add("list-card");
-        return row;
-    }
-
-    // Only the Codex interface declares a pinned version in the current registry.
-    private boolean isPinned(HarnessDescriptor descriptor) {
-        return CodexHarnessAdapter.PINNED_INTERFACE.equals(descriptor.getVersion());
-    }
 
     private VBox mcpContent() {
         mcpList.setPlaceholder(new Label("No MCP servers configured."));
@@ -227,9 +180,10 @@ public final class IntegrationsView {
         renderMcpDetail();
     }
 
-    private McpServerStatus selectedStatus() {
+    McpServerStatus selectedStatus() {
         McpServerConfig config = selectedMcp();
         if (config == null) {
+            // why: no MCP server is selected.
             return null;
         }
         for (int index = 0; index < mcpStatuses.size(); index++) {
@@ -237,121 +191,14 @@ public final class IntegrationsView {
                 return mcpStatuses.get(index);
             }
         }
+        // why: the selected server has no status entry yet.
         return null;
     }
 
-    private void renderMcpDetail() {
-        mcpDetail.getChildren().clear();
-        McpServerConfig config = selectedMcp();
-        if (config == null) {
-            mcpDetail.getChildren().add(Ui.muted(
-                "Select a server to see what its last handshake reported."));
-            return;
-        }
-        McpServerStatus current = selectedStatus();
-        Label title = new Label(config.getId() + " (" + config.getTransport() + ")");
-        title.getStyleClass().add("list-title");
-        mcpDetail.getChildren().add(title);
-        if (current == null) {
-            mcpDetail.getChildren().add(Ui.muted(
-                "Configured only. No live connection has been attempted in this session."));
-            return;
-        }
-        if (current.isConnected()) {
-            mcpDetail.getChildren().add(Ui.muted("Verified: connected (protocol "
-                + emptyAs(current.getNegotiatedVersion(), "not reported") + ")."));
-        } else if (current.getLastError().length() > 0) {
-            mcpDetail.getChildren().add(Ui.muted(
-                "Not connected: " + truncate(current.getLastError(), 300)));
-        } else {
-            mcpDetail.getChildren().add(Ui.muted("Not connected."));
-        }
-        mcpDetail.getChildren().add(Ui.muted("Tools (" + current.getTools().size() + "): "
-            + toolNames(current.getTools())));
-        mcpDetail.getChildren().add(Ui.muted("Resources (" + current.getResources().size()
-            + "): " + resourceNames(current.getResources())));
-        mcpDetail.getChildren().add(Ui.muted("Resource templates ("
-            + current.getResourceTemplates().size() + "): "
-            + templateNames(current.getResourceTemplates())));
-        mcpDetail.getChildren().add(Ui.muted("Prompts (" + current.getPrompts().size()
-            + "): " + promptNames(current.getPrompts())));
-        if (current.getLastNotification().length() > 0) {
-            mcpDetail.getChildren().add(Ui.muted("Last server notification: "
-                + truncate(current.getLastNotification(), 300)));
-        }
-        mcpDetail.getChildren().add(Ui.muted(
-            "Status reflects the last handshake; availability can change and is not a guarantee."));
+    void renderMcpDetail() {
+        McpDetailRenderer.render(mcpDetail, selectedMcp(), selectedStatus());
     }
 
-    private static String toolNames(List<McpToolInfo> tools) {
-        StringBuilder builder = new StringBuilder();
-        for (int index = 0; index < tools.size() && index < 20; index++) {
-            if (index > 0) {
-                builder.append(", ");
-            }
-            builder.append(tools.get(index).getName());
-        }
-        if (tools.size() > 20) {
-            builder.append(", ...");
-        }
-        return builder.length() == 0 ? "none" : builder.toString();
-    }
-
-    private static String resourceNames(List<McpResourceInfo> resources) {
-        StringBuilder builder = new StringBuilder();
-        for (int index = 0; index < resources.size() && index < 20; index++) {
-            if (index > 0) {
-                builder.append(", ");
-            }
-            builder.append(resources.get(index).getUri());
-        }
-        if (resources.size() > 20) {
-            builder.append(", ...");
-        }
-        return builder.length() == 0 ? "none" : builder.toString();
-    }
-
-    private static String templateNames(List<McpResourceTemplateInfo> templates) {
-        StringBuilder builder = new StringBuilder();
-        for (int index = 0; index < templates.size() && index < 20; index++) {
-            if (index > 0) {
-                builder.append(", ");
-            }
-            builder.append(templates.get(index).getUriTemplate());
-        }
-        if (templates.size() > 20) {
-            builder.append(", ...");
-        }
-        return builder.length() == 0 ? "none" : builder.toString();
-    }
-
-    private static String promptNames(List<McpPromptInfo> prompts) {
-        StringBuilder builder = new StringBuilder();
-        for (int index = 0; index < prompts.size() && index < 20; index++) {
-            if (index > 0) {
-                builder.append(", ");
-            }
-            builder.append(prompts.get(index).getName());
-        }
-        if (prompts.size() > 20) {
-            builder.append(", ...");
-        }
-        return builder.length() == 0 ? "none" : builder.toString();
-    }
-
-    private static String emptyAs(String value, String fallback) {
-        return value == null || value.length() == 0 ? fallback : value;
-    }
-
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        if (value.length() <= max) {
-            return value;
-        }
-        return value.substring(0, max) + "...";
-    }
 
     private void applyMcpConfigs(List<McpServerConfig> configs) {
         mcpConfigs.clear();
@@ -367,6 +214,7 @@ public final class IntegrationsView {
     private McpServerConfig selectedMcp() {
         int index = mcpList.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= mcpConfigs.size()) {
+            // why: nothing valid is selected in the list.
             return null;
         }
         return mcpConfigs.get(index);
@@ -397,99 +245,7 @@ public final class IntegrationsView {
         }
     }
 
-    private McpServerConfig showMcpDialog() {
-        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        ThemeManager.install(dialog, state);
-        dialog.setTitle("Add MCP server");
-        dialog.setHeaderText("Configuration is not verification; use Test after saving.");
-        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        McpDialogFields fields = new McpDialogFields();
-        dialog.getDialogPane().setContent(mcpForm(fields));
-        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
-            ActionEvent.ACTION, new McpDialogOkHandler(fields.idField, fields.transportBox,
-                fields.commandField, fields.endpointField, fields.trustBox, fields.errorLabel));
-        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
-        if (result != ButtonType.OK) {
-            return null;
-        }
-        return fields.toConfig();
-    }
-
-    private GridPane mcpForm(McpDialogFields fields) {
-        GridPane form = new GridPane();
-        form.setHgap(12);
-        form.setVgap(8);
-        ColumnConstraints labels = new ColumnConstraints();
-        labels.setHgrow(Priority.NEVER);
-        ColumnConstraints fieldsColumn = new ColumnConstraints();
-        fieldsColumn.setHgrow(Priority.ALWAYS);
-        form.getColumnConstraints().add(labels);
-        form.getColumnConstraints().add(fieldsColumn);
-        int row = addFormRow(form, 0, "Id", fields.idField);
-        row = addFormRow(form, row, "Name", fields.nameField);
-        row = addFormRow(form, row, "Transport", fields.transportBox);
-        row = addFormRow(form, row, "Command", fields.commandField);
-        row = addFormRow(form, row, "Arguments", fields.argumentsField);
-        row = addFormRow(form, row, "Endpoint", fields.endpointField);
-        row = addFormRow(form, row, "Token reference", fields.tokenField);
-        form.add(fields.trustBox, 1, row);
-        row++;
-        form.add(fields.errorLabel, 1, row);
-        return form;
-    }
-
-    private int addFormRow(GridPane form, int row, String label, Node control) {
-        form.add(fieldLabel(label, control), 0, row);
-        form.add(control, 1, row);
-        return row + 1;
-    }
-
-    private static final class McpDialogFields {
-
-        final TextField idField = new TextField();
-        final TextField nameField = new TextField();
-        final ComboBox<String> transportBox = new ComboBox<String>(
-            FXCollections.observableArrayList("stdio", "http", "sse"));
-        final TextField commandField = new TextField();
-        final TextField argumentsField = new TextField();
-        final TextField endpointField = new TextField();
-        final TextField tokenField = new TextField();
-        final CheckBox trustBox = new CheckBox("I trust this server and allow its tools to run");
-        final Label errorLabel = Ui.status("");
-
-        McpDialogFields() {
-            errorLabel.getStyleClass().add("status-error");
-            idField.setPromptText("Unique id, e.g. local-tools");
-            nameField.setPromptText("Display name");
-            transportBox.getSelectionModel().select(0);
-            commandField.setPromptText("Command for stdio");
-            argumentsField.setPromptText("Arguments for stdio, separated by spaces");
-            endpointField.setPromptText("Endpoint for http or sse");
-            tokenField.setPromptText("Credential reference (optional, never a secret)");
-            idField.setAccessibleText("Server id");
-            nameField.setAccessibleText("Server display name");
-            transportBox.setAccessibleText("Server transport");
-            commandField.setAccessibleText("Command for stdio transport");
-            argumentsField.setAccessibleText("Arguments for stdio transport");
-            endpointField.setAccessibleText("Endpoint for http or sse transport");
-            tokenField.setAccessibleText("Credential reference");
-        }
-
-        McpServerConfig toConfig() {
-            McpServerConfig config = new McpServerConfig();
-            config.setId(idField.getText());
-            config.setName(nameField.getText());
-            config.setTransport(transportBox.getSelectionModel().getSelectedItem());
-            config.setCommand(commandField.getText());
-            config.setArguments(argumentsField.getText());
-            config.setEndpoint(endpointField.getText());
-            config.setTokenReference(tokenField.getText());
-            config.setTrusted(trustBox.isSelected());
-            return config;
-        }
-    }
-
-    private Label fieldLabel(String text, Node control) {
+    Label fieldLabel(String text, Node control) {
         Label label = new Label(text);
         label.setLabelFor(control);
         return label;
@@ -521,6 +277,7 @@ public final class IntegrationsView {
         if (!trusted) {
             return "Acknowledge trust before saving this server.";
         }
+        // why: the server configuration is valid.
         return null;
     }
 
@@ -553,6 +310,7 @@ public final class IntegrationsView {
                 return "Resource URI must not contain spaces or control characters.";
             }
         }
+        // why: the resource URI is usable.
         return null;
     }
 
@@ -572,6 +330,7 @@ public final class IntegrationsView {
         }
         String arguments = argumentsValue == null ? "" : argumentsValue.trim();
         if (arguments.length() == 0) {
+            // why: no arguments is valid, there is nothing to parse.
             return null;
         }
         if (arguments.length() > 8192) {
@@ -581,179 +340,10 @@ public final class IntegrationsView {
                 || arguments.charAt(arguments.length() - 1) != '}') {
             return "Prompt arguments must be a JSON object.";
         }
+        // why: the arguments object is valid.
         return null;
     }
 
-    private class McpDialogOkHandler implements EventHandler<ActionEvent> {
-
-        private final TextField idField;
-        private final ComboBox<String> transportBox;
-        private final TextField commandField;
-        private final TextField endpointField;
-        private final CheckBox trustBox;
-        private final Label errorLabel;
-
-        McpDialogOkHandler(TextField idValue, ComboBox<String> transportValue,
-                            TextField commandValue, TextField endpointValue,
-                            CheckBox trustValue, Label errorValue) {
-            this.idField = idValue;
-            this.transportBox = transportValue;
-            this.commandField = commandValue;
-            this.endpointField = endpointValue;
-            this.trustBox = trustValue;
-            this.errorLabel = errorValue;
-        }
-
-        public void handle(ActionEvent event) {
-            String problem = mcpConfigProblem(this.idField.getText(),
-                this.transportBox.getSelectionModel().getSelectedItem(),
-                this.commandField.getText(), this.endpointField.getText(),
-                this.trustBox.isSelected());
-            if (problem != null) {
-                Ui.setStatusError(this.errorLabel, problem);
-                event.consume();
-            }
-        }
-    }
-
-    private String showReadResourceDialog() {
-        McpServerStatus current = selectedStatus();
-        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        ThemeManager.install(dialog, state);
-        dialog.setTitle("Read resource");
-        dialog.setHeaderText("The server returns the content; nothing is edited here.");
-        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        ComboBox<String> uriBox = new ComboBox<String>();
-        uriBox.setEditable(true);
-        if (current != null) {
-            for (int index = 0; index < current.getResources().size(); index++) {
-                uriBox.getItems().add(current.getResources().get(index).getUri());
-            }
-            if (!uriBox.getItems().isEmpty()) {
-                uriBox.getSelectionModel().select(0);
-            }
-        }
-        uriBox.setPromptText("Resource URI");
-        uriBox.setAccessibleText("Resource URI");
-        Label errorLabel = Ui.status("");
-        errorLabel.getStyleClass().add("status-error");
-        VBox content = new VBox(8, fieldLabel("Resource URI", uriBox), uriBox, errorLabel);
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
-            ActionEvent.ACTION, new ResourceUriOkHandler(uriBox, errorLabel));
-        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
-        if (result != ButtonType.OK) {
-            return null;
-        }
-        String uri = uriBox.getEditor().getText();
-        return uri == null ? "" : uri.trim();
-    }
-
-    private PromptInput showPromptDialog() {
-        McpServerStatus current = selectedStatus();
-        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        ThemeManager.install(dialog, state);
-        dialog.setTitle("Run prompt");
-        dialog.setHeaderText("Arguments are sent as a JSON object.");
-        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        ComboBox<String> promptBox = new ComboBox<String>();
-        promptBox.setEditable(true);
-        if (current != null) {
-            for (int index = 0; index < current.getPrompts().size(); index++) {
-                promptBox.getItems().add(current.getPrompts().get(index).getName());
-            }
-            if (!promptBox.getItems().isEmpty()) {
-                promptBox.getSelectionModel().select(0);
-            }
-        }
-        promptBox.setPromptText("Prompt name");
-        promptBox.setAccessibleText("Prompt name");
-        TextArea argumentsArea = new TextArea("{}");
-        argumentsArea.setAccessibleText("Prompt arguments as a JSON object");
-        argumentsArea.setPrefRowCount(4);
-        argumentsArea.setWrapText(true);
-        Label errorLabel = Ui.status("");
-        errorLabel.getStyleClass().add("status-error");
-        VBox content = new VBox(8, fieldLabel("Prompt", promptBox), promptBox,
-            fieldLabel("Arguments (JSON object)", argumentsArea), argumentsArea, errorLabel);
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
-            ActionEvent.ACTION, new PromptOkHandler(promptBox, argumentsArea, errorLabel));
-        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
-        if (result != ButtonType.OK) {
-            return null;
-        }
-        String name = promptBox.getEditor().getText();
-        return new PromptInput(name == null ? "" : name.trim(), argumentsArea.getText());
-    }
-
-    private void showResultDialog(String title, String content) {
-        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        ThemeManager.install(dialog, state);
-        dialog.setTitle(title);
-        TextArea area = new TextArea(truncate(content, 20000));
-        area.setAccessibleText(title + " content");
-        area.setEditable(false);
-        area.setWrapText(true);
-        area.setPrefRowCount(14);
-        area.setPrefColumnCount(60);
-        dialog.getDialogPane().setContent(area);
-        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
-        dialog.showAndWait();
-    }
-
-    private static final class PromptInput {
-
-        private final String name;
-        private final String arguments;
-
-        PromptInput(String nameValue, String argumentsValue) {
-            this.name = nameValue;
-            this.arguments = argumentsValue;
-        }
-    }
-
-    private class ResourceUriOkHandler implements EventHandler<ActionEvent> {
-
-        private final ComboBox<String> uriBox;
-        private final Label errorLabel;
-
-        ResourceUriOkHandler(ComboBox<String> uriValue, Label errorValue) {
-            this.uriBox = uriValue;
-            this.errorLabel = errorValue;
-        }
-
-        public void handle(ActionEvent event) {
-            String problem = resourceUriProblem(this.uriBox.getEditor().getText());
-            if (problem != null) {
-                Ui.setStatusError(this.errorLabel, problem);
-                event.consume();
-            }
-        }
-    }
-
-    private class PromptOkHandler implements EventHandler<ActionEvent> {
-
-        private final ComboBox<String> promptBox;
-        private final TextArea argumentsArea;
-        private final Label errorLabel;
-
-        PromptOkHandler(ComboBox<String> promptValue, TextArea argumentsValue,
-                Label errorValue) {
-            this.promptBox = promptValue;
-            this.argumentsArea = argumentsValue;
-            this.errorLabel = errorValue;
-        }
-
-        public void handle(ActionEvent event) {
-            String problem = promptProblem(this.promptBox.getEditor().getText(),
-                this.argumentsArea.getText());
-            if (problem != null) {
-                Ui.setStatusError(this.errorLabel, problem);
-                event.consume();
-            }
-        }
-    }
 
     /**
      * True when the page is narrow enough that fixed rows must stack vertically.
@@ -763,71 +353,8 @@ public final class IntegrationsView {
         return width > 0 && width < COMPACT_WIDTH;
     }
 
-    private void applyWidth(double width) {
-        if (toolsWorkspace != null) {
-            toolsWorkspace.apply(width);
-        }
-        if (mcpActions != null) {
-            mcpActions.apply(width);
-        }
-        if (mcpDetails != null) {
-            mcpDetails.apply(width);
-        }
-    }
 
-    private class WidthListener implements ChangeListener<Number> {
 
-        public void changed(ObservableValue<? extends Number> observable,
-                Number oldValue, Number newValue) {
-            applyWidth(newValue.doubleValue());
-        }
-    }
-
-    /** Swaps a horizontal row for a vertical stack below the compact threshold. */
-    private static final class StackRow {
-
-        private final HBox row;
-        private final VBox column = new VBox();
-        private final VBox host = new VBox();
-        private boolean narrow;
-
-        StackRow(double spacing, Node... children) {
-            this.row = new HBox(spacing, children);
-            this.column.setSpacing(spacing);
-            this.host.getChildren().add(this.row);
-        }
-
-        VBox node() {
-            return this.host;
-        }
-
-        void apply(double width) {
-            boolean stack = stacked(width);
-            if (stack == this.narrow) {
-                return;
-            }
-            this.narrow = stack;
-            if (stack) {
-                ArrayList<Node> items = new ArrayList<Node>(this.row.getChildren());
-                this.row.getChildren().clear();
-                this.column.getChildren().setAll(items);
-                this.host.getChildren().setAll(this.column);
-            } else {
-                ArrayList<Node> items = new ArrayList<Node>(this.column.getChildren());
-                this.column.getChildren().clear();
-                this.row.getChildren().setAll(items);
-                this.host.getChildren().setAll(this.row);
-            }
-        }
-    }
-
-    private class McpSelectionHandler implements ChangeListener<String> {
-
-        public void changed(ObservableValue<? extends String> observable,
-                String oldValue, String newValue) {
-            renderMcpDetail();
-        }
-    }
 
     private void renderPlugins() {
         List<PluginDescriptor> descriptors = state.getPlugins().getDescriptors();
@@ -850,7 +377,8 @@ public final class IntegrationsView {
         name.getStyleClass().add("list-title");
         HBox badges = new HBox(6, Ui.chip("v" + manifest.getVersion()),
             Ui.chip("transport: " + manifest.getTransport()),
-            Ui.chip(trustStatus(descriptor)));
+            Ui.chip(TrustContent.status(descriptor,
+                state.getPlugins().isAllowUnsigned())));
         String reason = descriptor.getReason();
         String detailText = "Tools available: " + descriptor.getToolNames().size()
             + ". Signed manifests are verified against trusted publisher keys.";
@@ -885,48 +413,11 @@ public final class IntegrationsView {
         return row;
     }
 
-    private String trustStatus(PluginDescriptor descriptor) {
-        PluginTrustStatus trust = descriptor.getTrustStatus();
-        if (trust == PluginTrustStatus.SIGNED_TRUSTED) {
-            return "Signed: trusted key";
-        }
-        if (trust == PluginTrustStatus.SIGNED_UNKNOWN_KEY) {
-            return "Signed: unknown key";
-        }
-        if (trust == PluginTrustStatus.INVALID_SIGNATURE) {
-            return "Invalid signature";
-        }
-        if (state.getPlugins().isAllowUnsigned()) {
-            return "Unsigned (allowed by setting)";
-        }
-        return "Unsigned";
-    }
-
-    private VBox trustContent() {
-        VBox box = new VBox(8);
-        box.getChildren().add(Ui.muted(
-            "MCP servers are local child processes (stdio) or HTTP/SSE endpoints reached "
-            + "over JSON-RPC; treat every configured server as trusted code."));
-        box.getChildren().add(Ui.muted(
-            "Plugins are trusted only when their Ed25519 manifest signature matches a key "
-            + "you imported; the manifest hash is then checked as defense in depth."));
-        box.getChildren().add(Ui.muted(
-            "Unsigned plugins run only when plugin.allowUnsigned is enabled, and are "
-            + "marked with a visible warning."));
-        box.getChildren().add(Ui.muted(
-            "Discovery never exposes tools from untrusted, unknown-key or invalid-signature plugins."));
-        box.getChildren().add(Ui.muted(
-            "Codex App Server is experimental and pinned to a specific interface version."));
-        box.getChildren().add(Ui.muted(
-            "A configured adapter is not a verified live integration; configuration "
-            + "and availability are separate facts."));
-        return box;
-    }
 
     private class AddMcpHandler implements EventHandler<ActionEvent> {
 
         public void handle(ActionEvent event) {
-            McpServerConfig config = showMcpDialog();
+            McpServerConfig config = dialogs.showMcpDialog();
             if (config == null) {
                 return;
             }
@@ -994,7 +485,7 @@ public final class IntegrationsView {
                 Ui.setStatus(status, "Select an MCP server first.");
                 return;
             }
-            String uri = showReadResourceDialog();
+            String uri = dialogs.showReadResourceDialog();
             if (uri == null) {
                 return;
             }
@@ -1014,7 +505,7 @@ public final class IntegrationsView {
                 Ui.setStatus(status, "Select an MCP server first.");
                 return;
             }
-            PromptInput input = showPromptDialog();
+            McpDialogs.PromptInput input = dialogs.showPromptDialog();
             if (input == null) {
                 return;
             }
@@ -1040,135 +531,18 @@ public final class IntegrationsView {
     private class RescanHandler implements EventHandler<ActionEvent> {
 
         public void handle(ActionEvent event) {
-            setBusy(true);
-            Ui.setStatus(status, "Reloading plugin manifests in the background...");
-            if (!submit(new RescanTask())) {
-                setBusy(false);
-            }
+            rescanPlugins();
         }
     }
 
-    private class TrustedKeysHandler implements EventHandler<ActionEvent> {
-
-        public void handle(ActionEvent event) {
-            new TrustedKeysDialog().show();
+    void rescanPlugins() {
+        setBusy(true);
+        Ui.setStatus(status, "Reloading plugin manifests in the background...");
+        if (!submit(new RescanTask())) {
+            setBusy(false);
         }
     }
 
-    /** Lists, imports and removes trusted publisher keys, then rescans on close. */
-    private final class TrustedKeysDialog {
-
-        private final Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        private final ObservableList<String> entries = FXCollections.observableArrayList();
-        private final ListView<String> keyList = new ListView<String>(entries);
-        private final ArrayList<String> keyIds = new ArrayList<String>();
-        private final TextArea keyInput = new TextArea();
-        private final Label error = Ui.status("");
-        private final Button importButton = Ui.button("Import key", "primary-button",
-            new ImportKeyHandler());
-        private final Button removeKeyButton = Ui.button("Remove key", "danger-button",
-            new RemoveKeyHandler());
-        private boolean changed;
-
-        TrustedKeysDialog() {
-            ThemeManager.install(dialog, state);
-            dialog.setTitle("Trusted plugin keys");
-            dialog.setHeaderText(
-                "A plugin runs only when its signature matches one of these Ed25519 keys.");
-            dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
-            keyList.setPrefHeight(160);
-            keyList.setAccessibleText("Trusted plugin keys");
-            keyList.setPlaceholder(new Label("No trusted keys yet."));
-            keyInput.setPromptText("Paste a PEM or base64 Ed25519 public key");
-            keyInput.setAccessibleText("Ed25519 public key to trust");
-            keyInput.setPrefRowCount(4);
-            keyInput.setWrapText(true);
-            error.getStyleClass().add("status-error");
-            VBox content = new VBox(8, keyList, new HBox(8, importButton, removeKeyButton),
-                keyInput, error);
-            dialog.getDialogPane().setContent(content);
-        }
-
-        void show() {
-            refresh();
-            dialog.showAndWait();
-            if (changed) {
-                setBusy(true);
-                Ui.setStatus(status, "Reloading plugin trust in the background...");
-                if (!submit(new RescanTask())) {
-                    setBusy(false);
-                }
-            }
-        }
-
-        private void refresh() {
-            entries.clear();
-            keyIds.clear();
-            PluginTrustStore store = state.getPlugins().getTrustStore();
-            if (store == null) {
-                Ui.setStatusError(error, "No plugin trust store is configured.");
-                return;
-            }
-            List<PluginTrustStore.TrustedKey> keys = store.keys();
-            for (int index = 0; index < keys.size(); index++) {
-                PluginTrustStore.TrustedKey key = keys.get(index);
-                entries.add(key.getKeyId() + " (" + key.getAlgorithm() + ")");
-                keyIds.add(key.getKeyId());
-            }
-        }
-
-        private class ImportKeyHandler implements EventHandler<ActionEvent> {
-
-            public void handle(ActionEvent event) {
-                PluginTrustStore store = state.getPlugins().getTrustStore();
-                if (store == null) {
-                    Ui.setStatusError(error, "No plugin trust store is configured.");
-                    return;
-                }
-                try {
-                    PluginTrustStore.TrustedKey key = store.importKey(keyInput.getText());
-                    keyInput.clear();
-                    changed = true;
-                    refresh();
-                    Ui.setStatusSuccess(error, "Imported key " + key.getKeyId());
-                } catch (IOException failure) {
-                    Ui.setStatusError(error, failure.getMessage());
-                }
-            }
-        }
-
-        private class RemoveKeyHandler implements EventHandler<ActionEvent> {
-
-            public void handle(ActionEvent event) {
-                PluginTrustStore store = state.getPlugins().getTrustStore();
-                int index = keyList.getSelectionModel().getSelectedIndex();
-                if (store == null) {
-                    Ui.setStatusError(error, "No plugin trust store is configured.");
-                    return;
-                }
-                if (index < 0 || index >= keyIds.size()) {
-                    Ui.setStatusError(error, "Select a key to remove first.");
-                    return;
-                }
-                String keyId = keyIds.get(index);
-                Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                    "Stop trusting key " + keyId + "?", ButtonType.OK, ButtonType.CANCEL);
-                ThemeManager.install(confirm, state);
-                confirm.setHeaderText("Plugins signed by this key will stop running.");
-                if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
-                    return;
-                }
-                try {
-                    store.remove(keyId);
-                    changed = true;
-                    refresh();
-                    Ui.setStatusSuccess(error, "Removed key " + keyId);
-                } catch (IOException failure) {
-                    Ui.setStatusError(error, failure.getMessage());
-                }
-            }
-        }
-    }
 
     private class PluginStartHandler implements EventHandler<ActionEvent> {
 
@@ -1317,7 +691,7 @@ public final class IntegrationsView {
                 return;
             }
             Ui.setStatusSuccess(status, "Resource read completed.");
-            showResultDialog("Resource content", this.content);
+            dialogs.showResultDialog("Resource content", this.content);
             submit(new LoadStatusTask(false));
         }
     }
@@ -1361,7 +735,7 @@ public final class IntegrationsView {
                 return;
             }
             Ui.setStatusSuccess(status, "Prompt completed.");
-            showResultDialog("Prompt result", this.content);
+            dialogs.showResultDialog("Prompt result", this.content);
             submit(new LoadStatusTask(false));
         }
     }

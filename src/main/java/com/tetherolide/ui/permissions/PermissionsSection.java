@@ -147,6 +147,7 @@ public class PermissionsSection {
     private PermissionRule selectedRule() {
         int index = ruleList.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= shownRules.size()) {
+            // why: nothing valid is selected in the rule list.
             return null;
         }
         return shownRules.get(index);
@@ -350,6 +351,7 @@ public class PermissionsSection {
     private String save() {
         try {
             persistRules();
+            // why: null means the rules were saved without a problem.
             return null;
         } catch (Exception error) {
             return "Applied, but could not save: " + error.getMessage();

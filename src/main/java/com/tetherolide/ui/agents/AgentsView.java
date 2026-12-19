@@ -179,6 +179,7 @@ public final class AgentsView {
         ProviderAccount account = findAccount(run.getProviderAccountId());
         if (account == null) {
             buildError = "The run's provider account is no longer configured.";
+            // why: without its account the run cannot be rebuilt.
             return null;
         }
         ToolRegistry scoped;
@@ -186,6 +187,7 @@ public final class AgentsView {
             scoped = state.toolsFor(run.getWorkspace());
         } catch (IllegalArgumentException error) {
             buildError = "The run's workspace is unavailable: " + error.getMessage();
+            // why: an unavailable workspace blocks rebuilding the run.
             return null;
         }
         AgentRequest request = new AgentRequest();
@@ -204,6 +206,7 @@ public final class AgentsView {
 
     private ProviderAccount findAccount(UUID id) {
         if (id == null) {
+            // why: no id means there is nothing to look up.
             return null;
         }
         List<ProviderAccount> accounts = state.getProviders().listAccounts();
@@ -213,6 +216,7 @@ public final class AgentsView {
                 return account;
             }
         }
+        // why: no configured account matches the id.
         return null;
     }
 

@@ -146,6 +146,7 @@ public final class SvgIconParser {
         } else if ("polygon".equals(name)) {
             shape = new Polygon(points(element));
         } else {
+            // why: unsupported SVG element names are skipped.
             return null;
         }
         applyStyle(shape, style);

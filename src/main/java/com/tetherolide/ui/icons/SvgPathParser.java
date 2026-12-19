@@ -79,27 +79,42 @@ final class SvgPathParser {
         if (commands > MAX_COMMANDS) {
             throw new IllegalArgumentException("SVG path exceeds " + MAX_COMMANDS + " commands");
         }
-        switch (command) {
-            case 'M': moveTo(false); break;
-            case 'm': moveTo(true); break;
-            case 'L': lineTo(false); break;
-            case 'l': lineTo(true); break;
-            case 'H': horizontal(false); break;
-            case 'h': horizontal(true); break;
-            case 'V': vertical(false); break;
-            case 'v': vertical(true); break;
-            case 'C': cubic(false); break;
-            case 'c': cubic(true); break;
-            case 'S': smoothCubic(false); break;
-            case 's': smoothCubic(true); break;
-            case 'Q': quadratic(false); break;
-            case 'q': quadratic(true); break;
-            case 'T': smoothQuadratic(false); break;
-            case 't': smoothQuadratic(true); break;
-            case 'A': arc(false); break;
-            case 'a': arc(true); break;
-            case 'Z': case 'z': close(); break;
-            default: throw new IllegalArgumentException("Unsupported SVG path command: " + command);
+        char upper = Character.toUpperCase(command);
+        boolean relative = Character.isLowerCase(command);
+        if (upper == 'M') {
+            moveTo(relative);
+        } else if (upper == 'L' || upper == 'H' || upper == 'V') {
+            executeLine(upper, relative);
+        } else if (upper == 'C' || upper == 'S' || upper == 'Q' || upper == 'T') {
+            executeCurve(upper, relative);
+        } else if (upper == 'A') {
+            arc(relative);
+        } else if (upper == 'Z') {
+            close();
+        } else {
+            throw new IllegalArgumentException("Unsupported SVG path command: " + command);
+        }
+    }
+
+    private void executeLine(char upper, boolean relative) {
+        if (upper == 'L') {
+            lineTo(relative);
+        } else if (upper == 'H') {
+            horizontal(relative);
+        } else {
+            vertical(relative);
+        }
+    }
+
+    private void executeCurve(char upper, boolean relative) {
+        if (upper == 'C') {
+            cubic(relative);
+        } else if (upper == 'S') {
+            smoothCubic(relative);
+        } else if (upper == 'Q') {
+            quadratic(relative);
+        } else {
+            smoothQuadratic(relative);
         }
     }
 
@@ -360,31 +375,41 @@ final class SvgPathParser {
     private double number() {
         skipSeparators();
         int start = index;
-        if (index < data.length() && (data.charAt(index) == '+' || data.charAt(index) == '-')) {
-            index++;
-        }
-        while (index < data.length() && isDigit(data.charAt(index))) {
-            index++;
-        }
-        if (index < data.length() && data.charAt(index) == '.') {
-            index++;
-            while (index < data.length() && isDigit(data.charAt(index))) {
-                index++;
-            }
-        }
-        if (index < data.length() && (data.charAt(index) == 'e' || data.charAt(index) == 'E')) {
-            index++;
-            if (index < data.length() && (data.charAt(index) == '+' || data.charAt(index) == '-')) {
-                index++;
-            }
-            while (index < data.length() && isDigit(data.charAt(index))) {
-                index++;
-            }
-        }
+        consumeSign();
+        consumeDigits();
+        consumeFraction();
+        consumeExponent();
         if (start == index) {
             throw new IllegalArgumentException("Expected a number in SVG path data");
         }
         return Double.parseDouble(data.substring(start, index));
+    }
+
+    private void consumeSign() {
+        if (index < data.length() && (data.charAt(index) == '+' || data.charAt(index) == '-')) {
+            index++;
+        }
+    }
+
+    private void consumeDigits() {
+        while (index < data.length() && isDigit(data.charAt(index))) {
+            index++;
+        }
+    }
+
+    private void consumeFraction() {
+        if (index < data.length() && data.charAt(index) == '.') {
+            index++;
+            consumeDigits();
+        }
+    }
+
+    private void consumeExponent() {
+        if (index < data.length() && (data.charAt(index) == 'e' || data.charAt(index) == 'E')) {
+            index++;
+            consumeSign();
+            consumeDigits();
+        }
     }
 
     private void skipSeparators() {

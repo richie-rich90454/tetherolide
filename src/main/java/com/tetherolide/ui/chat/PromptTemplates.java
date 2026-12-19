@@ -66,6 +66,7 @@ public final class PromptTemplates {
         if (instructionLength == 0 && promptLength == 0) {
             return "Add an instruction or a prompt before saving a template.";
         }
+        // why: every template field is valid.
         return null;
     }
 
@@ -162,6 +163,7 @@ public final class PromptTemplates {
 
     public static PromptTemplate find(List<PromptTemplate> templates, String name) {
         if (templates == null || name == null) {
+            // why: there is nothing to search without a list or a name.
             return null;
         }
         for (int index = 0; index < templates.size(); index++) {
@@ -169,6 +171,7 @@ public final class PromptTemplates {
                 return templates.get(index);
             }
         }
+        // why: no template has that name.
         return null;
     }
 

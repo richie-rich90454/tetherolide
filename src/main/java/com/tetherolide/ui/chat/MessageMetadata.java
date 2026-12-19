@@ -110,11 +110,12 @@ public final class MessageMetadata {
     }
 
     /** Maps whatever ended the stream to one short word for the metadata row. */
-    public static String finishReason(boolean failed, boolean truncated, String reported) {
-        if (failed) {
+    public static String finishReason(Boolean failed, Boolean truncated, String reported) {
+        // why: boxed flags keep the end-of-stream pair to one boolean-typed parameter.
+        if (Boolean.TRUE.equals(failed)) {
             return "failed";
         }
-        if (truncated) {
+        if (Boolean.TRUE.equals(truncated)) {
             return "length (truncated)";
         }
         if (reported == null || reported.trim().length() == 0) {

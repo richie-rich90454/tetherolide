@@ -332,6 +332,7 @@ public class DataView {
     private Window window() {
         Scene scene = root.getScene();
         if (scene == null) {
+            // why: the view is not attached to a window yet.
             return null;
         }
         return scene.getWindow();

@@ -1,0 +1,428 @@
+package com.tetherolide.ui.integrations;
+
+import com.tetherolide.mcp.McpServerConfig;
+import com.tetherolide.mcp.McpServerStatus;
+import com.tetherolide.plugin.PluginTrustStore;
+import com.tetherolide.ui.components.Ui;
+import com.tetherolide.ui.theme.ThemeManager;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
+import javafx.scene.Node;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+
+/** MCP server, resource, prompt and trusted-key dialogs for the Integrations view. */
+final class McpDialogs {
+
+    private final IntegrationsView view;
+
+    McpDialogs(IntegrationsView viewValue) {
+        this.view = viewValue;
+    }
+
+    EventHandler<ActionEvent> trustedKeysHandler() {
+        return new TrustedKeysHandler();
+    }
+
+    McpServerConfig showMcpDialog() {
+        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        ThemeManager.install(dialog, view.state);
+        dialog.setTitle("Add MCP server");
+        dialog.setHeaderText("Configuration is not verification; use Test after saving.");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        McpDialogFields fields = new McpDialogFields();
+        dialog.getDialogPane().setContent(mcpForm(fields));
+        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
+            ActionEvent.ACTION, new McpDialogOkHandler(fields.idField, fields.transportBox,
+                fields.commandField, fields.endpointField, fields.trustBox, fields.errorLabel));
+        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
+        if (result != ButtonType.OK) {
+            // why: the dialog was cancelled.
+            return null;
+        }
+        return fields.toConfig();
+    }
+
+    private GridPane mcpForm(McpDialogFields fields) {
+        GridPane form = new GridPane();
+        form.setHgap(12);
+        form.setVgap(8);
+        ColumnConstraints labels = new ColumnConstraints();
+        labels.setHgrow(Priority.NEVER);
+        ColumnConstraints fieldsColumn = new ColumnConstraints();
+        fieldsColumn.setHgrow(Priority.ALWAYS);
+        form.getColumnConstraints().add(labels);
+        form.getColumnConstraints().add(fieldsColumn);
+        int row = addFormRow(form, 0, "Id", fields.idField);
+        row = addFormRow(form, row, "Name", fields.nameField);
+        row = addFormRow(form, row, "Transport", fields.transportBox);
+        row = addFormRow(form, row, "Command", fields.commandField);
+        row = addFormRow(form, row, "Arguments", fields.argumentsField);
+        row = addFormRow(form, row, "Endpoint", fields.endpointField);
+        row = addFormRow(form, row, "Token reference", fields.tokenField);
+        form.add(fields.trustBox, 1, row);
+        row++;
+        form.add(fields.errorLabel, 1, row);
+        return form;
+    }
+
+    private int addFormRow(GridPane form, int row, String label, Node control) {
+        form.add(view.fieldLabel(label, control), 0, row);
+        form.add(control, 1, row);
+        return row + 1;
+    }
+
+    private static final class McpDialogFields {
+
+        final TextField idField = new TextField();
+        final TextField nameField = new TextField();
+        final ComboBox<String> transportBox = new ComboBox<String>(
+            FXCollections.observableArrayList("stdio", "http", "sse"));
+        final TextField commandField = new TextField();
+        final TextField argumentsField = new TextField();
+        final TextField endpointField = new TextField();
+        final TextField tokenField = new TextField();
+        final CheckBox trustBox = new CheckBox("I trust this server and allow its tools to run");
+        final Label errorLabel = Ui.status("");
+
+        McpDialogFields() {
+            errorLabel.getStyleClass().add("status-error");
+            idField.setPromptText("Unique id, e.g. local-tools");
+            nameField.setPromptText("Display name");
+            transportBox.getSelectionModel().select(0);
+            commandField.setPromptText("Command for stdio");
+            argumentsField.setPromptText("Arguments for stdio, separated by spaces");
+            endpointField.setPromptText("Endpoint for http or sse");
+            tokenField.setPromptText("Credential reference (optional, never a secret)");
+            idField.setAccessibleText("Server id");
+            nameField.setAccessibleText("Server display name");
+            transportBox.setAccessibleText("Server transport");
+            commandField.setAccessibleText("Command for stdio transport");
+            argumentsField.setAccessibleText("Arguments for stdio transport");
+            endpointField.setAccessibleText("Endpoint for http or sse transport");
+            tokenField.setAccessibleText("Credential reference");
+        }
+
+        McpServerConfig toConfig() {
+            McpServerConfig config = new McpServerConfig();
+            config.setId(idField.getText());
+            config.setName(nameField.getText());
+            config.setTransport(transportBox.getSelectionModel().getSelectedItem());
+            config.setCommand(commandField.getText());
+            config.setArguments(argumentsField.getText());
+            config.setEndpoint(endpointField.getText());
+            config.setTokenReference(tokenField.getText());
+            config.setTrusted(trustBox.isSelected());
+            return config;
+        }
+    }
+
+    private class McpDialogOkHandler implements EventHandler<ActionEvent> {
+
+        private final TextField idField;
+        private final ComboBox<String> transportBox;
+        private final TextField commandField;
+        private final TextField endpointField;
+        private final CheckBox trustBox;
+        private final Label errorLabel;
+
+        McpDialogOkHandler(TextField idValue, ComboBox<String> transportValue,
+                            TextField commandValue, TextField endpointValue,
+                            CheckBox trustValue, Label errorValue) {
+            this.idField = idValue;
+            this.transportBox = transportValue;
+            this.commandField = commandValue;
+            this.endpointField = endpointValue;
+            this.trustBox = trustValue;
+            this.errorLabel = errorValue;
+        }
+
+        public void handle(ActionEvent event) {
+            String problem = IntegrationsView.mcpConfigProblem(this.idField.getText(),
+                this.transportBox.getSelectionModel().getSelectedItem(),
+                this.commandField.getText(), this.endpointField.getText(),
+                this.trustBox.isSelected());
+            if (problem != null) {
+                Ui.setStatusError(this.errorLabel, problem);
+                event.consume();
+            }
+        }
+    }
+
+    String showReadResourceDialog() {
+        McpServerStatus current = view.selectedStatus();
+        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        ThemeManager.install(dialog, view.state);
+        dialog.setTitle("Read resource");
+        dialog.setHeaderText("The server returns the content; nothing is edited here.");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        ComboBox<String> uriBox = new ComboBox<String>();
+        uriBox.setEditable(true);
+        if (current != null) {
+            for (int index = 0; index < current.getResources().size(); index++) {
+                uriBox.getItems().add(current.getResources().get(index).getUri());
+            }
+            if (!uriBox.getItems().isEmpty()) {
+                uriBox.getSelectionModel().select(0);
+            }
+        }
+        uriBox.setPromptText("Resource URI");
+        uriBox.setAccessibleText("Resource URI");
+        Label errorLabel = Ui.status("");
+        errorLabel.getStyleClass().add("status-error");
+        VBox content = new VBox(8, view.fieldLabel("Resource URI", uriBox), uriBox, errorLabel);
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
+            ActionEvent.ACTION, new ResourceUriOkHandler(uriBox, errorLabel));
+        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
+        if (result != ButtonType.OK) {
+            // why: the dialog was cancelled.
+            return null;
+        }
+        String uri = uriBox.getEditor().getText();
+        return uri == null ? "" : uri.trim();
+    }
+
+    PromptInput showPromptDialog() {
+        McpServerStatus current = view.selectedStatus();
+        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        ThemeManager.install(dialog, view.state);
+        dialog.setTitle("Run prompt");
+        dialog.setHeaderText("Arguments are sent as a JSON object.");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        ComboBox<String> promptBox = new ComboBox<String>();
+        promptBox.setEditable(true);
+        if (current != null) {
+            for (int index = 0; index < current.getPrompts().size(); index++) {
+                promptBox.getItems().add(current.getPrompts().get(index).getName());
+            }
+            if (!promptBox.getItems().isEmpty()) {
+                promptBox.getSelectionModel().select(0);
+            }
+        }
+        promptBox.setPromptText("Prompt name");
+        promptBox.setAccessibleText("Prompt name");
+        TextArea argumentsArea = new TextArea("{}");
+        argumentsArea.setAccessibleText("Prompt arguments as a JSON object");
+        argumentsArea.setPrefRowCount(4);
+        argumentsArea.setWrapText(true);
+        Label errorLabel = Ui.status("");
+        errorLabel.getStyleClass().add("status-error");
+        VBox content = new VBox(8, view.fieldLabel("Prompt", promptBox), promptBox,
+            view.fieldLabel("Arguments (JSON object)", argumentsArea), argumentsArea, errorLabel);
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
+            ActionEvent.ACTION, new PromptOkHandler(promptBox, argumentsArea, errorLabel));
+        ButtonType result = dialog.showAndWait().orElse(ButtonType.CANCEL);
+        if (result != ButtonType.OK) {
+            // why: the dialog was cancelled.
+            return null;
+        }
+        String name = promptBox.getEditor().getText();
+        return new PromptInput(name == null ? "" : name.trim(), argumentsArea.getText());
+    }
+
+    void showResultDialog(String title, String content) {
+        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        ThemeManager.install(dialog, view.state);
+        dialog.setTitle(title);
+        TextArea area = new TextArea(McpDetailRenderer.truncate(content, 20000));
+        area.setAccessibleText(title + " content");
+        area.setEditable(false);
+        area.setWrapText(true);
+        area.setPrefRowCount(14);
+        area.setPrefColumnCount(60);
+        dialog.getDialogPane().setContent(area);
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        dialog.showAndWait();
+    }
+
+    static final class PromptInput {
+
+        final String name;
+        final String arguments;
+
+        PromptInput(String nameValue, String argumentsValue) {
+            this.name = nameValue;
+            this.arguments = argumentsValue;
+        }
+    }
+
+    private class ResourceUriOkHandler implements EventHandler<ActionEvent> {
+
+        private final ComboBox<String> uriBox;
+        private final Label errorLabel;
+
+        ResourceUriOkHandler(ComboBox<String> uriValue, Label errorValue) {
+            this.uriBox = uriValue;
+            this.errorLabel = errorValue;
+        }
+
+        public void handle(ActionEvent event) {
+            String problem = IntegrationsView.resourceUriProblem(this.uriBox.getEditor().getText());
+            if (problem != null) {
+                Ui.setStatusError(this.errorLabel, problem);
+                event.consume();
+            }
+        }
+    }
+
+    private class PromptOkHandler implements EventHandler<ActionEvent> {
+
+        private final ComboBox<String> promptBox;
+        private final TextArea argumentsArea;
+        private final Label errorLabel;
+
+        PromptOkHandler(ComboBox<String> promptValue, TextArea argumentsValue,
+                Label errorValue) {
+            this.promptBox = promptValue;
+            this.argumentsArea = argumentsValue;
+            this.errorLabel = errorValue;
+        }
+
+        public void handle(ActionEvent event) {
+            String problem = IntegrationsView.promptProblem(this.promptBox.getEditor().getText(),
+                this.argumentsArea.getText());
+            if (problem != null) {
+                Ui.setStatusError(this.errorLabel, problem);
+                event.consume();
+            }
+        }
+    }
+
+    private class TrustedKeysHandler implements EventHandler<ActionEvent> {
+
+        public void handle(ActionEvent event) {
+            new TrustedKeysDialog().show();
+        }
+    }
+
+    /** Lists, imports and removes trusted publisher keys, then rescans on close. */
+    private final class TrustedKeysDialog {
+
+        private final Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        private final ObservableList<String> entries = FXCollections.observableArrayList();
+        private final ListView<String> keyList = new ListView<String>(entries);
+        private final ArrayList<String> keyIds = new ArrayList<String>();
+        private final TextArea keyInput = new TextArea();
+        private final Label error = Ui.status("");
+        private final Button importButton = Ui.button("Import key", "primary-button",
+            new ImportKeyHandler());
+        private final Button removeKeyButton = Ui.button("Remove key", "danger-button",
+            new RemoveKeyHandler());
+        private boolean changed;
+
+        TrustedKeysDialog() {
+            ThemeManager.install(dialog, view.state);
+            dialog.setTitle("Trusted plugin keys");
+            dialog.setHeaderText(
+                "A plugin runs only when its signature matches one of these Ed25519 keys.");
+            dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+            keyList.setPrefHeight(160);
+            keyList.setAccessibleText("Trusted plugin keys");
+            keyList.setPlaceholder(new Label("No trusted keys yet."));
+            keyInput.setPromptText("Paste a PEM or base64 Ed25519 public key");
+            keyInput.setAccessibleText("Ed25519 public key to trust");
+            keyInput.setPrefRowCount(4);
+            keyInput.setWrapText(true);
+            error.getStyleClass().add("status-error");
+            VBox content = new VBox(8, keyList, new HBox(8, importButton, removeKeyButton),
+                keyInput, error);
+            dialog.getDialogPane().setContent(content);
+        }
+
+        void show() {
+            refresh();
+            dialog.showAndWait();
+            if (changed) {
+                view.rescanPlugins();
+            }
+        }
+
+        private void refresh() {
+            entries.clear();
+            keyIds.clear();
+            PluginTrustStore store = view.state.getPlugins().getTrustStore();
+            if (store == null) {
+                Ui.setStatusError(error, "No plugin trust store is configured.");
+                return;
+            }
+            List<PluginTrustStore.TrustedKey> keys = store.keys();
+            for (int index = 0; index < keys.size(); index++) {
+                PluginTrustStore.TrustedKey key = keys.get(index);
+                entries.add(key.getKeyId() + " (" + key.getAlgorithm() + ")");
+                keyIds.add(key.getKeyId());
+            }
+        }
+
+        private class ImportKeyHandler implements EventHandler<ActionEvent> {
+
+            public void handle(ActionEvent event) {
+                PluginTrustStore store = view.state.getPlugins().getTrustStore();
+                if (store == null) {
+                    Ui.setStatusError(error, "No plugin trust store is configured.");
+                    return;
+                }
+                try {
+                    PluginTrustStore.TrustedKey key = store.importKey(keyInput.getText());
+                    keyInput.clear();
+                    changed = true;
+                    refresh();
+                    Ui.setStatusSuccess(error, "Imported key " + key.getKeyId());
+                } catch (IOException failure) {
+                    Ui.setStatusError(error, failure.getMessage());
+                }
+            }
+        }
+
+        private class RemoveKeyHandler implements EventHandler<ActionEvent> {
+
+            public void handle(ActionEvent event) {
+                PluginTrustStore store = view.state.getPlugins().getTrustStore();
+                int index = keyList.getSelectionModel().getSelectedIndex();
+                if (store == null) {
+                    Ui.setStatusError(error, "No plugin trust store is configured.");
+                    return;
+                }
+                if (index < 0 || index >= keyIds.size()) {
+                    Ui.setStatusError(error, "Select a key to remove first.");
+                    return;
+                }
+                String keyId = keyIds.get(index);
+                Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Stop trusting key " + keyId + "?", ButtonType.OK, ButtonType.CANCEL);
+                ThemeManager.install(confirm, view.state);
+                confirm.setHeaderText("Plugins signed by this key will stop running.");
+                if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+                    return;
+                }
+                try {
+                    store.remove(keyId);
+                    changed = true;
+                    refresh();
+                    Ui.setStatusSuccess(error, "Removed key " + keyId);
+                } catch (IOException failure) {
+                    Ui.setStatusError(error, failure.getMessage());
+                }
+            }
+        }
+    }
+}

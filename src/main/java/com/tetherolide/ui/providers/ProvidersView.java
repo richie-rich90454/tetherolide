@@ -57,11 +57,12 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /** Provider center: accounts, credentials by reference, and model discovery. */
-public class ProvidersView {
+public final class ProvidersView {
 
     private static final double COMPACT_WIDTH = 900;
 
-    private final AppState state;
+    // Package-private so the extracted helper classes in this package can share them.
+    final AppState state;
     private final ObservableList<String> accountNames = FXCollections.observableArrayList();
     private final ListView<String> accountList = new ListView<String>(accountNames);
     private final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
@@ -79,20 +80,20 @@ public class ProvidersView {
     private final TextField scopesField = new TextField();
     private final TextField deviceUrlField = new TextField();
     private final VBox formHost = new VBox();
-    private final VBox accountContent = new VBox(8);
+    final VBox accountContent = new VBox(8);
     private final VBox modelContent = new VBox(8);
-    private final EmptyState accountEmpty = new EmptyState("providers", "No accounts yet",
+    final EmptyState accountEmpty = new EmptyState("providers", "No accounts yet",
         "Add a provider account below to connect an inference endpoint.");
     private final EmptyState modelEmpty = new EmptyState("models", "No discovered models",
         "Select an account, then choose Discover models.");
-    private final Label status = new Label("");
+    final Label status = new Label("");
     private final Label loading = new Label("Loading provider accounts...");
     private final Button addButton = Ui.button("Add account", "primary-button", new AddHandler());
     private final Button signInButton = Ui.button("Start sign-in", "subtle-button",
         new SignInHandler());
-    private final Button discoverButton = Ui.button("Discover models", "subtle-button",
+    final Button discoverButton = Ui.button("Discover models", "subtle-button",
         new DiscoverHandler());
-    private final Button deleteButton = Ui.button("Delete account", "danger-button",
+    final Button deleteButton = Ui.button("Delete account", "danger-button",
         new DeleteHandler());
     private final Button ollamaButton = Ui.button("Ollama", "subtle-button",
         new LocalRuntimeHandler("ollama", "Ollama (local)", "http://localhost:11434"));
@@ -109,9 +110,11 @@ public class ProvidersView {
     private boolean applyingSnapshot;
     private boolean compactForm;
     private StackRow accountsWorkspace;
+    private final ProviderAccountTasks tasks;
 
     public ProvidersView(AppState stateValue) {
         this.state = stateValue;
+        this.tasks = new ProviderAccountTasks(this);
         configureFormFields();
         configureLists();
         ArrayList<String> ids = new ArrayList<String>();
@@ -124,9 +127,8 @@ public class ProvidersView {
         if (ids.size() > 0) {
             providerBox.getSelectionModel().select(0);
         }
-        submit(new RefreshTask(null));
+        tasks.refresh(null);
     }
-
     private void configureFormFields() {
         providerBox.getStyleClass().add("combo-box");
         authTypeBox.getStyleClass().add("combo-box");
@@ -287,7 +289,7 @@ public class ProvidersView {
         return width > 0 && width < COMPACT_WIDTH;
     }
 
-    private void setDependentBusy(boolean busy) {
+    void setDependentBusy(boolean busy) {
         signInButton.setDisable(busy);
         discoverButton.setDisable(busy);
         deleteButton.setDisable(busy);
@@ -297,7 +299,7 @@ public class ProvidersView {
         formHost.getChildren().setAll(form());
     }
 
-    private boolean submit(Runnable task) {
+    boolean submit(Runnable task) {
         try {
             background.execute(task);
             return true;
@@ -308,7 +310,7 @@ public class ProvidersView {
     }
 
     // Database reads stay off the JavaFX application thread.
-    private AccountSnapshot loadSnapshot(UUID focusValue) {
+    AccountSnapshot loadSnapshot(UUID focusValue) {
         ArrayList<ProviderAccount> found = new ArrayList<ProviderAccount>(
             state.getProviders().listAccounts());
         UUID focus = focusValue;
@@ -325,12 +327,13 @@ public class ProvidersView {
     private UUID selectedAccountId() {
         int index = accountList.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= accounts.size()) {
+            // why: nothing valid is selected in the account list.
             return null;
         }
         return accounts.get(index).getId();
     }
 
-    private void applySnapshot(AccountSnapshot snapshot) {
+    void applySnapshot(AccountSnapshot snapshot) {
         accounts.clear();
         accounts.addAll(snapshot.getAccounts());
         accountNames.clear();
@@ -359,7 +362,7 @@ public class ProvidersView {
         setDependentBusy(false);
     }
 
-    private void applyModels(UUID accountId, ArrayList<ModelDescriptor> models) {
+    void applyModels(UUID accountId, ArrayList<ModelDescriptor> models) {
         if (accountId == null || !accountId.equals(selectedAccountId())) {
             return;
         }
@@ -368,15 +371,6 @@ public class ProvidersView {
             modelNames.add(models.get(index).getId());
         }
         modelContent.getChildren().setAll(models.isEmpty() ? modelEmpty : modelList);
-    }
-
-    private void discoverInBackground(UUID id) {
-        try {
-            int count = state.getProviders().discover(id);
-            Platform.runLater(new DiscoveryPosted(count, null, id));
-        } catch (Exception error) {
-            Platform.runLater(new DiscoveryPosted(0, error.getMessage(), id));
-        }
     }
 
     private class AddHandler implements EventHandler<ActionEvent> {
@@ -474,7 +468,7 @@ public class ProvidersView {
 
     /** The pasted redirect URL may carry the code; a bare code is accepted too. */
     static String authorizationCode(String pasted) {
-        String code = parameterValue(pasted, "code");
+        String code = OAuthParameters.value(pasted, "code");
         if (code.length() > 0) {
             return code;
         }
@@ -482,46 +476,12 @@ public class ProvidersView {
     }
 
     static String authorizationState(String pasted) {
-        return parameterValue(pasted, "state");
+        return OAuthParameters.value(pasted, "state");
     }
 
     /** An empty returned state means the provider did not echo one; nothing to compare. */
     static boolean stateMatches(String expected, String returned) {
         return returned == null || returned.length() == 0 || returned.equals(expected);
-    }
-
-    private static String parameterValue(String text, String name) {
-        if (text == null || name == null || name.length() == 0) {
-            return "";
-        }
-        int index = 0;
-        while (index < text.length()) {
-            int found = text.indexOf(name, index);
-            if (found < 0) {
-                return "";
-            }
-            int equals = found + name.length();
-            boolean boundary = found == 0
-                || text.charAt(found - 1) == '?' || text.charAt(found - 1) == '&'
-                || text.charAt(found - 1) == '#';
-            if (boundary && equals < text.length() && text.charAt(equals) == '=') {
-                int end = equals + 1;
-                while (end < text.length() && text.charAt(end) != '&' && text.charAt(end) != '#') {
-                    end++;
-                }
-                return decodeQuery(text.substring(equals + 1, end));
-            }
-            index = equals;
-        }
-        return "";
-    }
-
-    private static String decodeQuery(String value) {
-        try {
-            return java.net.URLDecoder.decode(value, java.nio.charset.StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException malformed) {
-            return value;
-        }
     }
 
     private void showReadOnly(String title, String message) {
@@ -648,7 +608,7 @@ public class ProvidersView {
             UUID id = accounts.get(index).getId();
             Ui.setStatus(status, "Discovering models in the background...");
             discoverButton.setDisable(true);
-            if (!submit(new DiscoverTask(id))) {
+            if (!tasks.discover(id)) {
                 discoverButton.setDisable(false);
             }
         }
@@ -676,7 +636,7 @@ public class ProvidersView {
             }
             UUID id = account.getId();
             deleteButton.setDisable(true);
-            if (!submit(new DeleteTask(id))) {
+            if (!tasks.delete(id)) {
                 deleteButton.setDisable(false);
             }
         }
@@ -684,55 +644,6 @@ public class ProvidersView {
 
     private Window window() {
         return accountList.getScene() == null ? null : accountList.getScene().getWindow();
-    }
-
-    // Discovery stays off the JavaFX thread.
-    private class DiscoverTask implements Runnable {
-        private final UUID id;
-
-        DiscoverTask(UUID value) {
-            this.id = value;
-        }
-
-        public void run() {
-            discoverInBackground(this.id);
-        }
-    }
-
-    private class RefreshTask implements Runnable {
-        private final UUID focus;
-
-        RefreshTask(UUID focusValue) {
-            this.focus = focusValue;
-        }
-
-        public void run() {
-            try {
-                Platform.runLater(new RefreshPosted(loadSnapshot(this.focus), null));
-            } catch (Exception error) {
-                Platform.runLater(new RefreshPosted(null, error.getMessage()));
-            }
-        }
-    }
-
-    private class RefreshPosted implements Runnable {
-        private final AccountSnapshot snapshot;
-        private final String error;
-
-        RefreshPosted(AccountSnapshot snapshotValue, String errorValue) {
-            this.snapshot = snapshotValue;
-            this.error = errorValue;
-        }
-
-        public void run() {
-            if (this.error != null) {
-                setDependentBusy(false);
-                accountContent.getChildren().setAll(accountEmpty);
-                Ui.setStatusError(status, "Could not refresh accounts: " + this.error);
-                return;
-            }
-            applySnapshot(this.snapshot);
-        }
     }
 
     private class AddTask implements Runnable {
@@ -808,99 +719,6 @@ public class ProvidersView {
         }
     }
 
-    private class DeleteTask implements Runnable {
-        private final UUID id;
-
-        DeleteTask(UUID value) {
-            this.id = value;
-        }
-
-        public void run() {
-            try {
-                state.getProviders().deleteAccount(this.id);
-                Platform.runLater(new DeletePosted(loadSnapshot(null), null));
-            } catch (Exception error) {
-                Platform.runLater(new DeletePosted(null, error.getMessage()));
-            }
-        }
-    }
-
-    private class DeletePosted implements Runnable {
-        private final AccountSnapshot snapshot;
-        private final String error;
-
-        DeletePosted(AccountSnapshot snapshotValue, String errorValue) {
-            this.snapshot = snapshotValue;
-            this.error = errorValue;
-        }
-
-        public void run() {
-            deleteButton.setDisable(false);
-            if (this.error != null) {
-                Ui.setStatusError(status, "Could not delete the account: " + this.error);
-                return;
-            }
-            applySnapshot(this.snapshot);
-            Ui.setStatusSuccess(status, "Account deleted.");
-        }
-    }
-
-    private class LoadModelsTask implements Runnable {
-        private final UUID id;
-
-        LoadModelsTask(UUID value) {
-            this.id = value;
-        }
-
-        public void run() {
-            try {
-                ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>(
-                    state.getProviders().models(this.id));
-                Platform.runLater(new ModelsPosted(this.id, models));
-            } catch (Exception error) {
-                Platform.runLater(new ModelsPosted(this.id,
-                    new ArrayList<ModelDescriptor>()));
-            }
-        }
-    }
-
-    private class ModelsPosted implements Runnable {
-        private final UUID id;
-        private final ArrayList<ModelDescriptor> models;
-
-        ModelsPosted(UUID value, ArrayList<ModelDescriptor> values) {
-            this.id = value;
-            this.models = values;
-        }
-
-        public void run() {
-            applyModels(this.id, this.models);
-        }
-    }
-
-    private class DiscoveryPosted implements Runnable {
-        private final int count;
-        private final String error;
-        private final UUID id;
-
-        DiscoveryPosted(int countValue, String errorValue, UUID idValue) {
-            this.count = countValue;
-            this.error = errorValue;
-            this.id = idValue;
-        }
-
-        public void run() {
-            discoverButton.setDisable(false);
-            if (this.error != null) {
-                Ui.setStatusError(status, "Discovery failed: " + this.error);
-                return;
-            }
-            Ui.setStatusSuccess(status, "Discovered " + this.count + " model(s).");
-            submit(new RefreshTask(this.id));
-        }
-    }
-
-    // Token configuration reads and network calls stay off the JavaFX thread.
     private class LoadSignInTask implements Runnable {
         private final UUID id;
         private final String mode;
@@ -1047,7 +865,7 @@ public class ProvidersView {
             }
             UUID id = selectedAccountId();
             if (id != null) {
-                submit(new LoadModelsTask(id));
+                tasks.loadModels(id);
             }
         }
     }
@@ -1064,69 +882,6 @@ public class ProvidersView {
             if (accountsWorkspace != null) {
                 accountsWorkspace.apply(width);
             }
-        }
-    }
-
-    /** Swaps a horizontal row for a vertical stack below the compact threshold. */
-    private static final class StackRow {
-
-        private final HBox row;
-        private final VBox column = new VBox();
-        private final VBox host = new VBox();
-        private boolean narrow;
-
-        StackRow(double spacing, Node... children) {
-            this.row = new HBox(spacing, children);
-            this.column.setSpacing(spacing);
-            this.host.getChildren().add(this.row);
-        }
-
-        VBox node() {
-            return this.host;
-        }
-
-        void apply(double width) {
-            boolean stack = stacked(width);
-            if (stack == this.narrow) {
-                return;
-            }
-            this.narrow = stack;
-            if (stack) {
-                ArrayList<Node> items = new ArrayList<Node>(this.row.getChildren());
-                this.row.getChildren().clear();
-                this.column.getChildren().setAll(items);
-                this.host.getChildren().setAll(this.column);
-            } else {
-                ArrayList<Node> items = new ArrayList<Node>(this.column.getChildren());
-                this.column.getChildren().clear();
-                this.row.getChildren().setAll(items);
-                this.host.getChildren().setAll(this.row);
-            }
-        }
-    }
-
-    private static class AccountSnapshot {
-        private final ArrayList<ProviderAccount> accounts;
-        private final ArrayList<ModelDescriptor> models;
-        private final UUID focusId;
-
-        AccountSnapshot(ArrayList<ProviderAccount> accountValues,
-                        ArrayList<ModelDescriptor> modelValues, UUID focusValue) {
-            this.accounts = accountValues;
-            this.models = modelValues;
-            this.focusId = focusValue;
-        }
-
-        ArrayList<ProviderAccount> getAccounts() {
-            return this.accounts;
-        }
-
-        ArrayList<ModelDescriptor> getModels() {
-            return this.models;
-        }
-
-        UUID getFocusId() {
-            return this.focusId;
         }
     }
 }
