@@ -6,8 +6,8 @@ database so the table, favorite, tags, and counts are visible; product startup a
 untouched. No provider credentials, user accounts, or personal data are present. No GUI
 interaction, mouse input, or keyboard input is used to produce them. All 27 listed images are
 generated and checked for PNG signatures and exact dimensions, including light and dark captures
-for every application workspace. The current 27-image capture set was regenerated and validated
-locally on 2026-12-06. The latest set includes the corrected neutral active surface in the dark
+for every application workspace. The 27-image capture set was regenerated and validated
+locally on 2026-12-06 and is revalidated by each proof run. The recorded set includes the corrected neutral active surface in the dark
 Library sidebar, a Settings theme checkbox synchronized with the active mode, and completed
 Windows RSS readings in both Diagnostics themes; all changed PNGs were committed individually.
 CI run [47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258)

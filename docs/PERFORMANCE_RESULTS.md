@@ -126,7 +126,7 @@ calls as a named CI step.
 | Historical Windows 11 x64, Oracle JDK 25.0.1 | 537.3 s | 3.6 s | 649.2 MiB |
 | Historical GitHub Actions Ubuntu x64, Temurin JDK 25.0.5, run 47523414486 | 313.5 s | 3.4 s | 383.8 MiB |
 
-The latest hosted measurement passed in [run 47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258). The prior hosted observation is [run 47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683); the older historical run is [47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486).
+The latest hosted measurement passed in [run 47638508258](https://github.com/richie-rich90454/tetherolide/actions/runs/47638508258); it is historical because no hosted run exists for the current tree. The prior hosted observation is [run 47624857683](https://github.com/richie-rich90454/tetherolide/actions/runs/47624857683); the older historical run is [47523414486](https://github.com/richie-rich90454/tetherolide/actions/runs/47523414486).
 The heap deltas are descriptive measurements, not limits or warm-idle readings. This workload
 verifies that large indexed histories can be persisted and paged; it does not establish the
 separate 96 MiB warm-idle heap or RSS target.
