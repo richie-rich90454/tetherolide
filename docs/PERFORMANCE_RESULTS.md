@@ -256,3 +256,44 @@ decision: heap used 34.354 MiB, committed heap 272 MiB, working set 305.695-305.
 zero full GCs. The new working-set figures still conflict with the 180 MiB provisional target and
 remain inside the proposed 384 MiB target, so the revision proposal stands as recorded in
 `docs/DECISIONS.md`. No JVM flags were added to force either figure.
+
+## Executor runtime comparison: platform threads vs virtual threads (2026-12-19)
+
+FULL_PLAN 4.5 adopts a newer runtime implementation only when a benchmark shows an
+advantage. `ExecutorRuntimeBenchmarkTest` runs the same bounded workloads on
+`BoundedPlatformExecutor` (Java 17 platform threads) and on the reflective
+`VirtualThreadExecutor` (virtual threads), both bounded to 8 concurrent tasks:
+
+- streaming: 32 tasks, each emitting 257 chunks into a 64-character bounded listener;
+- agent runs: 8 waves of 8 tasks; each task waits for a release gate, then consumes 17 chunks.
+
+Environment: Windows 11 x86_64, 16 processors, Oracle JDK 25.0.1+8-LTS-27
+(Java HotSpot 64-Bit Server VM). Virtual threads are available here; on Java 17 the
+test prints the skip reason and asserts the platform-thread numbers only.
+Command:
+
+```text
+mvn -q test "-Dtest=ExecutorRuntimeBenchmarkTest"
+```
+
+Two consecutive runs (throughput, p50/p95 latency, heap delta after collection):
+
+| Run | Workload | Executor | Throughput | p50 | p95 | Heap delta |
+|---|---|---|---:|---:|---:|---:|
+| 1 | streaming | platform-8 | 722,786 chunks/s | 1.07 ms | 2.57 ms | 0.090 MiB |
+| 1 | streaming | virtual-8 | 755,133 chunks/s | 0.31 ms | 1.21 ms | 0.018 MiB |
+| 1 | agent runs | platform-8 | 24,328 runs/s | 0.17 ms | 0.69 ms | 0.000 MiB |
+| 1 | agent runs | virtual-8 | 8,318 runs/s | 0.30 ms | 3.91 ms | 0.005 MiB |
+| 2 | streaming | platform-8 | 674,187 chunks/s | 1.28 ms | 2.32 ms | 0.010 MiB |
+| 2 | streaming | virtual-8 | 815,816 chunks/s | 0.72 ms | 1.05 ms | 0.019 MiB |
+| 2 | agent runs | platform-8 | 18,764 runs/s | 0.25 ms | 0.65 ms | 0.000 MiB |
+| 2 | agent runs | virtual-8 | 10,580 runs/s | 0.22 ms | 2.80 ms | 0.004 MiB |
+
+Conclusion: virtual threads show no demonstrated advantage on this host. Streaming
+throughput ratios (virtual/platform) were 1.04 and 1.21, which is run-to-run noise;
+agent-run ratios were 0.34 and 0.56, so the platform-thread executor was about 2-3x
+faster because every short agent run pays virtual-thread setup and carrier scheduling.
+With an 8-task bound there is no pool-exhaustion advantage to realize. Heap deltas are
+negligible for both. Keep `BoundedPlatformExecutor` as the default; revisit virtual
+threads only for long-blocking, high-concurrency workloads, which this benchmark does
+not exercise.
