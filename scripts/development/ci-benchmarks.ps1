@@ -1,10 +1,23 @@
-# Runs every benchmark and budget test, followed by the one-million-message
-# persistence workload. CI needs one script to call. Both budget probes are
-# enabled here. The 100k-memory probe asserts its 20 MiB budget without timing.
+# Runs every benchmark and budget test, compares the results with the recorded
+# baseline, then runs the one-million-message persistence workload. CI needs one
+# script to call. Both budget probes are enabled here; the 100k-memory probe
+# asserts its 20 MiB budget without timing.
+#
+# The baseline is only read here: -WriteBaseline belongs to manual runs and is
+# never passed in CI.
 #
 # Usage, from the repository root:
 #   powershell -File scripts/development/ci-benchmarks.ps1
 #   pwsh -File scripts/development/ci-benchmarks.ps1
+#   pwsh -File scripts/development/ci-benchmarks.ps1 -PercentLimit 0.25 -DeviationLimit 4
+
+[CmdletBinding()]
+param(
+    # Allowed slowdown over the baseline mean before a metric counts as a regression.
+    [double]$PercentLimit = 0.20,
+    # Allowed slowdown in baseline standard deviations (only applies when stdev > 0).
+    [double]$DeviationLimit = 3.0
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -23,6 +36,18 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "All benchmark and budget tests passed."
+
+# Statistical comparison against the recorded baseline. A metric fails when it
+# is slower than the baseline mean beyond the percentage limit, or beyond the
+# deviation limit when the baseline records a non-zero standard deviation.
+& (Join-Path $PSScriptRoot "compare-benchmarks.ps1") `
+    -Current "target/surefire-reports" `
+    -Baseline (Join-Path $PSScriptRoot "performance-baseline.json") `
+    -PercentLimit $PercentLimit `
+    -DeviationLimit $DeviationLimit
+if ($LASTEXITCODE -ne 0) {
+    throw "Benchmark regression check failed with exit code $LASTEXITCODE (see comparison output above)."
+}
 
 if ($IsWindows -or $env:OS -eq "Windows_NT") {
     & .\mvnw.cmd -B test "-Dtest=HistoryStressTest" "-Dtetherolide.stress.messages=1000000"

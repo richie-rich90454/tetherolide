@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -163,6 +164,38 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/**
           if-no-files-found: warn
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    # Read-only: dependency-review only writes a PR comment when asked to.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # Advisory database review of dependency changes. Pull requests only:
+      # the action compares the base and head dependency graphs, which push
+      # runs do not have. comment-summary-in-pr: never keeps the token read-only.
+      - name: Review dependency changes for advisories
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        with:
+          comment-summary-in-pr: never
+          fail-on-severity: high
+
+      # Filesystem scan (dependencies and packaging metadata) that also runs on
+      # push and workflow_dispatch. Fails the job on HIGH or CRITICAL findings.
+      - name: Scan for vulnerabilities with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
 
   ui-theme:
     runs-on: windows-latest
