@@ -27,7 +27,7 @@ public class OfficialCountAdapter implements TokenizerAdapter {
 
     // Reports capability; each TokenCount states whether its own value was exact.
     public boolean isExact() {
-        return source != null;
+        return source != null || fallback.isExact();
     }
 
     public TokenCount count(String text) {
