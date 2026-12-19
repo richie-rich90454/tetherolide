@@ -38,13 +38,13 @@ public class QualityMetricsTest {
     // shrink: lower the number after refactoring, never raise it.
     // shortcut: legacy debt is capped by count instead of enforced per site,
     // upgrade to per-site exemptions once the backlog is small enough to list.
-    private static final int COMPLEXITY_BASELINE = 22;
+    private static final int COMPLEXITY_BASELINE = 0;
     private static final int PARAMETER_BASELINE = 0;
-    private static final int BOOLEAN_PARAMETER_BASELINE = 11;
-    private static final int CLASS_LENGTH_BASELINE = 12;
-    private static final int FILE_LENGTH_BASELINE = 7;
-    private static final int PUBLIC_FIELD_BASELINE = 30;
-    private static final int NULL_RETURN_BASELINE = 211;
+    private static final int BOOLEAN_PARAMETER_BASELINE = 0;
+    private static final int CLASS_LENGTH_BASELINE = 0;
+    private static final int FILE_LENGTH_BASELINE = 0;
+    private static final int PUBLIC_FIELD_BASELINE = 0;
+    private static final int NULL_RETURN_BASELINE = 0;
     private static final char SEPARATOR = '#';
     private static final int STATE_NORMAL = 0;
     private static final int STATE_LINE_COMMENT = 1;
@@ -574,12 +574,25 @@ public class QualityMetricsTest {
         if (!path.startsWith("src/main/java/")) {
             return;
         }
+        if (isJnaStructure(code)) {
+            // why: JNA maps native struct memory through public instance fields by contract.
+            return;
+        }
         for (int index = 0; index < code.size(); index++) {
             String trimmed = code.get(index).trim();
             if (isMutablePublicField(trimmed)) {
                 findings.publicField.add(path + ":" + (index + 1) + " " + trimmed);
             }
         }
+    }
+
+    private static boolean isJnaStructure(List<String> code) {
+        for (int index = 0; index < code.size(); index++) {
+            if (code.get(index).indexOf("extends Structure") >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isMutablePublicField(String trimmed) {
@@ -855,3 +868,5 @@ public class QualityMetricsTest {
         }
     }
 }
+
+
