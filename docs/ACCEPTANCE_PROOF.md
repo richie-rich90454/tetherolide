@@ -6,18 +6,18 @@ This document records evidence for `FULL_PLAN.md` section 26 and the repository'
 
 **Latest local verification:** 2026-12-19 · **Host:** Windows 11 x64 · **JDK:** Oracle 25.0.1 · **Maven:** 3.9.14 · **JavaFX:** 21.0.13.1 (`win`).
 
-The merged tree passed the full suite with **1327 tests, 0 failures, 0 errors, and 10 assumption skips** (`BUILD SUCCESS`), then the nine-step proof:
+The merged tree passed the full suite with **1342 tests, 0 failures, 0 errors, and 10 assumption skips** (`BUILD SUCCESS`), then the nine-step proof:
 
 ```text
-[prove] PASS tests exit=0 107s
-[prove] PASS classpath exit=0 2s
-[prove] PASS lint exit=0 7s
-[prove] PASS benchmarks exit=0 618s
-[prove] PASS screenshots exit=0 83s
-[prove] PASS jar exit=0 6s
-[prove] PASS package-windows exit=0 15s
-[prove] PASS copy-notices exit=0 4s
-[prove] PASS verify-parity exit=0 2s
+[prove] PASS tests exit=0 156s
+[prove] PASS classpath exit=0 3s
+[prove] PASS lint exit=0 11s
+[prove] PASS benchmarks exit=0 730s
+[prove] PASS screenshots exit=0 84s
+[prove] PASS jar exit=0 4s
+[prove] PASS package-windows exit=0 11s
+[prove] PASS copy-notices exit=0 1s
+[prove] PASS verify-parity exit=0 1s
 [prove] RESULT: PASS - 9 steps
 ```
 
