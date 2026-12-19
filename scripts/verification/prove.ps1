@@ -214,11 +214,11 @@ try {
     Invoke-Step 'copy-notices' 'scripts/package/copy-notices.ps1 on both parity roots' {
         $first = Invoke-PowerShellScript 'copy-notices app-image' 'scripts/package/copy-notices.ps1' @('-DistributionRoot', 'target/dist/Tetherolide')
         if ($first -ne 0) { return $first }
-        return Invoke-PowerShellScript 'copy-notices staging' 'scripts/package/copy-notices.ps1' @('-DistributionRoot', "target/dist/staging-$script:RuntimeProfile")
+        return Invoke-PowerShellScript 'copy-notices staging' 'scripts/package/copy-notices.ps1' @('-DistributionRoot', "target/dist/parity/staging-$script:RuntimeProfile")
     }
     Invoke-Step 'verify-parity' 'scripts/package/verify-parity.ps1' {
         Invoke-PowerShellScript 'verify-parity' 'scripts/package/verify-parity.ps1' @(
-            '-FirstRoot', 'target/dist/Tetherolide', '-SecondRoot', "target/dist/staging-$script:RuntimeProfile"
+            '-FirstRoot', 'target/dist/Tetherolide', '-SecondRoot', "target/dist/parity/staging-$script:RuntimeProfile"
         )
     }
 }
@@ -227,3 +227,5 @@ catch {
     Write-Prove "FAIL - $script:Failure"
 }
 exit (Write-Summary)
+
+

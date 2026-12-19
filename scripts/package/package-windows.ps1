@@ -132,7 +132,11 @@ if (-not (Test-Path $exe)) {
 }
 
 & (Join-Path $PSScriptRoot "copy-notices.ps1") -DistributionRoot $imageDir
-Remove-GeneratedDirectory $stage
+# Keep the staged dependency set for parity verification, outside the deliverable tree.
+$parityStage = Join-Path $out "parity/staging-$RuntimeProfile"
+Remove-GeneratedDirectory $parityStage
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $parityStage) | Out-Null
+Move-Item -LiteralPath $stage -Destination $parityStage
 Remove-GeneratedDirectory $jlinkOutput
 
 $lines = @()
@@ -147,3 +151,4 @@ $sum = Join-Path $out "SHA256SUMS.txt"
 Write-Host "App image: $imageDir"
 Write-Host "Executable: $exe"
 Write-Host "Checksums: $sum ($($lines.Count) packaged files)"
+
