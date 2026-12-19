@@ -13,9 +13,11 @@ public final class PluginSignatureTest {
 
     @Test
     public void canonicalBytesAreStableAcrossOrderWhitespaceAndDefaults() throws Exception {
-        PluginManifest explicit = PluginManifest.parse(manifest(false, false, "1.0.0"));
-        PluginManifest reordered = PluginManifest.parse(manifest(true, false, "1.0.0"));
-        PluginManifest omitted = PluginManifest.parse(manifest(false, true, "1.0.0"));
+        PluginManifest explicit = PluginManifest.parse(manifest("1.0.0"));
+        PluginManifest reordered = PluginManifest.parse(
+            manifest("1.0.0", ManifestOptions.REVERSED));
+        PluginManifest omitted = PluginManifest.parse(
+            manifest("1.0.0", ManifestOptions.OMIT_DEFAULTS));
         Assertions.assertEquals(PluginSignature.canonicalText(explicit),
             PluginSignature.canonicalText(reordered));
         Assertions.assertEquals(PluginSignature.canonicalText(explicit),
@@ -24,8 +26,8 @@ public final class PluginSignatureTest {
 
     @Test
     public void canonicalBytesChangeWhenASignedFieldChanges() throws Exception {
-        PluginManifest first = PluginManifest.parse(manifest(false, false, "1.0.0"));
-        PluginManifest second = PluginManifest.parse(manifest(false, false, "1.0.1"));
+        PluginManifest first = PluginManifest.parse(manifest("1.0.0"));
+        PluginManifest second = PluginManifest.parse(manifest("1.0.1"));
         Assertions.assertNotEquals(PluginSignature.canonicalText(first),
             PluginSignature.canonicalText(second));
     }
@@ -39,7 +41,7 @@ public final class PluginSignatureTest {
 
     @Test
     public void unsignedManifestIsReportedAsUnsigned() throws Exception {
-        PluginManifest manifest = PluginManifest.parse(manifest(false, false, "1.0.0"));
+        PluginManifest manifest = PluginManifest.parse(manifest("1.0.0"));
         Assertions.assertEquals(PluginTrustStatus.UNSIGNED,
             PluginSignature.verify(manifest, PluginTestSupport.testKey().getPublic()));
     }
@@ -66,7 +68,7 @@ public final class PluginSignatureTest {
         signature[0] = (byte) (signature[0] ^ 0x01);
         String value = Base64.getEncoder().encodeToString(signature);
         PluginManifest tampered = PluginManifest.parse(withSignature(
-            manifest(false, false, "1.0.0"), original.getSignatureKeyId(), value));
+            manifest("1.0.0"), original.getSignatureKeyId(), value));
         Assertions.assertEquals(PluginTrustStatus.INVALID_SIGNATURE,
             PluginSignature.verify(tampered, PluginTestSupport.testKey().getPublic()));
     }
@@ -74,7 +76,7 @@ public final class PluginSignatureTest {
     @Test
     public void badBase64IsRejected() throws Exception {
         PluginManifest manifest = PluginManifest.parse(withSignature(
-            manifest(false, false, "1.0.0"),
+            manifest("1.0.0"),
             PluginSignature.keyId(PluginTestSupport.testKey().getPublic()), "not base64!!"));
         Assertions.assertEquals(PluginTrustStatus.INVALID_SIGNATURE,
             PluginSignature.verify(manifest, PluginTestSupport.testKey().getPublic()));
@@ -84,7 +86,7 @@ public final class PluginSignatureTest {
     public void wrongSignatureLengthIsRejected() throws Exception {
         byte[] shortSignature = new byte[32];
         PluginManifest manifest = PluginManifest.parse(withSignature(
-            manifest(false, false, "1.0.0"),
+            manifest("1.0.0"),
             PluginSignature.keyId(PluginTestSupport.testKey().getPublic()),
             Base64.getEncoder().encodeToString(shortSignature)));
         Assertions.assertEquals(PluginTrustStatus.INVALID_SIGNATURE,
@@ -102,7 +104,7 @@ public final class PluginSignatureTest {
     @Test
     public void duplicateSignatureObjectIsRejected() throws Exception {
         PluginManifest manifest = signedManifest(PluginTestSupport.testKey().getPublic());
-        String twice = withSignature(manifest(false, false, "1.0.0") + "",
+        String twice = withSignature(manifest("1.0.0") + "",
             manifest.getSignatureKeyId(), manifest.getSignatureValue());
         twice = withSignature(twice, manifest.getSignatureKeyId(),
             manifest.getSignatureValue());
@@ -116,7 +118,7 @@ public final class PluginSignatureTest {
 
     @Test
     public void malformedSignatureObjectsAreRejected() throws Exception {
-        String base = manifest(false, false, "1.0.0");
+        String base = manifest("1.0.0");
         String keyId = PluginSignature.keyId(PluginTestSupport.testKey().getPublic());
         assertRejected(withRawSignature(base,
             "\"algorithm\":\"ed25519\",\"keyId\":" + PluginJson.quote(keyId)));
@@ -143,9 +145,9 @@ public final class PluginSignatureTest {
 
     private static PluginManifest signedManifest(java.security.PublicKey publicKey)
             throws Exception {
-        PluginManifest unsigned = PluginManifest.parse(manifest(false, false, "1.0.0"));
+        PluginManifest unsigned = PluginManifest.parse(manifest("1.0.0"));
         byte[] signature = PluginTestSupport.sign(unsigned);
-        return PluginManifest.parse(withSignature(manifest(false, false, "1.0.0"),
+        return PluginManifest.parse(withSignature(manifest("1.0.0"),
             PluginSignature.keyId(publicKey),
             Base64.getEncoder().encodeToString(signature)));
     }
@@ -161,10 +163,17 @@ public final class PluginSignatureTest {
     }
 
     /**
+     * Builds the fixture manifest with the default shape.
+     */
+    private static String manifest(String version) {
+        return manifest(version, ManifestOptions.DECLARED);
+    }
+
+    /**
      * Builds the same manifest three ways: fields in declared order, reversed with
      * whitespace, or with every default-valued optional field omitted.
      */
-    private static String manifest(boolean reverse, boolean omitDefaults, String version) {
+    private static String manifest(String version, ManifestOptions options) {
         ArrayList<String> fields = new ArrayList<String>();
         fields.add("\"id\":\"fixture\"");
         fields.add("\"name\":\"Fixture Plugin\"");
@@ -179,12 +188,13 @@ public final class PluginSignatureTest {
         fields.add("\"publisher\":\"Tetherolide Tests\"");
         fields.add("\"license\":\"GPL-3.0-only\"");
         fields.add("\"integrity\":" + PluginJson.quote(PluginTestSupport.zeroHash()));
-        if (!omitDefaults) {
+        if (options != ManifestOptions.OMIT_DEFAULTS) {
             fields.add("\"trusted\":false");
             fields.add("\"transport\":\"stdio\"");
             fields.add("\"endpoint\":\"\"");
             fields.add("\"tokenReference\":\"\"");
         }
+        boolean reverse = options == ManifestOptions.REVERSED;
         StringBuilder json = new StringBuilder("{");
         for (int index = 0; index < fields.size(); index++) {
             int source = reverse ? fields.size() - 1 - index : index;
@@ -194,5 +204,10 @@ public final class PluginSignatureTest {
             json.append(fields.get(source));
         }
         return json.append('}').toString();
+    }
+
+    /** The manifest shapes the canonical-bytes tests compare. */
+    private enum ManifestOptions {
+        DECLARED, REVERSED, OMIT_DEFAULTS
     }
 }

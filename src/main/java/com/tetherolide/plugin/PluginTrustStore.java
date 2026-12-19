@@ -378,6 +378,7 @@ public final class PluginTrustStore {
                     + ": expected " + PosixFilePermissions.toString(expected)
                     + " but found " + PosixFilePermissions.toString(actual));
             }
+            // why: POSIX permissions were read back and verified, so there is no ACL warning
             return null;
         }
         // why: Windows has no POSIX mode; the file inherits the parent NTFS ACL,

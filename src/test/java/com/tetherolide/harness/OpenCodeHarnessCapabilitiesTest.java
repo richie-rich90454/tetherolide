@@ -92,30 +92,67 @@ public class OpenCodeHarnessCapabilitiesTest {
             String path = exchange.getRequestURI().getPath();
             calls.add(method + " " + path);
             String body = read(exchange);
-            if (path.equals("/api/session") && method.equals("POST")) {
-                respond(exchange, 200, "{\"id\":\"" + SESSION_ID + "\"}");
-            } else if (method.equals("POST") && path.endsWith("/prompt")) {
-                promptBody = body;
-                respond(exchange, 200, "{}");
-            } else if (method.equals("POST") && path.endsWith("/wait")) {
-                respond(exchange, 200, "{}");
-            } else if (method.equals("GET") && path.endsWith("/message")) {
-                respond(exchange, 200, MESSAGES);
-            } else if (method.equals("GET") && path.equals("/api/event")) {
-                streamEvents(exchange);
-            } else if (method.equals("POST") && path.indexOf("/permissions/") >= 0) {
-                permissionBody = body;
-                respond(exchange, 200, "{}");
-            } else if (method.equals("GET") && path.equals("/api/config/providers")) {
-                respond(exchange, 200, "{\"providers\":[{\"id\":\"anthropic\"}]}");
-            } else if (method.equals("GET") && path.startsWith("/api/session/")) {
-                respond(exchange, 200, "{\"id\":\"" + SESSION_ID
-                    + "\",\"directory\":\"C:/workspace\",\"state\":\"idle\"}");
-            } else if (method.equals("DELETE") && path.startsWith("/api/session/")) {
-                respond(exchange, 200, "");
-            } else {
+            if (!dispatch(exchange, method, path, body)) {
                 respond(exchange, 404, "{}");
             }
+        }
+
+        /** Routes one request in the fixture's original precedence order. */
+        private boolean dispatch(HttpExchange exchange, String method, String path, String body)
+                throws IOException {
+            if (dispatchConversation(exchange, method, path, body)) {
+                return true;
+            }
+            return dispatchSessionAndConfig(exchange, method, path, body);
+        }
+
+        private boolean dispatchConversation(HttpExchange exchange, String method, String path,
+                String body) throws IOException {
+            if (path.equals("/api/session") && method.equals("POST")) {
+                respond(exchange, 200, "{\"id\":\"" + SESSION_ID + "\"}");
+                return true;
+            }
+            if (method.equals("POST") && path.endsWith("/prompt")) {
+                promptBody = body;
+                respond(exchange, 200, "{}");
+                return true;
+            }
+            if (method.equals("POST") && path.endsWith("/wait")) {
+                respond(exchange, 200, "{}");
+                return true;
+            }
+            if (method.equals("GET") && path.endsWith("/message")) {
+                respond(exchange, 200, MESSAGES);
+                return true;
+            }
+            return false;
+        }
+
+        private boolean dispatchSessionAndConfig(HttpExchange exchange, String method,
+                String path, String body) throws IOException {
+            if (method.equals("GET") && path.equals("/api/event")) {
+                streamEvents(exchange);
+                return true;
+            }
+            if (method.equals("POST") && path.indexOf("/permissions/") >= 0) {
+                permissionBody = body;
+                respond(exchange, 200, "{}");
+                return true;
+            }
+            if (method.equals("GET") && path.equals("/api/config/providers")) {
+                respond(exchange, 200, "{\"providers\":[{\"id\":\"anthropic\"}]}");
+                return true;
+            }
+            if (method.equals("GET") && path.startsWith("/api/session/")) {
+                respond(exchange, 200, "{\"id\":\"" + SESSION_ID
+                    + "\",\"directory\":\"C:/workspace\",\"state\":\"idle\"}");
+                return true;
+            }
+            if (method.equals("DELETE") && path.startsWith("/api/session/")) {
+                respond(exchange, 200, "");
+                return true;
+            }
+            return false;
         }
 
         private static void streamEvents(HttpExchange exchange) throws IOException {

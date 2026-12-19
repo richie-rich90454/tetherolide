@@ -20,59 +20,103 @@ final class FixtureDispatchHandler implements HttpHandler {
     public void handle(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
         String method = exchange.getRequestMethod();
-        // Bedrock discovery shares the /models suffix but uses its own summary shape.
-        if ("GET".equals(method) && path.endsWith("/foundation-models")) {
-            FixtureResponses.send(exchange, 200, "{\"modelSummaries\":[{\"modelId\":"
-                + "\"fixture-model\",\"modelName\":\"Fixture model\"}]}");
+        if (dispatchModels(exchange, method, path)) {
             return;
         }
-        if ("GET".equals(method) && path.endsWith("/models")) {
-            models.handle(exchange);
+        if (dispatchBedrock(exchange, method, path)) {
             return;
         }
-        if ("POST".equals(method) && path.indexOf("/converse") >= 0) {
-            if (!repliedFailure(exchange, "{\"message\":\"fixture failure\"}")) {
-                bedrock.handle(exchange);
-            }
+        if (dispatchOllamaTags(exchange, method, path)) {
             return;
         }
-        if ("GET".equals(method) && path.endsWith("/api/tags")) {
-            tags.handle(exchange);
+        if (dispatchChat(exchange, method, path)) {
             return;
         }
-        if ("POST".equals(method) && path.endsWith("/chat/completions")) {
-            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
-                chat.handle(exchange);
-            }
+        if (dispatchGemini(exchange, method, path)) {
             return;
         }
-        if ("POST".equals(method) && path.endsWith("/v1/messages")) {
-            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
-                messages.handle(exchange);
-            }
-            return;
-        }
-        if ("POST".equals(method) && path.endsWith("/responses")) {
-            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
-                responses.handle(exchange);
-            }
-            return;
-        }
-        if ("POST".equals(method) && (path.indexOf(":streamGenerateContent") >= 0
-                || path.indexOf(":generateContent") >= 0)) {
-            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
-                gemini.handle(exchange);
-            }
-            return;
-        }
-        if ("POST".equals(method) && path.endsWith("/api/chat")) {
-            if (!repliedFailure(exchange, "{\"error\":\"fixture failure\"}")) {
-                ollamaChat.handle(exchange);
-            }
+        if (dispatchOllamaChat(exchange, method, path)) {
             return;
         }
         FixtureResponses.drain(exchange);
         FixtureResponses.send(exchange, 404, "{\"error\":\"unmapped fixture path\"}");
+    }
+
+    private boolean dispatchModels(HttpExchange exchange, String method, String path)
+            throws IOException {
+        // Bedrock discovery shares the /models suffix but uses its own summary shape.
+        if ("GET".equals(method) && path.endsWith("/foundation-models")) {
+            FixtureResponses.send(exchange, 200, "{\"modelSummaries\":[{\"modelId\":"
+                + "\"fixture-model\",\"modelName\":\"Fixture model\"}]}");
+            return true;
+        }
+        if ("GET".equals(method) && path.endsWith("/models")) {
+            models.handle(exchange);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean dispatchBedrock(HttpExchange exchange, String method, String path)
+            throws IOException {
+        if ("POST".equals(method) && path.indexOf("/converse") >= 0) {
+            handleUnlessFailing(exchange, "{\"message\":\"fixture failure\"}", bedrock);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean dispatchOllamaTags(HttpExchange exchange, String method, String path)
+            throws IOException {
+        if ("GET".equals(method) && path.endsWith("/api/tags")) {
+            tags.handle(exchange);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean dispatchChat(HttpExchange exchange, String method, String path)
+            throws IOException {
+        if ("POST".equals(method) && path.endsWith("/chat/completions")) {
+            handleUnlessFailing(exchange, "{\"error\":\"fixture failure\"}", chat);
+            return true;
+        }
+        if ("POST".equals(method) && path.endsWith("/v1/messages")) {
+            handleUnlessFailing(exchange, "{\"error\":\"fixture failure\"}", messages);
+            return true;
+        }
+        if ("POST".equals(method) && path.endsWith("/responses")) {
+            handleUnlessFailing(exchange, "{\"error\":\"fixture failure\"}", responses);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean dispatchGemini(HttpExchange exchange, String method, String path)
+            throws IOException {
+        if ("POST".equals(method) && (path.indexOf(":streamGenerateContent") >= 0
+                || path.indexOf(":generateContent") >= 0)) {
+            handleUnlessFailing(exchange, "{\"error\":\"fixture failure\"}", gemini);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean dispatchOllamaChat(HttpExchange exchange, String method, String path)
+            throws IOException {
+        if ("POST".equals(method) && path.endsWith("/api/chat")) {
+            handleUnlessFailing(exchange, "{\"error\":\"fixture failure\"}", ollamaChat);
+            return true;
+        }
+        return false;
+    }
+
+    /** Runs the handler unless this request must fail, in which case the failure body is sent. */
+    private void handleUnlessFailing(HttpExchange exchange, String body, HttpHandler handler)
+            throws IOException {
+        if (!repliedFailure(exchange, body)) {
+            handler.handle(exchange);
+        }
     }
 
     /** Sends the fixture's failure body when the next chat must fail; true when it did. */
