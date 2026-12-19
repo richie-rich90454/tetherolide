@@ -98,6 +98,10 @@ final class ProviderHttp {
 
     /** Builds a normalized error from the status code alone; bodies can echo credentials. */
     static ProviderFailure httpError(int statusCode) {
+        if (statusCode == 402) {
+            // Vendor quota shape (payment required); fromStatus alone leaves it UNKNOWN.
+            return new ProviderFailure(ProviderErrorKind.RATE_LIMIT, statusCode);
+        }
         return new ProviderFailure(ProviderErrorKind.fromStatus(statusCode), statusCode);
     }
 
