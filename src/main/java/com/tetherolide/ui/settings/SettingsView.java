@@ -53,6 +53,11 @@ public class SettingsView {
     private final TextField openCodeField = new TextField();
     private final TextField claudeField = new TextField();
     private final TextField acpField = new TextField();
+    private final TextField tokenizerPathField = new TextField();
+    private final TextField tokenizerFamilyField = new TextField();
+    private final Label tokenizerStatus = Ui.status("No local tokenizer configured.");
+    private final Button saveTokenizerButton = Ui.button("Save tokenizer settings",
+        "secondary-button", new SaveTokenizerHandler());
     private final Label saveStatus = Ui.status("No changes pending.");
     private final Label harnessError = Ui.status("");
     private final Button saveButton = Ui.button("Save harness settings", "primary-button",
@@ -106,6 +111,12 @@ public class SettingsView {
         openCodeField.setPromptText("OpenCode server URL");
         claudeField.setPromptText("Path to the Claude Code executable");
         acpField.setPromptText("Path to the ACP executable");
+        tokenizerPathField.getStyleClass().add("text-field");
+        tokenizerFamilyField.getStyleClass().add("text-field");
+        tokenizerPathField.setPromptText("Path to tokenizer.json (optional)");
+        tokenizerFamilyField.setPromptText("Model family key (optional; empty means all)");
+        tokenizerPathField.setText(state.getSettings().get("tokenizer.local.path", ""));
+        tokenizerFamilyField.setText(state.getSettings().get("tokenizer.local.family", ""));
         updateUrlField.getStyleClass().add("text-field");
         updateUrlField.setPromptText("https://example.com/update-manifest.txt");
         updateVersionLabel.setText("Current version: "
@@ -135,6 +146,9 @@ public class SettingsView {
             permissionsSection.node()));
         inner.getChildren().add(new SectionCard("Optional harnesses",
             "Paths and URLs are stored locally. Restart to register any change.", harnesses()));
+        inner.getChildren().add(new SectionCard("Tokenization",
+            "An optional local tokenizer.json makes token counts exact for its model family.",
+            tokenizer()));
         inner.getChildren().add(new SectionCard("Updates",
             "Checks the configured release manifest. Nothing is downloaded or installed "
             + "automatically.", updates()));
@@ -243,11 +257,13 @@ public class SettingsView {
         if (validateExecutable(acp) != null) {
             return "ACP executable " + validateExecutable(acp);
         }
+        // why: the harness settings are valid.
         return null;
     }
 
     static String validateUrl(String value) {
         if (value == null || value.trim().length() == 0) {
+            // why: an empty URL is allowed.
             return null;
         }
         String trimmed = value.trim();
@@ -257,17 +273,20 @@ public class SettingsView {
         if (trimmed.indexOf(' ') >= 0) {
             return "must not contain spaces";
         }
+        // why: the URL is valid.
         return null;
     }
 
     static String validateExecutable(String value) {
         if (value == null || value.trim().length() == 0) {
+            // why: an empty executable is allowed.
             return null;
         }
         String trimmed = value.trim();
         if (!new File(trimmed).exists()) {
             return "does not exist: " + trimmed;
         }
+        // why: the executable exists.
         return null;
     }
 
@@ -759,6 +778,75 @@ public class SettingsView {
     private class UiProgress implements RetentionService.Progress {
         public void update(String phase, int completed, int total) {
             Platform.runLater(new ProgressUpdate(phase, completed, total));
+        }
+    }
+
+    private VBox tokenizer() {
+        VBox box = new VBox(8);
+        box.getChildren().add(new Label("Local tokenizer.json path"));
+        box.getChildren().add(tokenizerPathField);
+        box.getChildren().add(new Label("Model family key"));
+        box.getChildren().add(tokenizerFamilyField);
+        box.getChildren().add(new HBox(8, saveTokenizerButton, tokenizerStatus));
+        box.getChildren().add(Ui.muted("Counts are exact only when the file's normalizer and "
+            + "pre-tokenizer are fully supported; otherwise they stay marked as estimates."));
+        return box;
+    }
+
+    private class SaveTokenizerHandler implements EventHandler<ActionEvent> {
+
+        public void handle(ActionEvent event) {
+            String path = tokenizerPathField.getText() == null
+                ? "" : tokenizerPathField.getText().trim();
+            String family = tokenizerFamilyField.getText() == null
+                ? "" : tokenizerFamilyField.getText().trim();
+            saveTokenizerButton.setDisable(true);
+            Ui.setStatus(tokenizerStatus, "Saving tokenizer settings...");
+            if (!submit(new SaveTokenizerTask(path, family))) {
+                saveTokenizerButton.setDisable(false);
+            }
+        }
+    }
+
+    private class SaveTokenizerTask implements Runnable {
+
+        private final String path;
+        private final String family;
+
+        SaveTokenizerTask(String pathValue, String familyValue) {
+            this.path = pathValue;
+            this.family = familyValue;
+        }
+
+        public void run() {
+            try {
+                state.getSettings().put("tokenizer.local.path", this.path);
+                state.getSettings().put("tokenizer.local.family", this.family);
+                Platform.runLater(new TokenizerSaved(
+                    "Saved. Restart to load the tokenizer.", null));
+            } catch (RuntimeException error) {
+                Platform.runLater(new TokenizerSaved(null, error.getMessage()));
+            }
+        }
+    }
+
+    private class TokenizerSaved implements Runnable {
+
+        private final String message;
+        private final String error;
+
+        TokenizerSaved(String messageValue, String errorValue) {
+            this.message = messageValue;
+            this.error = errorValue;
+        }
+
+        public void run() {
+            saveTokenizerButton.setDisable(false);
+            if (this.error != null) {
+                Ui.setStatusError(tokenizerStatus, "Could not save: " + this.error);
+            } else {
+                Ui.setStatusSuccess(tokenizerStatus, this.message);
+            }
         }
     }
 

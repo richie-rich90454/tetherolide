@@ -137,7 +137,9 @@ public class AppState {
         this.search = new SearchService(database);
         this.modelLab = new ModelLabService(providers);
         this.promptPresets = new PromptPresetStore(dataDirectory.resolve("prompt-presets.json"));
-        this.tokenizers = new TokenizerRegistry(null);
+        this.tokenizers = new TokenizerRegistry(null,
+            settings.get("tokenizer.local.path", ""),
+            settings.get("tokenizer.local.family", ""));
         this.plugins = createPlugins(dataDirectory);
         plugins.setTokenSource(tokenSource);
         loadPlugins();
