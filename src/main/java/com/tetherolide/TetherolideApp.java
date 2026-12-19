@@ -102,7 +102,10 @@ public class TetherolideApp extends Application {
     private String askPassphrase(Stage owner) {
         Dialog<String> dialog = new Dialog<String>();
         ThemeManager.install(dialog);
-        dialog.initOwner(owner);
+        // why: a modal dialog cannot be owned by a stage that has not been shown yet.
+        if (owner != null && owner.isShowing()) {
+            dialog.initOwner(owner);
+        }
         dialog.setTitle("Unlock Tetherolide");
         dialog.setHeaderText("The local database is encrypted");
         PasswordField field = new PasswordField();
