@@ -95,7 +95,8 @@ public enum ProviderErrorKind {
     }
 
     private static boolean matchesRate(String value) {
-        return value.contains("rate") || value.contains("quota") || value.contains("429");
+        return value.contains("rate") || value.contains("quota") || value.contains("exhausted")
+                || value.contains("429");
     }
 
     private static boolean matchesUnavailable(String value) {

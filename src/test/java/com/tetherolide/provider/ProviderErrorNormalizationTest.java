@@ -31,6 +31,7 @@ class ProviderErrorNormalizationTest {
         assertEquals(ProviderErrorKind.INVALID_REQUEST,
                 ProviderErrorKind.fromCode("invalid_request_error"));
         assertEquals(ProviderErrorKind.CONTENT_FILTER, ProviderErrorKind.fromCode("content_filter"));
+        assertEquals(ProviderErrorKind.RATE_LIMIT, ProviderErrorKind.fromCode("RESOURCE_EXHAUSTED"));
         assertEquals(ProviderErrorKind.UNKNOWN, ProviderErrorKind.fromCode(null));
     }
 
