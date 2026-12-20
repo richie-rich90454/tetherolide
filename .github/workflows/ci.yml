@@ -32,6 +32,9 @@ jobs:
   build:
     timeout-minutes: 60
     runs-on: ubuntu-latest
+    env:
+      # Throwaway passphrase for the ephemeral smoke data directory; no real secret.
+      TETHEROLIDE_CREDENTIAL_PASSPHRASE: ci-smoke-passphrase
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -297,6 +300,9 @@ jobs:
   platform-runtime:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'full-ci')
     timeout-minutes: 60
+    env:
+      # Throwaway passphrase for the ephemeral smoke data directory; no real secret.
+      TETHEROLIDE_CREDENTIAL_PASSPHRASE: ci-smoke-passphrase
     strategy:
       fail-fast: false
       matrix:
