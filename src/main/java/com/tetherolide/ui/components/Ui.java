@@ -9,6 +9,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 
 /** Shared controls so every environment looks and behaves the same. */
 public final class Ui {
@@ -84,5 +85,39 @@ public final class Ui {
         HBox box = new HBox(spacing);
         box.getChildren().addAll(children);
         return box;
+    }
+
+    public static VBox column(double spacing, Node... children) {
+        VBox box = new VBox(spacing);
+        box.getChildren().addAll(children);
+        return box;
+    }
+
+    /** A section heading using the shared 14px heading role. */
+    public static Label heading(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("section-heading");
+        return label;
+    }
+
+    /** Quiet supporting text using the shared 11px metadata role. */
+    public static Label metadata(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("text-metadata");
+        return label;
+    }
+
+    /** Pins a region to one of the documented control heights. */
+    public static void fixHeight(Region region, int height) {
+        region.setMinHeight(height);
+        region.setPrefHeight(height);
+        region.setMaxHeight(height);
+    }
+
+    /** Pins a region to a fixed width, used for icon buttons and rails. */
+    public static void fixWidth(Region region, int width) {
+        region.setMinWidth(width);
+        region.setPrefWidth(width);
+        region.setMaxWidth(width);
     }
 }

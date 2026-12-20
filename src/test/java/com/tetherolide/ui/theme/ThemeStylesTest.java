@@ -12,57 +12,112 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** Guards the application-wide typography, geometry and theme contrast contract. */
+/**
+ * Guards the application-wide typography, geometry and theme contrast contract.
+ *
+ * <p>The palette rule is deliberately a <em>neutral-or-warm</em> contract rather
+ * than the earlier "red >= green >= blue" rule. A mature desktop palette needs
+ * true neutral greys (r == g == b) and near-neutral tints, and both of those
+ * satisfy the old ordering only by accident. The contract now accepts a colour
+ * when it is warm (red >= green >= blue) or neutral (the largest channel spread
+ * is at most {@link #NEUTRAL_SPREAD}). Saturated cool hues, especially purple,
+ * still fail. The change is documented in docs/UI_DESIGN_SYSTEM.md.</p>
+ */
 public class ThemeStylesTest {
 
     private static final Path BASE_CSS = Paths.get("src/main/resources/styles/app.css");
     private static final Path LIGHT_CSS = Paths.get("src/main/resources/styles/light.css");
+    private static final int NEUTRAL_SPREAD = 24;
+
+    /** Every semantic token the design system promises in both themes. */
+    private static final String[] REQUIRED_TOKENS = {
+        "-t-canvas", "-t-bg", "-t-chrome", "-t-panel", "-t-surface", "-t-elevated",
+        "-t-input-bg", "-t-dialog", "-t-hover", "-t-border", "-t-separator",
+        "-t-text", "-t-text-secondary", "-t-muted", "-t-disabled",
+        "-t-accent", "-t-accent-hover", "-t-accent-strong", "-t-accent-soft",
+        "-t-strong-foreground", "-t-selection-bg", "-t-selection-fg", "-t-focus",
+        "-t-error", "-t-warning", "-t-success",
+        "-t-action", "-t-action-hover", "-t-nav-selected",
+        "-t-library-selected", "-t-library-selected-foreground",
+        "-t-message-user", "-t-approval-surface", "-t-row-alternate",
+        "-t-positive", "-t-danger", "-t-shadow"
+    };
 
     @Test
-    public void bundledNotoSansAndTenPixelRadiusRemainGlobal() throws IOException {
+    public void typographyRolesAndRestrainedRadiiAreDocumented() throws IOException {
         String base = read(BASE_CSS);
         String light = read(LIGHT_CSS);
+
         Matcher fonts = Pattern.compile("(?m)^\\s*-fx-font-family\\s*:\\s*([^;]+);")
             .matcher(base);
-        int fontDeclarations = 0;
+        int uiFonts = 0;
+        int monoFonts = 0;
         while (fonts.find()) {
-            fontDeclarations++;
-            Assertions.assertEquals("\"Noto Sans\"", fonts.group(1).trim());
+            String family = fonts.group(1).trim();
+            if ("\"Noto Sans\"".equals(family)) {
+                uiFonts++;
+            } else if ("\"Consolas\", \"Menlo\", \"DejaVu Sans Mono\", monospace".equals(family)) {
+                monoFonts++;
+            } else {
+                Assertions.fail("Undocumented font family: " + family);
+            }
         }
-        Assertions.assertTrue(fontDeclarations > 0);
-        String sharedTextRules = rule(base, "*");
-        Assertions.assertEquals("gray", declaration(sharedTextRules,
+        Assertions.assertTrue(uiFonts > 0, "The UI font must be the bundled Noto Sans");
+        Assertions.assertTrue(monoFonts > 0, "Code must use the documented monospace stack");
+        Assertions.assertEquals("gray", declaration(rule(base, "*"),
             "-fx-font-smoothing-type"),
             "All text must use grayscale smoothing to avoid colored subpixel fringes");
         Assertions.assertTrue(Files.isRegularFile(Paths.get(
             "src/main/resources/fonts/NotoSans-Variable.ttf")));
 
-        Matcher radii = Pattern.compile(
-            "(?m)^\\s*-fx-(?:background|border)-radius\\s*:\\s*([^;]+);")
-            .matcher(base);
-        List<String> values = new ArrayList<String>();
-        while (radii.find()) {
-            values.add(radii.group(1).trim());
-        }
-        Assertions.assertEquals(2, values.size(), "Only the shared geometry token may set radii");
-        for (String value : values) {
-            Assertions.assertEquals("10", value);
-        }
-        Assertions.assertFalse(Pattern.compile(
-            "(?m)^\\s*-fx-(?:background|border)-radius\\s*:").matcher(light).find(),
+        String shared = rule(base, "*");
+        Assertions.assertFalse(Pattern.compile("(?m)^\\s*-fx-(?:background|border)-radius")
+            .matcher(shared).find(),
+            "There is no global radius; each control declares its own geometry");
+        Assertions.assertFalse(Pattern.compile("(?m)^\\s*-fx-(?:background|border)-radius")
+            .matcher(light).find(),
             "The light theme must not override shared geometry");
+
+        Assertions.assertEquals("4", declaration(rule(base, ".button"),
+            "-fx-background-radius"), "Standard controls use the 4px radius");
+        Assertions.assertEquals("6", declaration(rule(base, ".card"),
+            "-fx-background-radius"), "Cards use the 6px structural radius");
+        Assertions.assertEquals("8", declaration(rule(base, ".dialog-pane"),
+            "-fx-background-radius"), "Dialogs use the 8px radius");
+        Assertions.assertEquals("3", declaration(rule(base, ".library-tag"),
+            "-fx-background-radius"), "Tags use the 3px radius");
         Assertions.assertEquals("24", declaration(rule(base, ".library-tag"),
-            "-fx-min-height"), "Tags must keep the shared radius without becoming capsules");
+            "-fx-min-height"), "Tags stay short instead of becoming capsules");
+
+        Matcher radii = Pattern.compile(
+            "(?m)^\\s*-fx-(?:background|border)-radius\\s*:\\s*([^;]+);").matcher(base);
+        while (radii.find()) {
+            String[] values = radii.group(1).trim().split("\\s+");
+            for (int index = 0; index < values.length; index++) {
+                int value = Integer.parseInt(values[index]);
+                Assertions.assertTrue(value <= 10,
+                    "Radii above 10px read as web pills: " + values[index]);
+            }
+        }
     }
 
     @Test
-    public void themesKeepPureBackgroundsAndReadableSelectedNavigationIcons() throws IOException {
+    public void themesKeepAnchoredCanvasAndReadableSelectedNavigationIcons() throws IOException {
         String dark = read(BASE_CSS);
         String light = read(LIGHT_CSS);
         Assertions.assertEquals("#000000", rootToken(dark, "-fx-background"));
+        Assertions.assertEquals("#000000", rootToken(dark, "-t-canvas"));
         Assertions.assertEquals("#000000", rootToken(dark, "-t-bg"));
         Assertions.assertEquals("#ffffff", rootToken(light, "-fx-background"));
-        Assertions.assertEquals("#ffffff", rootToken(light, "-t-bg"));
+        Assertions.assertEquals("#ffffff", rootToken(light, "-t-canvas"));
+        Assertions.assertEquals("#f7f5f1", rootToken(light, "-t-bg"),
+            "Light content is warm paper, not blinding white");
+        Assertions.assertNotEquals(rootToken(light, "-t-canvas"),
+            rootToken(light, "-t-bg"), "Light chrome and content must be distinguishable");
+        Assertions.assertNotEquals(rootToken(light, "-t-chrome"),
+            rootToken(light, "-t-bg"), "Light chrome and content must be distinguishable");
+        Assertions.assertNotEquals(rootToken(dark, "-t-panel"),
+            rootToken(dark, "-t-bg"), "Dark raised surfaces must be layered above the canvas");
 
         String darkForeground = rootToken(dark, "-t-strong-foreground");
         String darkSurface = rootToken(dark, "-t-nav-selected");
@@ -341,7 +396,7 @@ public class ThemeStylesTest {
     @Test
     public void popupsDialogsAndSelectedRowsUseReadableThemeTokens() throws IOException {
         for (String stylesheet : new String[] {read(BASE_CSS), lightStylesheet()}) {
-            Assertions.assertEquals("-t-panel", declaration(rule(stylesheet,
+            Assertions.assertEquals("-t-dialog", declaration(rule(stylesheet,
                 ".dialog-pane"), "-fx-background-color"));
             Assertions.assertEquals("-t-border", declaration(rule(stylesheet,
                 ".dialog-pane"), "-fx-border-color"));
@@ -360,6 +415,32 @@ public class ThemeStylesTest {
             Assertions.assertTrue(contrastRatio(rootToken(stylesheet, "-t-text"),
                 rootToken(stylesheet, "-t-accent-soft")) >= 4.5,
                 "Selected table rows must preserve readable text in both themes");
+        }
+    }
+
+    @Test
+    public void semanticTokensAreCompleteInBothThemes() throws IOException {
+        String base = read(BASE_CSS);
+        String light = read(LIGHT_CSS);
+        for (int index = 0; index < REQUIRED_TOKENS.length; index++) {
+            String name = REQUIRED_TOKENS[index];
+            Assertions.assertTrue(Pattern.compile("(?m)^\\s*" + Pattern.quote(name) + "\\s*:")
+                .matcher(base).find(), "Dark theme is missing token " + name);
+            Assertions.assertTrue(Pattern.compile("(?m)^\\s*" + Pattern.quote(name) + "\\s*:")
+                .matcher(light).find(), "Light theme must override token " + name);
+        }
+
+        Matcher referenced = Pattern.compile("-t-[a-z0-9-]+").matcher(base);
+        List<String> seen = new ArrayList<String>();
+        String lightRoot = latestRoot(light);
+        while (referenced.find()) {
+            String name = referenced.group();
+            if (!seen.contains(name)) {
+                seen.add(name);
+                Assertions.assertTrue(Pattern.compile("(?m)^\\s*" + Pattern.quote(name)
+                    + "\\s*:").matcher(lightRoot).find(),
+                    "Light theme does not define referenced token " + name);
+            }
         }
     }
 
@@ -407,7 +488,7 @@ public class ThemeStylesTest {
     }
 
     @Test
-    public void themePaletteUsesOnlyNeutralOrWarmColors() throws IOException {
+    public void themePaletteStaysNeutralOrWarm() throws IOException {
         for (Path stylesheet : new Path[] {BASE_CSS, LIGHT_CSS}) {
             Matcher colors = Pattern.compile("#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?")
                 .matcher(read(stylesheet));
@@ -416,10 +497,23 @@ public class ThemeStylesTest {
                 int red = Integer.parseInt(color.substring(0, 2), 16);
                 int green = Integer.parseInt(color.substring(2, 4), 16);
                 int blue = Integer.parseInt(color.substring(4, 6), 16);
-                Assertions.assertTrue(red >= green && green >= blue,
-                    "Color must remain neutral or warm: #" + color);
+                boolean warm = red >= green && green >= blue;
+                int spread = Math.max(red, Math.max(green, blue))
+                    - Math.min(red, Math.min(green, blue));
+                boolean neutral = spread <= NEUTRAL_SPREAD;
+                Assertions.assertTrue(warm || neutral,
+                    "Color must stay neutral or warm (spread " + spread + "): #" + color);
             }
         }
+    }
+
+    private static String latestRoot(String css) {
+        Matcher root = Pattern.compile("(?s)\\.root\\s*\\{([^}]*)\\}").matcher(css);
+        String latest = null;
+        while (root.find()) {
+            latest = root.group(1);
+        }
+        return latest == null ? "" : latest;
     }
 
     private static String read(Path path) throws IOException {
@@ -427,11 +521,7 @@ public class ThemeStylesTest {
     }
 
     private static String rootToken(String css, String name) {
-        Matcher root = Pattern.compile("(?s)\\.root\\s*\\{([^}]*)\\}").matcher(css);
-        String latestRoot = null;
-        while (root.find()) {
-            latestRoot = root.group(1);
-        }
+        String latestRoot = latestRoot(css);
         Assertions.assertNotNull(latestRoot, "Theme stylesheet must define a root block");
         return declaration(latestRoot, name);
     }
@@ -452,8 +542,8 @@ public class ThemeStylesTest {
         Matcher rules = Pattern.compile("(?s)([^{}]+)\\{([^{}]*)\\}").matcher(source);
         while (rules.find()) {
             String[] selectors = rules.group(1).split(",");
-            for (String candidate : selectors) {
-                if (candidate.trim().equals(selector)) {
+            for (int index = 0; index < selectors.length; index++) {
+                if (selectors[index].trim().equals(selector)) {
                     return rules.group(2);
                 }
             }

@@ -1,35 +1,80 @@
+/*
+ * TetherOlide design system - light theme.
+ *
+ * The light theme is a deliberate palette, not an inversion of the dark one:
+ * warm paper content, white raised surfaces, and a grey chrome band that
+ * separates navigation from the workspace. Only tokens are overridden; every
+ * component rule lives in app.css.
+ */
 .root {
     -fx-base: #ffffff;
     -fx-background: #ffffff;
     -fx-text-fill: #1a1a1a;
-    -fx-control-inner-background: #f4f4f4;
+    -fx-control-inner-background: #ffffff;
     -fx-accent: #8c6a32;
-    -fx-selection-bar-text: #ffffff;
     -fx-focus-color: #8c6a32;
     -fx-faint-focus-color: #8c6a3233;
+    -fx-selection-bar: #8c6a32;
+    -fx-selection-bar-text: #ffffff;
+    -fx-selection-bar-non-focused: #e2ded7;
+    -fx-outer-border: #d0ccc4;
+    -fx-inner-border: #e2ded7;
+    -fx-body-color: #ededed;
+    -fx-text-base-color: #1a1a1a;
+    -fx-text-background-color: #1a1a1a;
+    -fx-text-inner-color: #1a1a1a;
+    -fx-mark-color: #ffffff;
+    -fx-mark-highlight-color: transparent;
+    -fx-shadow-highlight-color: transparent;
+    -fx-hover-base: #e6e3dd;
+    -fx-pressed-base: #f0e9db;
 
-    -t-bg: #ffffff;
+    /* Surfaces */
+    -t-canvas: #ffffff;
+    -t-bg: #f7f5f1;
+    -t-chrome: #ece9e3;
     -t-panel: #ffffff;
     -t-surface: #f5f5f5;
     -t-elevated: #ededed;
-    -t-border: #d5d5d5;
+    -t-input-bg: #ffffff;
+    -t-dialog: #ffffff;
+    -t-hover: #e6e3dd;
+
+    /* Lines */
+    -t-border: #d0ccc4;
+    -t-separator: #e2ded7;
+
+    /* Text */
     -t-text: #1a1a1a;
+    -t-text-secondary: #3f3b35;
     -t-muted: #686868;
     -t-disabled: #707070;
+
+    /* Brand and interaction */
     -t-accent: #8c6a32;
+    -t-accent-hover: #735426;
     -t-accent-strong: #735426;
+    -t-accent-soft: #f0e9db;
     -t-strong-foreground: #ffffff;
-    -t-accent-soft: #ededed;
+    -t-selection-bg: #8c6a32;
+    -t-selection-fg: #ffffff;
+    -t-focus: #8c6a32;
+
+    /* Status */
+    -t-error: #993a2b;
+    -t-warning: #7a5410;
+    -t-success: #5d5a1e;
+
+    /* Component aliases kept for the workspace views */
     -t-action: #1a1a1a;
     -t-action-hover: #333333;
     -t-nav-selected: #1a1a1a;
     -t-library-selected: #1a1a1a;
     -t-library-selected-foreground: #ffffff;
     -t-message-user: #f1f1f1;
-    -t-approval-surface: #ededed;
-    -t-row-alternate: #fafafa;
+    -t-approval-surface: #f4ecda;
+    -t-row-alternate: #fafaf8;
     -t-positive: #6f612f;
     -t-danger: #8a3a2e;
-    -t-focus: #8c6a32;
     -t-shadow: #00000012;
 }

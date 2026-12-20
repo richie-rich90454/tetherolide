@@ -10,10 +10,14 @@ public final class UiSchedulerTest {
     @Test
     public void platformSchedulerDropsWorkWithoutAToolkit() {
         CountingTask task = new CountingTask();
+        // Another test in the same JVM may already have started the toolkit.
+        boolean running = ToolkitLifecycle.isRunning();
         // On Linux Platform.runLater blocks waiting for startup, so this must return quickly.
         Assertions.assertTimeoutPreemptively(Duration.ofSeconds(5),
             new RunScheduler(UiScheduler.platform(), task));
-        Assertions.assertEquals(0, task.runs);
+        if (!running) {
+            Assertions.assertEquals(0, task.runs);
+        }
     }
 
     private static final class CountingTask implements Runnable {
