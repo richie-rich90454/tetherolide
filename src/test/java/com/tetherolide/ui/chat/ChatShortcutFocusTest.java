@@ -10,14 +10,15 @@ public class ChatShortcutFocusTest {
 
     @Test
     public void sendIgnoresPlainTextFieldsButNotTheComposer() {
-        assertFalse(ChatView.sendShortcutAllowed(true, false));
-        assertTrue(ChatView.sendShortcutAllowed(true, true));
-        assertTrue(ChatView.sendShortcutAllowed(false, false));
+        assertFalse(ChatShortcuts.sendAllowed(ChatShortcuts.ShortcutFocus.TEXT_INPUT));
+        assertTrue(ChatShortcuts.sendAllowed(ChatShortcuts.ShortcutFocus.COMPOSER));
+        assertTrue(ChatShortcuts.sendAllowed(ChatShortcuts.ShortcutFocus.ELSEWHERE));
     }
 
     @Test
     public void cancelDefersOnlyToTheComposer() {
-        assertFalse(ChatView.cancelShortcutApplies(true));
-        assertTrue(ChatView.cancelShortcutApplies(false));
+        assertFalse(ChatShortcuts.cancelApplies(ChatShortcuts.ShortcutFocus.COMPOSER));
+        assertTrue(ChatShortcuts.cancelApplies(ChatShortcuts.ShortcutFocus.TEXT_INPUT));
+        assertTrue(ChatShortcuts.cancelApplies(ChatShortcuts.ShortcutFocus.ELSEWHERE));
     }
 }

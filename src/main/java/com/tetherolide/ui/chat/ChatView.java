@@ -44,8 +44,6 @@ import com.tetherolide.tool.ToolRegistry;
 import com.tetherolide.token.adapters.TokenizerAdapter;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
-import javafx.beans.value.ChangeListener;
-import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
@@ -56,7 +54,6 @@ import javafx.geometry.Pos;
 import javafx.geometry.Side;
 import javafx.scene.Node;
 import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
@@ -74,7 +71,6 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.control.TextInputControl;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
@@ -84,8 +80,6 @@ import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.DragEvent;
 import javafx.scene.input.Dragboard;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -115,14 +109,16 @@ public class ChatView extends ChatStreaming {
 
     final MenuItem regenerateItem = new MenuItem("Regenerate last answer");
     final MenuItem importItem = new MenuItem("Import conversation (JSON)");
+    private final ChatShortcuts shortcuts;
 
     @SuppressWarnings("this-escape")
     public ChatView(AppState stateValue) {
         this.state = stateValue;
         this.exporter = state.getConversationExporter();
         this.flags = state.getConversationFlags();
+        this.shortcuts = new ChatShortcuts(this);
         configureSearchAndFilters();
-        configureComposer();
+        shortcuts.configureComposer();
         configureTagAndThreadSearch();
         configureButtons();
         configureMenuActions();
@@ -154,69 +150,17 @@ public class ChatView extends ChatStreaming {
         submitBackground(new InitialLoad());
     }
 
-    /** Whether the scene-level send shortcut should act for the focused control. */
-    static boolean sendShortcutAllowed(boolean inTextInput, boolean inComposer) {
-        return !inTextInput || inComposer;
-    }
-
-    /** Whether the scene-level cancel shortcut should act for the focused control. */
-    static boolean cancelShortcutApplies(boolean inComposer) {
-        return !inComposer;
-    }
-
     /**
      * Ctrl/Cmd+Enter from anywhere in the chat: text fields keep the key except the
      * composer, which already handles it. Returns true when the event was handled.
      */
     public boolean handleSendShortcut() {
-        Scene scene = rootPane == null ? null : rootPane.getScene();
-        Node owner = scene == null ? null : scene.getFocusOwner();
-        boolean inTextInput = owner instanceof TextInputControl;
-        boolean inComposer = owner == composer;
-        if (!sendShortcutAllowed(inTextInput, inComposer)) {
-            return false;
-        }
-        send();
-        return true;
+        return shortcuts.handleSend();
     }
 
     /** Escape from anywhere in the chat. The composer keeps its own handler. */
     public boolean handleCancelShortcut() {
-        Scene scene = rootPane == null ? null : rootPane.getScene();
-        Node owner = scene == null ? null : scene.getFocusOwner();
-        if (!cancelShortcutApplies(owner == composer)) {
-            return false;
-        }
-        cancel();
-        return true;
-    }
-
-    private void configureComposer() {
-        composer.getStyleClass().add("composer-input");
-        composer.setWrapText(true);
-        composer.setPromptText("Message Tetherolide. Ctrl+Enter sends; Escape stops.");
-        composer.setAccessibleText("Message composer");
-        composer.setPrefRowCount(3);
-        composer.setOnKeyPressed(new ComposerKeyHandler());
-        accountBox.getSelectionModel().selectedIndexProperty()
-            .addListener(new AccountSelectionListener());
-        accountBox.setAccessibleText("Provider account");
-        modelBox.getSelectionModel().selectedIndexProperty()
-            .addListener(new ModelSelectionListener());
-        modelBox.setAccessibleText("Model");
-        workspaceTools.setTooltip(new Tooltip(
-            "Allow this model to request native workspace tools. Unknown model support must be enabled here."));
-        workspaceTools.getStyleClass().add("workspace-tool-toggle");
-        workspaceTools.setAccessibleText("Enable workspace tools");
-        workspaceTools.setDisable(true);
-        presetBox.setPromptText("Preset");
-        presetBox.setAccessibleText("Prompt preset");
-        presetBox.getSelectionModel().selectedIndexProperty()
-            .addListener(new PresetSelectionListener());
-        templateBox.setPromptText("Template");
-        templateBox.setAccessibleText("Prompt template");
-        templateBox.getSelectionModel().selectedIndexProperty()
-            .addListener(new TemplateSelectionListener());
+        return shortcuts.handleCancel();
     }
 
     private void configureTagAndThreadSearch() {
@@ -363,7 +307,7 @@ public class ChatView extends ChatStreaming {
         return composerWrapper;
     }
 
-    private void updateToolAvailability() {
+    void updateToolAvailability() {
         int index = modelBox.getSelectionModel().getSelectedIndex();
         ModelCapabilities capabilities = null;
         if (index >= 0 && index < modelList.size()) {
@@ -440,7 +384,7 @@ public class ChatView extends ChatStreaming {
         }
     }
 
-    private void send() {
+    void send() {
         String text = composer.getText().trim();
         if (activeListener != null && !activeListener.isComplete()) {
             // The draft stays in the composer; Stop or Escape ends the current response.
@@ -543,7 +487,7 @@ public class ChatView extends ChatStreaming {
             pendingToolsSupported, appliedSystemInstruction));
     }
 
-    private void cancel() {
+    void cancel() {
         boolean wasStreaming = activeListener != null && !streamFinalized;
         InferenceHandle handle = activeHandle;
         if (handle != null && !handle.isDone()) {
@@ -951,42 +895,6 @@ public class ChatView extends ChatStreaming {
     private class MoreMenuOpening implements EventHandler<Event> {
         public void handle(Event event) {
             refreshMoreMenu();
-        }
-    }
-
-    private class ComposerKeyHandler implements EventHandler<KeyEvent> {
-        public void handle(KeyEvent event) {
-            if (event.getCode() == KeyCode.ENTER
-                    && (event.isControlDown() || event.isMetaDown())) {
-                send();
-                event.consume();
-            } else if (event.getCode() == KeyCode.ESCAPE) {
-                cancel();
-                event.consume();
-            }
-        }
-    }
-
-    private class AccountSelectionListener implements ChangeListener<Number> {
-        public void changed(ObservableValue<? extends Number> source,
-                            Number oldValue, Number newValue) {
-            if (newValue == null) {
-                return;
-            }
-            int index = newValue.intValue();
-            if (index >= 0 && index < accountList.size()) {
-                loadingModels = true;
-                updateSendAvailability();
-                Ui.setStatus(statusLine, "Loading models...");
-                submitBackground(new LoadModels(accountList.get(index)));
-            }
-        }
-    }
-
-    private class ModelSelectionListener implements ChangeListener<Number> {
-        public void changed(ObservableValue<? extends Number> source,
-                            Number oldValue, Number newValue) {
-            updateToolAvailability();
         }
     }
 
