@@ -101,6 +101,8 @@ public class InteractionHarnessTest {
         assumeTrue(toolkitFailure.length() == 0,
             "JavaFX toolkit cannot start in this environment: " + toolkitFailure);
         toolkitAvailable = true;
+        // The scheduler must know a toolkit is running for background UI updates to land.
+        com.tetherolide.ui.ToolkitLifecycle.markRunning();
         runFx(new InstallErrorHandler());
     }
 

@@ -51,6 +51,7 @@ public class TetherolideApp extends Application {
     }
 
     public void start(Stage stage) {
+        com.tetherolide.ui.ToolkitLifecycle.markRunning();
         try (java.io.InputStream fontStream = getClass().getResourceAsStream(
                 "/fonts/NotoSans-Variable.ttf")) {
             if (fontStream == null || Font.loadFont(fontStream, 13) == null) {

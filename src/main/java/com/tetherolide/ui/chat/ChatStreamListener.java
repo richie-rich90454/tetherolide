@@ -3,6 +3,7 @@ package com.tetherolide.ui.chat;
 import com.tetherolide.domain.TokenUsage;
 import com.tetherolide.provider.InferenceChunk;
 import com.tetherolide.provider.StreamListener;
+import com.tetherolide.ui.UiScheduler;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Coalesces stream deltas into one UI update at a time. */
@@ -13,6 +14,7 @@ public class ChatStreamListener implements StreamListener {
     private final StringBuilder text = new StringBuilder();
     private final AtomicBoolean updatePending = new AtomicBoolean(false);
     private final Runnable updateCallback;
+    private final UiScheduler scheduler;
     private volatile TokenUsage usage;
     private volatile String error;
     private volatile String finishReason;
@@ -21,7 +23,13 @@ public class ChatStreamListener implements StreamListener {
     private int deliveredLength;
 
     public ChatStreamListener(Runnable updateCallbackValue) {
+        this(updateCallbackValue, UiScheduler.platform());
+    }
+
+    /** Tests pass a scheduler that runs inline because no toolkit is started. */
+    public ChatStreamListener(Runnable updateCallbackValue, UiScheduler schedulerValue) {
         this.updateCallback = updateCallbackValue;
+        this.scheduler = schedulerValue;
     }
 
     public void onChunk(InferenceChunk chunk) {
@@ -86,7 +94,7 @@ public class ChatStreamListener implements StreamListener {
 
     private void requestUpdate() {
         if (updatePending.compareAndSet(false, true)) {
-            javafx.application.Platform.runLater(updateCallback);
+            scheduler.run(updateCallback);
         }
     }
 

@@ -11,7 +11,7 @@ public class ChatStreamListenerTest {
 
     @Test
     public void consumeNewTextReturnsOnlyUnpublishedDeltas() {
-        ChatStreamListener listener = new ChatStreamListener(new NoOpCallback());
+        ChatStreamListener listener = new ChatStreamListener(new NoOpCallback(), new InlineScheduler());
         deliver(listener, "hello ");
         Assertions.assertEquals("hello ", listener.consumeNewText());
         Assertions.assertEquals("", listener.consumeNewText());
@@ -22,7 +22,7 @@ public class ChatStreamListenerTest {
 
     @Test
     public void consumedDeltasConcatenateToTheFinalText() {
-        ChatStreamListener listener = new ChatStreamListener(new NoOpCallback());
+        ChatStreamListener listener = new ChatStreamListener(new NoOpCallback(), new InlineScheduler());
         StringBuilder seen = new StringBuilder();
         for (int index = 0; index < 500; index++) {
             deliver(listener, "ab");
@@ -34,7 +34,7 @@ public class ChatStreamListenerTest {
 
     @Test
     public void capIsAppliedAcrossDeltasAndConsumption() {
-        ChatStreamListener listener = new ChatStreamListener(new NoOpCallback());
+        ChatStreamListener listener = new ChatStreamListener(new NoOpCallback(), new InlineScheduler());
         deliver(listener, repeat("a", CAP - 2));
         Assertions.assertEquals(CAP - 2, listener.consumeNewText().length());
         deliver(listener, "bcdef");
@@ -63,8 +63,16 @@ public class ChatStreamListenerTest {
         return builder.toString();
     }
 
+    /** Runs UI work inline because unit tests start no toolkit. */
+    private static class InlineScheduler implements com.tetherolide.ui.UiScheduler {
+        public void run(Runnable task) {
+            task.run();
+        }
+    }
+
     private static class NoOpCallback implements Runnable {
         public void run() {
         }
     }
 }
+
