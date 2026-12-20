@@ -347,6 +347,75 @@ do not control (metaspace, code cache and DLL mappings); a different JDK or Java
 native build, GPU driver, DPI scaling or Windows build could move it, but nothing
 in the tested option set did.
 
+## Warm-idle RSS optimization round 2 (2026-12-20)
+
+Environment: same host as the 2026-12-19 section, Windows 11 x86_64, Oracle JDK
+25.0.1+8-LTS-27, JavaFX 25.0.5.1 bundled in the jlink runtime, packaged image
+`target/dist/Tetherolide`.
+
+Method: `scripts/benchmark/gui-memory.ps1` now samples `PrivateMemorySize64`
+next to `WorkingSet64`. The working set can be trimmed, so an option that lowers
+RSS while raising private committed bytes has not reduced the footprint; it has
+paged memory out. Every row is 5 runs x 5 samples after a 15 s warm-up on a fresh
+data directory. Variants were applied by rewriting the cfg of a temporary image
+copy. Baseline was re-measured on the unchanged image with the same script.
+
+| Variant | Heap used min / median / max (MiB) | RSS min / median / max (MiB) | Private min / median / max (MiB) | Verdict |
+|---|---:|---:|---:|---|
+| Baseline (shipped options) | 41.9 / 41.9 / 43.4 | 186.6 / 187.4 / 188.2 | 158.5 / 160.1 / 165.2 | reference |
+| `-XX:ActiveProcessorCount=1` | 41.8 / 41.8 / 49.7 | 185.3 / 187.4 / 243.7 | not sampled | no change; one outlier run |
+| `-XX:ReservedCodeCacheSize=32m` | 41.5 / 42.4 / 42.6 | 179.3 / 180.4 / 188.0 | 158.4 / 191.0 / 205.0 | RSS only: private bytes up, committed heap 54-99.6 |
+| `-XX:MaxDirectMemorySize=16m` | 40.8 / 40.8 / 41.2 | 171.0 / 171.7 / 179.1 | 187.2 / 190.1 / 197.9 | RSS only: private +30 MiB, committed heap 99.5 |
+| `-XX:TieredStopAtLevel=1` | 41.4 / 41.7 / 41.9 | 171.4 / 172.0 / 188.4 | 147.2 / 148.4 / 165.0 | real: working set and private both down |
+| `-Dprism.lcdtext=false` | 41.8 / 41.9 / 41.9 | 185.8 / 187.2 / 187.7 | not sampled | no change |
+| `-XX:MetaspaceSize=32m` | 41.8 / 41.8 / 41.9 | 187.2 / 188.2 / 189.1 | not sampled | no change (slightly worse) |
+| Best combination: `TieredStopAtLevel=1` + `ActiveProcessorCount=1` | 41.3 / 41.7 / 41.7 | 171.1 / 171.4 / 173.0 | 147.1 / 147.7 / 148.9 | same as tiered alone |
+
+The code-cache and direct-memory rows explain the earlier "best candidates moved
+RSS by less than 1 MiB" reading: with these options the committed heap and private
+bytes grow by 25-45 MiB while the working set shrinks, so the RSS drop is page
+trimming, not a smaller process. Only `TieredStopAtLevel=1` reduces committed
+memory (private bytes -11.7 MiB, heap committed unchanged at 55.3 MiB). It is now
+shipped, and `ActiveProcessorCount=1` was not added because it adds nothing on top.
+
+Rebuilt image, 5 runs with the shipped configuration
+(`... -XX:ActiveProcessorCount=2 -Xss512k -XX:TieredStopAtLevel=1 -Dprism.order=sw`):
+
+| Metric | min | median | max |
+|---|---:|---:|---:|
+| Heap used (MiB) | 41.7 | 41.7 | 41.9 |
+| Heap committed (MiB) | 55.3 | 55.3 | 55.3 |
+| JVM child RSS (MiB) | 171.7 | 171.9 | 188.7 |
+| Private bytes (MiB) | 148.0 | 148.7 | 165.0 |
+
+Three of the five runs read 171.7-171.9 MiB and two read 188.5-188.7 MiB. The
+high runs have about 17 MiB more private memory with identical heap figures,
+class count (6630 classes) and thread structure (window shown, same JavaFX and
+render threads), so the residual is run-dependent native memory that is not yet
+identified. The median is below 180 MiB with an 8.1 MiB margin; the worst run is
+not.
+
+Baseline NMT breakdown (30 s, `-XX:NativeMemoryTracking=summary`, which adds
+about 2 MiB itself), for what dominates: total committed 141.9 MiB = Java heap
+57.7, class metadata 34.2 (34.0 used by 6623 classes), class space 4.3, code
+17.7, thread stacks 1.9, malloc `Other` 17.7, symbols 6.5.
+
+CDS: the jlink runtime contains no `classes.jsa`, so the default `-Xshare:auto`
+does nothing today. Generating one (`runtime/bin/java -Xshare:dump`) measured
+185.8-186.4 MiB working set against 188.8 MiB without (one 230.8 outlier) and
+about 161 against 162 MiB private: at most about 3 MiB, which does not justify
+adding archive generation to packaging.
+
+View cache: not re-run. The 2026-12-19 probe already showed that bound 1 does not
+lower RSS when the cache is actually filled, and warm idle shows only Chat, so
+the bound of 3 is never reached at idle. It stays at 3.
+
+Conclusion: one option was applied (`-XX:TieredStopAtLevel=1`); all other tested
+options were neutral or traded RSS for paged-out private memory. The 180 MiB
+target is met on the median and not in every run. The trade-off of C1-only
+compilation is capped peak throughput; startup and window creation are
+unaffected, but UI responsiveness under heavy views was not measured here.
+
 ## Executor runtime comparison: platform threads vs virtual threads (2026-12-19)
 
 FULL_PLAN 4.5 adopts a newer runtime implementation only when a benchmark shows an

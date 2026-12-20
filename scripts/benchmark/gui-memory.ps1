@@ -274,6 +274,7 @@ Write-Host "[gui] runs: $Runs, warm-up: ${WarmupSeconds}s, window: $windowDescri
 $allUsed = New-Object 'System.Collections.Generic.List[long]'
 $allCommitted = New-Object 'System.Collections.Generic.List[long]'
 $allRss = New-Object 'System.Collections.Generic.List[long]'
+$allPrivate = New-Object 'System.Collections.Generic.List[long]'
 
 $savedPassphrase = $env:TETHEROLIDE_DB_PASSPHRASE
 try {
@@ -327,20 +328,27 @@ try {
             $heapUsed = New-Object 'System.Collections.Generic.List[long]'
             $heapCommitted = New-Object 'System.Collections.Generic.List[long]'
             $rssValues = New-Object 'System.Collections.Generic.List[long]'
+            $privateValues = New-Object 'System.Collections.Generic.List[long]'
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
             for ($sample = 1; $sample -le $sampleCount; $sample++) {
                 if ($deadline.Elapsed.TotalSeconds -ge $TimeoutSeconds) { throw "Hard timeout reached during sampling." }
                 if ($process.HasExited) { throw "Launcher exited during sampling (code $($process.ExitCode))." }
                 $heap = Get-HeapSample -JcmdPath $jcmd -ProcessId $jvmPid
-                $rss = [int64](Get-Process -Id $jvmPid).WorkingSet64
+                $processInfo = Get-Process -Id $jvmPid
+                $rss = [int64]$processInfo.WorkingSet64
+                # Working set can be trimmed, so the private committed bytes are
+                # sampled too; an option that only lowers RSS by paging is not a win.
+                $private = [int64]$processInfo.PrivateMemorySize64
                 $heapUsed.Add($heap.UsedKiB)
                 $heapCommitted.Add($heap.CommittedKiB)
                 $rssValues.Add($rss)
+                $privateValues.Add($private)
                 $allUsed.Add($heap.UsedKiB)
                 $allCommitted.Add($heap.CommittedKiB)
                 $allRss.Add($rss)
-                Write-Host ("[gui] sample {0:D2}/{1:D2} heap_used_mib={2} heap_committed_mib={3} rss_mib={4}" -f `
-                    $sample, $sampleCount, (Format-Mib ($heap.UsedKiB * 1KB)), (Format-Mib ($heap.CommittedKiB * 1KB)), (Format-Mib $rss))
+                $allPrivate.Add($private)
+                Write-Host ("[gui] sample {0:D2}/{1:D2} heap_used_mib={2} heap_committed_mib={3} rss_mib={4} private_mib={5}" -f `
+                    $sample, $sampleCount, (Format-Mib ($heap.UsedKiB * 1KB)), (Format-Mib ($heap.CommittedKiB * 1KB)), (Format-Mib $rss), (Format-Mib $private))
                 if ($sample -lt $sampleCount) {
                     $remaining = ($sample * $IntervalSeconds) - $clock.Elapsed.TotalSeconds
                     if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Ceiling($remaining * 1000)) }
@@ -350,13 +358,16 @@ try {
             $usedArray = $heapUsed.ToArray()
             $committedArray = $heapCommitted.ToArray()
             $rssArray = $rssValues.ToArray()
+            $privateArray = $privateValues.ToArray()
             $usedStats = $usedArray | Measure-Object -Minimum -Maximum
             $committedStats = $committedArray | Measure-Object -Minimum -Maximum
             $rssStats = $rssArray | Measure-Object -Minimum -Maximum
-            $runLine = ("run={0} heap_used_mib min={1} median={2} max={3} heap_committed_mib min={4} median={5} max={6} rss_mib min={7} median={8} max={9}" -f `
+            $privateStats = $privateArray | Measure-Object -Minimum -Maximum
+            $runLine = ("run={0} heap_used_mib min={1} median={2} max={3} heap_committed_mib min={4} median={5} max={6} rss_mib min={7} median={8} max={9} private_mib min={10} median={11} max={12}" -f `
                 $run, (Format-Mib ($usedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $usedArray) * 1KB)), (Format-Mib ($usedStats.Maximum * 1KB)),
                 (Format-Mib ($committedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $committedArray) * 1KB)), (Format-Mib ($committedStats.Maximum * 1KB)),
-                (Format-Mib $rssStats.Minimum), (Format-Mib (Get-Median $rssArray)), (Format-Mib $rssStats.Maximum))
+                (Format-Mib $rssStats.Minimum), (Format-Mib (Get-Median $rssArray)), (Format-Mib $rssStats.Maximum),
+                (Format-Mib $privateStats.Minimum), (Format-Mib (Get-Median $privateArray)), (Format-Mib $privateStats.Maximum))
             Write-Host "[gui] $runLine"
 
             if ($NativeMemory) {
@@ -378,13 +389,16 @@ try {
     $usedArray = $allUsed.ToArray()
     $committedArray = $allCommitted.ToArray()
     $rssArray = $allRss.ToArray()
+    $privateArray = $allPrivate.ToArray()
     $usedStats = $usedArray | Measure-Object -Minimum -Maximum
     $committedStats = $committedArray | Measure-Object -Minimum -Maximum
     $rssStats = $rssArray | Measure-Object -Minimum -Maximum
-    Write-Host ("[gui] overall runs={0} samples={1} heap_used_mib min={2} median={3} max={4} heap_committed_mib min={5} median={6} max={7} rss_mib min={8} median={9} max={10}" -f `
+    $privateStats = $privateArray | Measure-Object -Minimum -Maximum
+    Write-Host ("[gui] overall runs={0} samples={1} heap_used_mib min={2} median={3} max={4} heap_committed_mib min={5} median={6} max={7} rss_mib min={8} median={9} max={10} private_mib min={11} median={12} max={13}" -f `
         $Runs, $usedArray.Count, (Format-Mib ($usedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $usedArray) * 1KB)), (Format-Mib ($usedStats.Maximum * 1KB)),
         (Format-Mib ($committedStats.Minimum * 1KB)), (Format-Mib ((Get-Median $committedArray) * 1KB)), (Format-Mib ($committedStats.Maximum * 1KB)),
-        (Format-Mib $rssStats.Minimum), (Format-Mib (Get-Median $rssArray)), (Format-Mib $rssStats.Maximum))
+        (Format-Mib $rssStats.Minimum), (Format-Mib (Get-Median $rssArray)), (Format-Mib $rssStats.Maximum),
+        (Format-Mib $privateStats.Minimum), (Format-Mib (Get-Median $privateArray)), (Format-Mib $privateStats.Maximum))
 } finally {
     if ($null -eq $savedPassphrase) { Remove-Item Env:TETHEROLIDE_DB_PASSPHRASE -ErrorAction SilentlyContinue }
     else { $env:TETHEROLIDE_DB_PASSPHRASE = $savedPassphrase }

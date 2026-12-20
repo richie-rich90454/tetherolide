@@ -122,6 +122,9 @@ $javaOptions += @("--java-options", "-XX:MaxMetaspaceSize=96m")
 $javaOptions += @("--java-options", "-XX:ReservedCodeCacheSize=64m")
 $javaOptions += @("--java-options", "-XX:ActiveProcessorCount=2")
 $javaOptions += @("--java-options", "-Xss512k")
+# C1-only compilation trims code cache and compiler native memory; see
+# docs/PERFORMANCE_RESULTS.md for the measured working-set and private-byte drop.
+$javaOptions += @("--java-options", "-XX:TieredStopAtLevel=1")
 $javaOptions += @("--java-options", "-Dprism.order=sw")
 if ($jlinkFeature -ge 24) {
     $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")

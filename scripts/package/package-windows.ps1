@@ -114,6 +114,10 @@ $javaOptions += @("--java-options", "-XX:MaxMetaspaceSize=96m")
 $javaOptions += @("--java-options", "-XX:ReservedCodeCacheSize=64m")
 $javaOptions += @("--java-options", "-XX:ActiveProcessorCount=2")
 $javaOptions += @("--java-options", "-Xss512k")
+# C1-only compilation trims code cache and compiler native memory: warm idle
+# dropped from 187.4 to 172.0 MiB working set and 160.1 to 148.4 MiB private
+# bytes in scripts/benchmark/gui-memory.ps1. Trade-off: no C2 peak throughput.
+$javaOptions += @("--java-options", "-XX:TieredStopAtLevel=1")
 $javaOptions += @("--java-options", "-Dprism.order=sw")
 if ($jlinkFeature -ge 24) {
     $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")
