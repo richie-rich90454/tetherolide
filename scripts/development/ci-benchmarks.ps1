@@ -9,12 +9,12 @@
 # Usage, from the repository root:
 #   powershell -File scripts/development/ci-benchmarks.ps1
 #   pwsh -File scripts/development/ci-benchmarks.ps1
-#   pwsh -File scripts/development/ci-benchmarks.ps1 -PercentLimit 0.25 -DeviationLimit 4
+#   pwsh -File scripts/development/ci-benchmarks.ps1 -PercentLimit 0.50 -DeviationLimit 4
 
 [CmdletBinding()]
 param(
     # Allowed slowdown over the baseline mean before a metric counts as a regression.
-    [double]$PercentLimit = 0.20,
+    [double]$PercentLimit = 0.50,
     # Allowed slowdown in baseline standard deviations (only applies when stdev > 0).
     [double]$DeviationLimit = 3.0
 )

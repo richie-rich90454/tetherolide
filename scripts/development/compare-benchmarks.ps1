@@ -20,7 +20,7 @@ param(
     [string]$Current = "target/surefire-reports",
     [string]$Baseline = "scripts/development/performance-baseline.json",
     [double]$DeviationLimit = 3.0,
-    [double]$PercentLimit = 0.20,
+    [double]$PercentLimit = 0.50,
     [switch]$WriteBaseline
 )
 

@@ -20,6 +20,7 @@ public class DatabaseBenchmarkTest {
     private static final int PAGE_SIZE = 50;
     private static final int WARM_QUERIES = 20;
     private static final int SAMPLE_COUNT = 5;
+    private static final int APPEND_SAMPLES = 3;
 
     @Test
     public void indexedPaginationAndSearchReturnBoundedCorrectResults() throws Exception {
@@ -149,3 +150,4 @@ public class DatabaseBenchmarkTest {
         return DEFAULT_ROWS;
     }
 }
+

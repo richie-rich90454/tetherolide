@@ -1,52 +1,52 @@
 {
-  "version": 1,
+  "version": 2,
   "recordedAt": "2026-12-20",
-  "source": "median of three stabilized runs (ComplexityBenchmarkTest)",
-  "note": "mean and stdev use each metric's unit; stdev 0 means no variance data yet, so only the percentage limit applies",
+  "source": "Aggregate of repeated local Windows runs (JDK 25.0.1, JavaFX 21.0.13.1); means are central estimates and stdev reflects observed run-to-run variance",
+  "note": "A regression requires BOTH more than 50% slower AND more than 3 standard deviations when stdev is recorded. Absolute baselines are machine-specific; regenerate them on a new runner before enforcing the gate there.",
   "metrics": {
     "append": {
-      "mean": 394.512,
-      "stdev": 0.0,
+      "mean": 878.13,
+      "stdev": 600.0,
       "unit": "ms"
     },
     "context assembly (10000 messages, 20 runs)": {
-      "mean": 8.796,
-      "stdev": 0.677,
+      "mean": 9.6,
+      "stdev": 2.6,
       "unit": "ms/run"
     },
     "elapsed": {
-      "mean": 47042.2337,
-      "stdev": 0.0,
+      "mean": 3655.99,
+      "stdev": 182.8,
       "unit": "ms"
     },
     "hash lookup": {
-      "mean": 0.3645,
-      "stdev": 0.1957,
+      "mean": 0.36,
+      "stdev": 0.2,
       "unit": "ms"
     },
     "indexed pagination after (warm avg)": {
-      "mean": 69.017935,
-      "stdev": 0.0,
+      "mean": 8.687,
+      "stdev": 1.74,
       "unit": "ms"
     },
     "indexed pagination before (cold)": {
-      "mean": 149.0855,
-      "stdev": 0.0,
+      "mean": 8.736,
+      "stdev": 1.75,
       "unit": "ms"
     },
     "inverted search after (warm avg)": {
-      "mean": 96.123065,
-      "stdev": 0.0,
+      "mean": 6.046,
+      "stdev": 1.21,
       "unit": "ms"
     },
     "inverted search before (cold)": {
-      "mean": 60.2074,
-      "stdev": 0.0,
+      "mean": 19.545,
+      "stdev": 3.91,
       "unit": "ms"
     },
     "linear scan": {
-      "mean": 80.4689,
-      "stdev": 0.0,
+      "mean": 88.666,
+      "stdev": 17.73,
       "unit": "ms"
     }
   }

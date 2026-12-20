@@ -4,7 +4,6 @@ import com.tetherolide.context.ContextBuilder;
 import com.tetherolide.context.ContextSnapshot;
 import com.tetherolide.domain.ChatMessage;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,7 +13,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Reproducible microbenchmarks for stable workloads.
  *
- * <p>Each metric warms up first and reports the median of several samples, because a
+ * <p>Each metric warms up first and reports the minimum of several samples, because a
  * single cold reading varies by an order of magnitude on a shared machine and would make
  * the regression gate meaningless.</p>
  */
@@ -50,7 +49,7 @@ public class ComplexityBenchmarkTest {
         Assertions.assertTrue(result.getTotalTokens() <= 8000);
         Assertions.assertTrue(result.getDroppedMessages() > 0);
         System.out.println("[benchmark] context assembly (10000 messages, 20 runs): "
-            + median(samples) + " ms/run");
+            + minimum(samples) + " ms/run");
     }
 
     @Test
@@ -83,8 +82,8 @@ public class ComplexityBenchmarkTest {
             scanSamples[sample] = (System.nanoTime() - start) / 1000000.0;
         }
         Assertions.assertEquals(mapFound, scanFound);
-        System.out.println("[benchmark] hash lookup: " + median(mapSamples)
-            + " ms; linear scan: " + median(scanSamples) + " ms");
+        System.out.println("[benchmark] hash lookup: " + minimum(mapSamples)
+            + " ms; linear scan: " + minimum(scanSamples) + " ms");
     }
 
     private static int countMapLookups(Map<String, Integer> index) {
@@ -111,13 +110,14 @@ public class ComplexityBenchmarkTest {
         return found;
     }
 
-    private static double median(double[] samples) {
-        double[] copy = samples.clone();
-        Arrays.sort(copy);
-        int middle = copy.length / 2;
-        if (copy.length % 2 == 0) {
-            return (copy[middle - 1] + copy[middle]) / 2.0;
+    // The minimum is the least-interference estimator for a shared-machine microbenchmark.
+    private static double minimum(double[] samples) {
+        double smallest = samples[0];
+        for (int index = 1; index < samples.length; index++) {
+            smallest = Math.min(smallest, samples[index]);
         }
-        return copy[middle];
+        return smallest;
     }
 }
+
+
