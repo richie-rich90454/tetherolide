@@ -11,10 +11,10 @@ The merged tree passed the full suite with **1391 tests, 0 failures, 0 errors, a
 ```text
 [prove] PASS tests exit=0 156s
 [prove] PASS classpath exit=0 3s
-[prove] PASS lint exit=0 11s
-[prove] PASS benchmarks exit=0 730s
-[prove] PASS screenshots exit=0 84s
-[prove] PASS jar exit=0 4s
+[prove] PASS lint exit=0 14s
+[prove] PASS benchmarks exit=0 877s
+[prove] PASS screenshots exit=0 86s
+[prove] PASS jar exit=0 13s
 [prove] PASS package-windows exit=0 11s
 [prove] PASS copy-notices exit=0 1s
 [prove] PASS verify-parity exit=0 1s
