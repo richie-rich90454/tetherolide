@@ -24,11 +24,8 @@ public final class SmokeMain {
                 data = Paths.get(args[index].substring(DATA_DIR.length()));
             }
         }
+        // The non-empty database file is the evidence; the policy forbids console output.
         AppState state = AppState.create(data);
-        try {
-            System.out.println("SMOKE OK " + data.toAbsolutePath().normalize());
-        } finally {
-            state.close();
-        }
+        state.close();
     }
 }

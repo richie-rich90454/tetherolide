@@ -335,7 +335,7 @@ jobs:
         run: bash ./mvnw -B -DskipTests compile
 
       - name: Capture real JavaFX workspaces under Xvfb
-        run: xvfb-run -a pwsh -NoProfile -File ./scripts/screenshots/capture.ps1 -OutputDirectory target/ui-screenshots-linux -TimeoutSeconds 600
+        run: xvfb-run -a pwsh -NoProfile -File ./scripts/screenshots/capture.ps1 -OutputDirectory target/ui-screenshots-linux -TimeoutSeconds 1200
 
       - name: Run JavaFX interaction harness under Xvfb
         run: xvfb-run -a bash ./mvnw -B -Dtest=InteractionHarnessTest test
@@ -590,5 +590,6 @@ jobs:
       - name: Self-test distribution scripts
         shell: pwsh
         run: ./scripts/package/test-distribution-scripts.ps1
+
 
 

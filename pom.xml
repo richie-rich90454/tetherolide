@@ -121,6 +121,8 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${surefire.plugin.version}</version>
         <configuration>
+          <!-- Backstop for a hung fork; per-test timeouts are in junit-platform.properties. -->
+          <forkedProcessTimeoutInSeconds>1200</forkedProcessTimeoutInSeconds>
           <systemPropertyVariables>
             <!-- Tests never touch the real OS vault; the passphrase is test-only. -->
             <tetherolide.credential-store>encrypted</tetherolide.credential-store>
