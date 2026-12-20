@@ -42,6 +42,8 @@ def main() -> int:
     parser.add_argument("--output-directory", type=Path)
     parser.add_argument("--vm-option", action="append", default=[])
     parser.add_argument("--main-class", default="com.tetherolide.bootstrap.Launcher")
+    parser.add_argument("--expect-exit", action="store_true",
+                        help="the main class is expected to finish with status 0")
     options = parser.parse_args()
 
     java = options.java.resolve(strict=True)
@@ -112,7 +114,7 @@ def main() -> int:
                     shutil.copy2(report, saved_report)
                     crash_reports.append(saved_report)
 
-    if exit_code is not None:
+    if exit_code is not None and not (options.expect_exit and exit_code == 0):
         print(f"{options.label} exited during startup with status {exit_code}.", file=sys.stderr)
         print(log, file=sys.stderr)
         for report in crash_reports:
@@ -141,4 +143,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 

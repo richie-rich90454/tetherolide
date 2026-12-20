@@ -21,18 +21,28 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$tests = "ComplexityBenchmarkTest,MemoryBenchmarkTest,DatabaseBenchmarkTest,BudgetProbeTest,MemoryBudgetProbe,StartupBenchmarkTest,AgentThroughputBenchmarkTest,StreamingThroughputBenchmarkTest,ExecutorRuntimeBenchmarkTest,AttachmentProcessingBenchmarkTest,AllocationGcBenchmarkTest,OverheadAttributionBenchmarkTest,WarmIdleBenchmarkTest"
+$tests = "ComplexityBenchmarkTest,MemoryBenchmarkTest,DatabaseBenchmarkTest,BudgetProbeTest,StartupBenchmarkTest,AgentThroughputBenchmarkTest,StreamingThroughputBenchmarkTest,ExecutorRuntimeBenchmarkTest,AttachmentProcessingBenchmarkTest,AllocationGcBenchmarkTest,OverheadAttributionBenchmarkTest,WarmIdleBenchmarkTest"
 
-if ($IsWindows -or $env:OS -eq "Windows_NT") {
-    & .\mvnw.cmd -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true" "-Dtetherolide.benchmark.enabled=true"
+function Invoke-MavenTest([string[]]$Arguments) {
+    if ($IsWindows -or $env:OS -eq "Windows_NT") {
+        & .\mvnw.cmd -B test @Arguments
+    }
+    else {
+        # Keep bash as the executable and pass ./mvnw as its argument. A combined
+        # command string is interpreted as one unresolvable command name by pwsh.
+        & bash ./mvnw -B test @Arguments
+    }
+    return $LASTEXITCODE
 }
-else {
-    # Keep bash as the executable and pass ./mvnw as its argument. A combined
-    # command string is interpreted as one unresolvable command name by pwsh.
-    & bash ./mvnw -B test "-Dtest=$tests" "-Dtetherolide.budget.enabled=true" "-Dtetherolide.stress.memory=true" "-Dtetherolide.benchmark.enabled=true"
+
+if ((Invoke-MavenTest @("-Dtest=$tests", "-Dtetherolide.budget.enabled=true", "-Dtetherolide.stress.memory=true", "-Dtetherolide.benchmark.enabled=true")) -ne 0) {
+    throw "Benchmark or budget test failed (see Maven output above)."
 }
-if ($LASTEXITCODE -ne 0) {
-    throw "Benchmark or budget test failed with exit code $LASTEXITCODE (see Maven output above)."
+
+# A fixed heap keeps H2's page cache from scaling with the runner's RAM, so the
+# 20 MiB history budget is measured under the same conditions everywhere.
+if ((Invoke-MavenTest @("-Dtest=MemoryBudgetProbe", "-Dtetherolide.stress.memory=true", "-DargLine=-Xmx384m")) -ne 0) {
+    throw "Memory budget probe failed (see Maven output above)."
 }
 
 Write-Host "All benchmark and budget tests passed."

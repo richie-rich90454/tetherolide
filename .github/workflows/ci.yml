@@ -347,6 +347,7 @@ jobs:
           --classpath-file target/runtime-classpath-17.txt
           --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
           --main-class com.tetherolide.bootstrap.SmokeMain
+          --expect-exit
           --label "${{ matrix.platform }} / JDK 17 / JavaFX 21"
 
       - name: Set up JDK 25
@@ -372,6 +373,7 @@ jobs:
           --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
           --vm-option=--enable-native-access=ALL-UNNAMED
           --main-class com.tetherolide.bootstrap.SmokeMain
+          --expect-exit
           --label "${{ matrix.platform }} / JDK 25 / JavaFX 25"
 
       - name: Upload native startup and crash logs
@@ -539,6 +541,7 @@ jobs:
       - name: Self-test distribution scripts
         shell: pwsh
         run: ./scripts/package/test-distribution-scripts.ps1
+
 
 
 
