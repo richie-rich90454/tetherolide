@@ -115,19 +115,17 @@ public final class CommandPalette {
 
     private void build() {
         overlay.getStyleClass().add("palette-overlay");
-        overlay.setStyle("-fx-background-color: rgba(0, 0, 0, 0.38);");
         overlay.setVisible(false);
         overlay.setManaged(false);
         overlay.setOnMousePressed(new OverlayClickHandler());
 
         panel.getStyleClass().add("palette-panel");
         panel.setMaxWidth(PANEL_WIDTH);
-        panel.setStyle("-fx-background-color: -fx-base; -fx-background-radius: 8; "
-                + "-fx-border-color: -fx-accent; -fx-border-width: 1; -fx-padding: 14;");
         StackPane.setAlignment(panel, Pos.TOP_CENTER);
         StackPane.setMargin(panel, new Insets(72, 24, 24, 24));
 
         field.setPromptText("Type a command, workspace or search text");
+        field.getStyleClass().add("palette-field");
         field.setAccessibleText("Command palette query");
         field.textProperty().addListener(new FilterListener());
         field.setOnKeyPressed(new PaletteKeyHandler());
@@ -136,6 +134,7 @@ public final class CommandPalette {
         status.setText("Type to filter. Enter to open, Esc to close.");
 
         results.setFocusTraversable(false);
+        results.getStyleClass().add("palette-results");
         results.setPrefHeight(340);
         results.setAccessibleText("Command palette results");
         results.setCellFactory(new PaletteCellFactory());
@@ -447,8 +446,8 @@ public final class CommandPalette {
         private final VBox box = new VBox(2, label, detail);
 
         PaletteResultCell() {
-            label.setStyle("-fx-font-weight: bold;");
-            detail.setStyle("-fx-opacity: 0.7; -fx-font-size: 11px;");
+            label.getStyleClass().add("palette-result-title");
+            detail.getStyleClass().add("palette-result-detail");
         }
 
         protected void updateItem(PaletteEntry item, boolean empty) {

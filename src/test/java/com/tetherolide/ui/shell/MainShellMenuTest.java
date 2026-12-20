@@ -9,21 +9,47 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import org.junit.jupiter.api.Test;
 
-/** Source-level guard for the application menu and the retired footer state. */
+/** Source-level guard for the desktop menu bar and the retired footer state. */
 class MainShellMenuTest {
 
     @Test
-    void menusExposeFileViewAndHelp() throws IOException {
+    void menusExposeDesktopSectionsWithMnemonics() throws IOException {
         String source = read("src/main/java/com/tetherolide/ui/shell/MainShell.java");
-        assertTrue(source.contains("new Menu(\"File\")"));
-        assertTrue(source.contains("new Menu(\"View\")"));
-        assertTrue(source.contains("new Menu(\"Help\")"));
-        assertTrue(source.contains("\"New chat\""));
-        assertTrue(source.contains("\"Export...\""));
-        assertTrue(source.contains("\"Import...\""));
-        assertTrue(source.contains("\"Quit\""));
-        assertTrue(source.contains("\"About\""));
-        assertTrue(source.contains("\"Keyboard shortcuts\""));
+        assertTrue(source.contains("new Menu(\"_\" + label)"));
+        assertTrue(source.contains("setMnemonicParsing(true)"));
+        assertTrue(source.contains("menu(\"File\")"));
+        assertTrue(source.contains("menu(\"Edit\")"));
+        assertTrue(source.contains("menu(\"View\")"));
+        assertTrue(source.contains("menu(\"Tools\")"));
+        assertTrue(source.contains("menu(\"Window\")"));
+        assertTrue(source.contains("menu(\"Help\")"));
+    }
+
+    @Test
+    void menusOfferRealCommandsAndAccelerators() throws IOException {
+        String source = read("src/main/java/com/tetherolide/ui/shell/MainShell.java");
+        assertTrue(source.contains("\"New Chat\", \"Shortcut+N\""));
+        assertTrue(source.contains("\"Quit\", \"Shortcut+Q\""));
+        assertTrue(source.contains("\"Command Palette...\", \"Shortcut+K\""));
+        assertTrue(source.contains("\"Refresh View\", \"F5\""));
+        assertTrue(source.contains("\"Full Screen\", \"F11\""));
+        assertTrue(source.contains("\"Export Data...\""));
+        assertTrue(source.contains("\"Import Data...\""));
+        assertTrue(source.contains("\"Check for Updates...\""));
+        assertTrue(source.contains("\"About Tetherolide\""));
+        assertTrue(source.contains("\"Keyboard Shortcuts\""));
+    }
+
+    @Test
+    void viewMenuCarriesCheckedAndRadioState() throws IOException {
+        String source = read("src/main/java/com/tetherolide/ui/shell/MainShell.java");
+        assertTrue(source.contains("new Menu(\"Workspaces\")"));
+        assertTrue(source.contains("new RadioMenuItem(displayName(route))"));
+        assertTrue(source.contains("item.setToggleGroup(routeGroup)"));
+        assertTrue(source.contains("new CheckMenuItem(\"Show Navigation Bar\")"));
+        assertTrue(source.contains("navigationToggle.setSelected(true)"));
+        assertTrue(source.contains(
+            "minimize.disableProperty().bind(root.sceneProperty().isNull())"));
     }
 
     @Test

@@ -45,11 +45,11 @@ public final class NotificationBell {
     public NotificationBell(NotificationCenter centerValue) {
         this.center = centerValue;
         button.setGraphic(bellIcon());
-        button.getStyleClass().add("nav-button");
+        button.getStyleClass().add("icon-button");
         button.setTooltip(new Tooltip("Notifications"));
         button.setOnAction(new OpenHandler());
         FocusSupport.install(button, "Notifications");
-        badge.getStyleClass().add("badge");
+        badge.getStyleClass().add("notification-badge");
         badge.setMouseTransparent(true);
         StackPane.setAlignment(badge, Pos.TOP_RIGHT);
         StackPane.setMargin(badge, new Insets(2, 2, 0, 0));

@@ -31,10 +31,12 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Toggle;
@@ -50,6 +52,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
+import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.util.Duration;
 import java.io.File;
@@ -92,12 +95,16 @@ public final class MainShell {
         new LinkedHashMap<String, Parent>(8, 0.75f, true);
     private final Map<String, ToggleButton> primaryButtons =
         new HashMap<String, ToggleButton>();
+    private final Map<String, RadioMenuItem> routeItems =
+        new HashMap<String, RadioMenuItem>();
     private final List<FocusDisposer> focusDisposers = new ArrayList<FocusDisposer>();
     private final NotificationCenter notifications = new NotificationCenter();
     private static final int ANIMATION_MILLIS = 180;
     // Bounded so long sessions cannot retain every workspace forever.
     private static final int MAX_CACHED_VIEWS = 3;
     private HBox headerBar;
+    private HBox navigationCluster;
+    private CheckMenuItem navigationToggle;
     private NotificationBell notificationBell;
     private ChatView chatView;
     private UsageView usageView;
@@ -121,19 +128,34 @@ public final class MainShell {
         String route = canonicalName(name);
         ToggleButton target = primaryButtons.get(route);
         if (target != null) {
+            clearSecondaryLocation();
             boolean alreadySelected = navigationGroup.getSelectedToggle() == target;
-            navigationGroup.selectToggle(target);
-            moreMenu.getStyleClass().remove("nav-selected");
             if (alreadySelected) {
                 select(route);
+            } else {
+                // Selecting fires NavigationListener, which re-enters show().
+                navigationGroup.selectToggle(target);
             }
             return;
         }
         navigationGroup.selectToggle(null);
         if (indexOf(route) >= 0) {
-            moreMenu.getStyleClass().add("nav-selected");
+            markSecondaryLocation(route);
             select(route);
         }
+    }
+
+    /** Names the active overflow destination so the trigger never lies. */
+    private void markSecondaryLocation(String route) {
+        moreMenu.getStyleClass().add("nav-selected");
+        moreMenu.setText(displayName(route));
+        moreMenu.setGraphic(AppIcons.create(iconFor(route)));
+    }
+
+    private void clearSecondaryLocation() {
+        moreMenu.getStyleClass().remove("nav-selected");
+        moreMenu.setText("More");
+        moreMenu.setGraphic(AppIcons.create("more"));
     }
 
     public void newChat() {
@@ -157,6 +179,7 @@ public final class MainShell {
         content.getStyleClass().add("content-surface");
         navigation.getStyleClass().add("nav-group");
         moreMenu.getStyleClass().add("nav-more");
+        moreMenu.setGraphic(AppIcons.create("more"));
         moreMenu.setTooltip(new Tooltip("More workspaces"));
         addSecondaryMenuItems();
         postRecoveryNotices();
@@ -164,38 +187,111 @@ public final class MainShell {
         root.widthProperty().addListener(new ResponsiveListener());
         root.sceneProperty().addListener(new SceneLifecycleListener());
         loadMotionPreference();
-        select("Chat");
-        navigationGroup.selectToggle(primaryButtons.get("Chat"));
+        show("Chat");
     }
 
     private void buildMenus() {
         menuBar.getStyleClass().add("app-menu-bar");
 
-        Menu file = new Menu("File");
-        file.getItems().add(newMenuItem("New chat", new NewChatHandler()));
-        file.getItems().add(newMenuItem("Export...", new ExportHandler()));
-        file.getItems().add(newMenuItem("Import...", new ImportHandler()));
+        Menu file = menu("File");
+        file.getItems().add(newMenuItem("New Chat", "Shortcut+N", "new-chat"));
         file.getItems().add(new SeparatorMenuItem());
-        file.getItems().add(newMenuItem("Quit", new QuitHandler()));
+        file.getItems().add(newMenuItem("Export Data...", new ExportHandler()));
+        file.getItems().add(newMenuItem("Import Data...", new ImportHandler()));
+        file.getItems().add(new SeparatorMenuItem());
+        file.getItems().add(newMenuItem("Quit", "Shortcut+Q", "quit"));
 
-        Menu view = new Menu("View");
-        for (int index = 0; index < NAMES.length; index++) {
-            view.getItems().add(newMenuItem(NAMES[index], new RouteHandler(NAMES[index])));
-        }
+        Menu edit = menu("Edit");
+        edit.getItems().add(newMenuItem("Command Palette...", "Shortcut+K", "open-palette"));
+        edit.getItems().add(new SeparatorMenuItem());
+        edit.getItems().add(newMenuItem("Toggle Theme", "toggle-theme"));
+        edit.getItems().add(newMenuItem("Clear Notifications", "clear-notifications"));
 
-        Menu help = new Menu("Help");
-        help.getItems().add(newMenuItem("About", new AboutHandler()));
-        help.getItems().add(newMenuItem("Keyboard shortcuts", new ShortcutsHandler()));
+        Menu view = menu("View");
+        view.getItems().add(workspaceMenu());
+        view.getItems().add(new SeparatorMenuItem());
+        navigationToggle = new CheckMenuItem("Show Navigation Bar");
+        navigationToggle.setSelected(true);
+        navigationToggle.setOnAction(new NavigationVisibilityHandler());
+        view.getItems().add(navigationToggle);
+        view.getItems().add(newMenuItem("Refresh View", "F5", "refresh-view"));
+
+        Menu tools = menu("Tools");
+        MenuItem settings = newMenuItem("Settings", "open-settings");
+        settings.setAccelerator(new javafx.scene.input.KeyCodeCombination(
+            KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN));
+        tools.getItems().add(settings);
+        tools.getItems().add(newMenuItem("Check for Updates...", "check-updates"));
+
+        Menu window = menu("Window");
+        MenuItem minimize = newMenuItem("Minimize", "minimize");
+        MenuItem maximize = newMenuItem("Maximize", "maximize");
+        MenuItem fullScreen = newMenuItem("Full Screen", "F11", "full-screen");
+        // Window commands only apply once the shell is attached to a window.
+        minimize.disableProperty().bind(root.sceneProperty().isNull());
+        maximize.disableProperty().bind(root.sceneProperty().isNull());
+        fullScreen.disableProperty().bind(root.sceneProperty().isNull());
+        window.getItems().add(minimize);
+        window.getItems().add(maximize);
+        window.getItems().add(new SeparatorMenuItem());
+        window.getItems().add(fullScreen);
+
+        Menu help = menu("Help");
+        help.getItems().add(newMenuItem("About Tetherolide", new AboutHandler()));
+        help.getItems().add(newMenuItem("Keyboard Shortcuts", new ShortcutsHandler()));
 
         menuBar.getMenus().add(file);
+        menuBar.getMenus().add(edit);
         menuBar.getMenus().add(view);
+        menuBar.getMenus().add(tools);
+        menuBar.getMenus().add(window);
         menuBar.getMenus().add(help);
         menuBar.setUseSystemMenuBar(isMac());
+    }
+
+    /** A top-level menu with a mnemonic; macOS hides the underline automatically. */
+    private Menu menu(String label) {
+        Menu menu = new Menu("_" + label);
+        menu.setMnemonicParsing(true);
+        return menu;
+    }
+
+    private Menu workspaceMenu() {
+        Menu workspaces = new Menu("Workspaces");
+        workspaces.setMnemonicParsing(true);
+        ToggleGroup routeGroup = new ToggleGroup();
+        for (int index = 0; index < NAMES.length; index++) {
+            String route = NAMES[index];
+            RadioMenuItem item = new RadioMenuItem(displayName(route));
+            item.setToggleGroup(routeGroup);
+            item.setOnAction(new RouteHandler(route));
+            if (index < 10) {
+                item.setAccelerator(KeyCombination.keyCombination(
+                    "Shortcut+" + shortcutKey(index)));
+            }
+            routeItems.put(route, item);
+            workspaces.getItems().add(item);
+        }
+        return workspaces;
+    }
+
+    private String shortcutKey(int index) {
+        return index == 9 ? "0" : Integer.toString(index + 1);
     }
 
     private MenuItem newMenuItem(String label, EventHandler<ActionEvent> handler) {
         MenuItem item = new MenuItem(label);
         item.setOnAction(handler);
+        return item;
+    }
+
+    private MenuItem newMenuItem(String label, String commandId) {
+        return newMenuItem(label, new CommandHandler(commandId));
+    }
+
+    private MenuItem newMenuItem(String label, String accelerator, String commandId) {
+        MenuItem item = newMenuItem(label, new CommandHandler(commandId));
+        item.setAccelerator(KeyCombination.keyCombination(accelerator));
         return item;
     }
 
@@ -248,13 +344,18 @@ public final class MainShell {
         navigationViewport.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         navigationViewport.setPannable(true);
         navigationViewport.setMinWidth(0);
-        navigationViewport.setPrefViewportHeight(42);
+        navigationViewport.setPrefViewportHeight(40);
         navigationViewport.getStyleClass().add("scroll-pane");
 
-        FocusSupport.install(moreMenu, "Additional workspaces");
+        FocusSupport.install(moreMenu, "More workspaces");
         notificationBell = new NotificationBell(notifications);
-        headerBar = new HBox(10, navigationViewport, moreMenu, Ui.spacer(),
-            notificationBell.node());
+        navigationCluster = new HBox(0, navigationViewport, moreMenu);
+        navigationCluster.getStyleClass().add("nav-cluster");
+        navigationCluster.setAlignment(Pos.CENTER_LEFT);
+        HBox commandBar = new HBox(2, notificationBell.node());
+        commandBar.getStyleClass().add("command-bar");
+        commandBar.setAlignment(Pos.CENTER_RIGHT);
+        headerBar = new HBox(8, navigationCluster, Ui.spacer(), commandBar);
         headerBar.getStyleClass().add("top-bar");
         headerBar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(navigationViewport, Priority.NEVER);
@@ -299,6 +400,10 @@ public final class MainShell {
             return;
         }
         currentRoute = name;
+        RadioMenuItem routeItem = routeItems.get(name);
+        if (routeItem != null) {
+            routeItem.setSelected(true);
+        }
         if ("Providers".equals(name)) {
             chatStale = true;
             modelsStale = true;
@@ -366,9 +471,13 @@ public final class MainShell {
         select(route);
     }
 
-    private void runPaletteCommand(String commandId) {
+    private void runCommand(String commandId) {
         if ("new-chat".equals(commandId)) {
             newChat();
+        } else if ("open-palette".equals(commandId)) {
+            if (palette != null) {
+                palette.open();
+            }
         } else if ("toggle-theme".equals(commandId)) {
             ThemeManager.toggle(root.getScene(), state);
         } else if ("refresh-view".equals(commandId)) {
@@ -377,7 +486,50 @@ public final class MainShell {
             show("Settings");
         } else if ("check-updates".equals(commandId)) {
             checkForUpdates();
+        } else if ("toggle-navigation".equals(commandId)) {
+            if (navigationToggle != null) {
+                navigationToggle.setSelected(!navigationToggle.isSelected());
+            }
+            applyNavigationVisibility();
+        } else if ("full-screen".equals(commandId)) {
+            toggleFullScreen();
+        } else if ("minimize".equals(commandId)) {
+            Stage stage = stage();
+            if (stage != null) {
+                stage.setIconified(true);
+            }
+        } else if ("maximize".equals(commandId)) {
+            Stage stage = stage();
+            if (stage != null) {
+                stage.setMaximized(!stage.isMaximized());
+            }
+        } else if ("clear-notifications".equals(commandId)) {
+            notifications.clear();
+            refreshNotifications();
+        } else if ("quit".equals(commandId)) {
+            Platform.exit();
         }
+    }
+
+    private void applyNavigationVisibility() {
+        if (navigationCluster == null || navigationToggle == null) {
+            return;
+        }
+        boolean visible = navigationToggle.isSelected();
+        navigationCluster.setVisible(visible);
+        navigationCluster.setManaged(visible);
+    }
+
+    private void toggleFullScreen() {
+        Stage stage = stage();
+        if (stage != null) {
+            stage.setFullScreen(!stage.isFullScreen());
+        }
+    }
+
+    private Stage stage() {
+        Window window = window();
+        return window instanceof Stage ? (Stage) window : null;
     }
 
     /**
@@ -548,9 +700,21 @@ public final class MainShell {
         return answer.isPresent() && answer.get() == ButtonType.OK;
     }
 
-    private class NewChatHandler implements EventHandler<ActionEvent> {
+    private class CommandHandler implements EventHandler<ActionEvent> {
+        private final String commandId;
+
+        CommandHandler(String value) {
+            this.commandId = value;
+        }
+
         public void handle(ActionEvent event) {
-            newChat();
+            runCommand(commandId);
+        }
+    }
+
+    private class NavigationVisibilityHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            applyNavigationVisibility();
         }
     }
 
@@ -563,12 +727,6 @@ public final class MainShell {
 
         public void handle(ActionEvent event) {
             show(this.route);
-        }
-    }
-
-    private class QuitHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            Platform.exit();
         }
     }
 
@@ -836,7 +994,7 @@ public final class MainShell {
             } else if (PaletteEntry.KNOWLEDGE.equals(entry.getKind())) {
                 show("Library");
             } else if (PaletteEntry.COMMAND.equals(entry.getKind())) {
-                runPaletteCommand(entry.getTarget());
+                runCommand(entry.getTarget());
             }
         }
     }

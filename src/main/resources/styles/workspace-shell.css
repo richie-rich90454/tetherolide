@@ -1,0 +1,242 @@
+/*
+ * Shell chrome: application menu bar, workspace navigation, the notification
+ * control and the command palette. Loaded after app.css, so these rules refine
+ * the shared control styling without repeating it. Every color is a semantic
+ * token from .root; no literal color is declared here.
+ */
+
+/* -------------------------------------------------------------------------
+ * Window chrome: one border between the menu bar and the workspace header,
+ * one between the header and the content. Equal horizontal insets.
+ * ---------------------------------------------------------------------- */
+.app-menu-bar {
+    -fx-background-color: -t-chrome;
+    -fx-border-width: 0;
+    -fx-padding: 0 10 0 10;
+}
+
+.top-bar {
+    -fx-background-color: -t-chrome;
+    -fx-border-color: transparent transparent -t-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 0 10 0 10;
+    -fx-min-height: 44;
+    -fx-pref-height: 44;
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.nav-cluster {
+    -fx-spacing: 2;
+    -fx-alignment: center-left;
+}
+
+.command-bar {
+    -fx-spacing: 2;
+    -fx-alignment: center-right;
+}
+
+/* -------------------------------------------------------------------------
+ * Workspace navigation: flat tabs with a single accent underline for the
+ * current destination, not rounded web pills.
+ * ---------------------------------------------------------------------- */
+.nav-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 2 0;
+    -fx-text-fill: -t-muted;
+    -fx-padding: 6 10 6 10;
+    -fx-min-height: 42;
+    -fx-font-size: 12px;
+    -fx-font-weight: 500;
+    -fx-graphic-text-gap: 6;
+}
+
+.nav-button:hover {
+    -fx-background-color: -t-surface;
+    -fx-border-color: transparent;
+    -fx-text-fill: -t-text;
+}
+
+.nav-button:pressed {
+    -fx-background-color: -t-surface;
+    -fx-border-color: transparent;
+}
+
+.nav-button:selected {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent -t-accent transparent;
+    -fx-text-fill: -t-text;
+}
+
+.nav-button:focused {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 1;
+}
+
+.nav-button .icon .icon-stroke {
+    -fx-stroke: -t-muted;
+}
+
+.nav-button .icon .icon-fill {
+    -fx-fill: -t-muted;
+}
+
+.nav-button:hover .icon .icon-stroke,
+.nav-button:selected .icon .icon-stroke {
+    -fx-stroke: -t-accent;
+}
+
+.nav-button:hover .icon .icon-fill,
+.nav-button:selected .icon .icon-fill {
+    -fx-fill: -t-accent;
+}
+
+/* The overflow trigger names the active secondary workspace. */
+.nav-more {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 2 0;
+    -fx-padding: 6 8 6 8;
+    -fx-min-height: 42;
+    -fx-font-size: 12px;
+    -fx-text-fill: -t-muted;
+}
+
+.nav-more .label {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 12px;
+}
+
+.nav-more:hover,
+.nav-more:showing {
+    -fx-background-color: -t-surface;
+    -fx-border-color: transparent;
+}
+
+.nav-more:hover .label,
+.nav-more:showing .label {
+    -fx-text-fill: -t-text;
+}
+
+.nav-more.nav-selected {
+    -fx-background-color: -t-accent-soft;
+    -fx-border-color: transparent transparent -t-accent transparent;
+}
+
+.nav-more.nav-selected .label {
+    -fx-text-fill: -t-text;
+}
+
+.nav-more .arrow {
+    -fx-background-color: -t-muted;
+}
+
+.nav-more.nav-selected .arrow {
+    -fx-background-color: -t-accent;
+}
+
+.nav-more .icon .icon-stroke {
+    -fx-stroke: -t-muted;
+}
+
+.nav-more .icon .icon-fill {
+    -fx-fill: -t-muted;
+}
+
+.nav-more:hover .icon .icon-stroke,
+.nav-more.nav-selected .icon .icon-stroke {
+    -fx-stroke: -t-accent;
+}
+
+.nav-more:hover .icon .icon-fill,
+.nav-more.nav-selected .icon .icon-fill {
+    -fx-fill: -t-accent;
+}
+
+/* Compact width keeps the documented 12px menu role instead of shrinking. */
+.top-bar.compact .nav-button,
+.top-bar.compact .nav-more,
+.top-bar.compact .nav-more .label {
+    -fx-font-size: 12px;
+}
+
+.top-bar.compact .nav-button,
+.top-bar.compact .nav-more {
+    -fx-padding: 6 7 6 7;
+    -fx-graphic-text-gap: 4;
+}
+
+/* -------------------------------------------------------------------------
+ * Notification bell: a quiet icon control with one accent badge.
+ * ---------------------------------------------------------------------- */
+.icon-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-padding: 5 7 5 7;
+    -fx-min-height: 30;
+    -fx-cursor: hand;
+}
+
+.icon-button:hover {
+    -fx-background-color: -t-surface;
+}
+
+.icon-button:pressed {
+    -fx-background-color: -t-accent-soft;
+}
+
+.icon-button:focused {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 1;
+}
+
+.notification-badge {
+    -fx-background-color: -t-accent;
+    -fx-text-fill: -t-strong-foreground;
+    -fx-background-radius: 8;
+    -fx-padding: 0 5 0 5;
+    -fx-font-size: 9px;
+    -fx-font-weight: 700;
+}
+
+/* -------------------------------------------------------------------------
+ * Command palette (Ctrl/Cmd+K): a bordered panel over the dimmed workspace.
+ * ---------------------------------------------------------------------- */
+.palette-panel {
+    -fx-background-color: -t-panel;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-padding: 14;
+}
+
+.palette-field {
+    -fx-font-size: 13px;
+}
+
+.palette-results {
+    -fx-background-color: -t-panel;
+    -fx-border-color: -t-separator transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-pref-height: 340;
+}
+
+.palette-result-title {
+    -fx-font-weight: 700;
+    -fx-text-fill: -t-text;
+}
+
+.palette-result-detail {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
