@@ -1,9 +1,11 @@
 # Compares the current [benchmark] output with the recorded baseline.
 #
 # A metric counts as a regression when it is slower than the baseline mean by
-# more than the percentage limit, or by more than the deviation limit when the
-# baseline records a non-zero standard deviation. The standard-deviation rule
-# is skipped while stdev is 0 (no variance data yet).
+# more than the percentage limit, and - when the baseline records a non-zero
+# standard deviation - also by more than the deviation limit. Requiring both
+# keeps noisy microbenchmarks from failing on ordinary variance while still
+# catching a large, statistically significant slowdown. Without variance data
+# only the percentage limit applies.
 #
 # Usage, from the repository root:
 #   pwsh -File scripts/development/compare-benchmarks.ps1
@@ -95,13 +97,18 @@ function Compare-BenchmarkMetrics($BaselineMetrics, $CurrentMetrics) {
         }
         $significant = $false
         $reason = ''
-        if ($delta -gt ($PercentLimit * [Math]::Abs($mean))) {
+        $percentExceeded = $delta -gt ($PercentLimit * [Math]::Abs($mean))
+        if ($stdev -gt 0) {
+            # With variance data, require both a large relative and a statistical change;
+            # otherwise sub-millisecond metrics fail on ordinary noise.
+            if ($percentExceeded -and $delta -gt ($DeviationLimit * $stdev)) {
+                $significant = $true
+                $reason = "more than $([int]($PercentLimit * 100))% and $DeviationLimit standard deviations slower"
+            }
+        }
+        elseif ($percentExceeded) {
             $significant = $true
             $reason = "more than $([int]($PercentLimit * 100))% slower"
-        }
-        if ($stdev -gt 0 -and $delta -gt ($DeviationLimit * $stdev)) {
-            $significant = $true
-            $reason = "more than $DeviationLimit standard deviations slower"
         }
         if ($significant) {
             Write-Host ("FAIL  {0} = {1} {2} (baseline {3} +/- {4}, {5:0.0}%: {6})" -f

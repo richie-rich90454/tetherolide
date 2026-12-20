@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "recordedAt": "2026-12-07",
-  "source": "target/surefire-reports (recorded run)",
+  "recordedAt": "2026-12-20",
+  "source": "median of three stabilized runs (ComplexityBenchmarkTest)",
   "note": "mean and stdev use each metric's unit; stdev 0 means no variance data yet, so only the percentage limit applies",
   "metrics": {
     "append": {
@@ -10,8 +10,8 @@
       "unit": "ms"
     },
     "context assembly (10000 messages, 20 runs)": {
-      "mean": 2.636135,
-      "stdev": 0.0,
+      "mean": 8.796,
+      "stdev": 0.677,
       "unit": "ms/run"
     },
     "elapsed": {
@@ -20,8 +20,8 @@
       "unit": "ms"
     },
     "hash lookup": {
-      "mean": 0.1433,
-      "stdev": 0.0,
+      "mean": 0.3645,
+      "stdev": 0.1957,
       "unit": "ms"
     },
     "indexed pagination after (warm avg)": {

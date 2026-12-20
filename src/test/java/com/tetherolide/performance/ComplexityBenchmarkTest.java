@@ -4,14 +4,24 @@ import com.tetherolide.context.ContextBuilder;
 import com.tetherolide.context.ContextSnapshot;
 import com.tetherolide.domain.ChatMessage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** Reproducible microbenchmarks for stable workloads; timings are informational. */
+/**
+ * Reproducible microbenchmarks for stable workloads.
+ *
+ * <p>Each metric warms up first and reports the median of several samples, because a
+ * single cold reading varies by an order of magnitude on a shared machine and would make
+ * the regression gate meaningless.</p>
+ */
 public class ComplexityBenchmarkTest {
+
+    private static final int SAMPLES = 5;
+    private static final int BUILDS_PER_SAMPLE = 20;
 
     @Test
     public void contextAssemblyStaysWithinBudget() {
@@ -23,17 +33,24 @@ public class ComplexityBenchmarkTest {
             history.add(message);
         }
         ContextBuilder builder = new ContextBuilder();
-        long start = System.nanoTime();
         ContextSnapshot result = null;
-        for (int iteration = 0; iteration < 20; iteration++) {
+        for (int warm = 0; warm < 3; warm++) {
             result = builder.build("system", "workspace", "[]", history, 8000);
         }
-        long elapsed = System.nanoTime() - start;
+        double[] samples = new double[SAMPLES];
+        for (int sample = 0; sample < samples.length; sample++) {
+            long start = System.nanoTime();
+            for (int iteration = 0; iteration < BUILDS_PER_SAMPLE; iteration++) {
+                result = builder.build("system", "workspace", "[]", history, 8000);
+            }
+            samples[sample] = (System.nanoTime() - start)
+                / (double) (BUILDS_PER_SAMPLE * 1000000);
+        }
         Assertions.assertNotNull(result);
         Assertions.assertTrue(result.getTotalTokens() <= 8000);
         Assertions.assertTrue(result.getDroppedMessages() > 0);
         System.out.println("[benchmark] context assembly (10000 messages, 20 runs): "
-            + (elapsed / 20000000.0) + " ms/run");
+            + median(samples) + " ms/run");
     }
 
     @Test
@@ -45,29 +62,62 @@ public class ComplexityBenchmarkTest {
             values.add(key);
             index.put(key, Integer.valueOf(position));
         }
-        long mapStart = System.nanoTime();
         int mapFound = 0;
+        for (int warm = 0; warm < 2; warm++) {
+            mapFound = countMapLookups(index);
+        }
+        double[] mapSamples = new double[SAMPLES];
+        for (int sample = 0; sample < mapSamples.length; sample++) {
+            long start = System.nanoTime();
+            mapFound = countMapLookups(index);
+            mapSamples[sample] = (System.nanoTime() - start) / 1000000.0;
+        }
+        int scanFound = 0;
+        for (int warm = 0; warm < 1; warm++) {
+            scanFound = countScanLookups(values);
+        }
+        double[] scanSamples = new double[SAMPLES];
+        for (int sample = 0; sample < scanSamples.length; sample++) {
+            long start = System.nanoTime();
+            scanFound = countScanLookups(values);
+            scanSamples[sample] = (System.nanoTime() - start) / 1000000.0;
+        }
+        Assertions.assertEquals(mapFound, scanFound);
+        System.out.println("[benchmark] hash lookup: " + median(mapSamples)
+            + " ms; linear scan: " + median(scanSamples) + " ms");
+    }
+
+    private static int countMapLookups(Map<String, Integer> index) {
+        int found = 0;
         for (int query = 0; query < 2000; query++) {
             if (index.containsKey("key-" + (query * 7 % 20000))) {
-                mapFound++;
+                found++;
             }
         }
-        long mapElapsed = System.nanoTime() - mapStart;
+        return found;
+    }
 
-        long scanStart = System.nanoTime();
-        int scanFound = 0;
+    private static int countScanLookups(List<String> values) {
+        int found = 0;
         for (int query = 0; query < 2000; query++) {
             String target = "key-" + (query * 7 % 20000);
             for (int position = 0; position < values.size(); position++) {
                 if (target.equals(values.get(position))) {
-                    scanFound++;
+                    found++;
                     break;
                 }
             }
         }
-        long scanElapsed = System.nanoTime() - scanStart;
-        Assertions.assertEquals(mapFound, scanFound);
-        System.out.println("[benchmark] hash lookup: " + (mapElapsed / 1000000.0)
-            + " ms; linear scan: " + (scanElapsed / 1000000.0) + " ms");
+        return found;
+    }
+
+    private static double median(double[] samples) {
+        double[] copy = samples.clone();
+        Arrays.sort(copy);
+        int middle = copy.length / 2;
+        if (copy.length % 2 == 0) {
+            return (copy[middle - 1] + copy[middle]) / 2.0;
+        }
+        return copy[middle];
     }
 }
