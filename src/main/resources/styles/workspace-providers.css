@@ -1,0 +1,46 @@
+/*
+ * Providers workspace: master-detail account management and model inventory.
+ *
+ * Scoped by node id so these rules never leak into other workspaces. Only
+ * layout is declared here; colors, type and control states come from the
+ * semantic tokens and component rules in app.css, so both themes work.
+ */
+#providers-workspace {
+    -fx-spacing: 12;
+}
+
+#providers-master {
+    -fx-min-width: 270;
+    -fx-pref-width: 320;
+}
+
+#providers-detail {
+    -fx-min-width: 320;
+}
+
+#providers-account-list {
+    -fx-min-height: 220;
+    -fx-pref-height: 320;
+    -fx-max-height: 520;
+}
+
+#providers-account-list .list-cell {
+    -fx-padding: 6 8 6 8;
+}
+
+#providers-model-table {
+    -fx-min-height: 180;
+    -fx-pref-height: 260;
+}
+
+#providers-search {
+    -fx-min-width: 160;
+}
+
+#providers-inspector > .title {
+    -fx-background-color: -t-surface;
+}
+
+#providers-inspector > .content {
+    -fx-padding: 10;
+}
