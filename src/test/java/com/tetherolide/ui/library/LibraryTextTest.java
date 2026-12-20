@@ -43,4 +43,26 @@ class LibraryTextTest {
         Assertions.assertEquals(68, title.length());
         Assertions.assertTrue(title.endsWith("..."));
     }
+
+    @Test
+    void sameTextIgnoresSurroundingSpaceAndNulls() {
+        Assertions.assertTrue(LibraryText.sameText(null, "  "));
+        Assertions.assertTrue(LibraryText.sameText(" note ", "note"));
+        Assertions.assertFalse(LibraryText.sameText("note", "notes"));
+    }
+
+    @Test
+    void pageSummaryDescribesTheVisibleRange() {
+        Assertions.assertEquals("No entries", LibraryText.pageSummary(0, 0, 0));
+        Assertions.assertEquals("1–25 of 120", LibraryText.pageSummary(0, 25, 120));
+        Assertions.assertEquals("26–50 of 120", LibraryText.pageSummary(25, 25, 120));
+        Assertions.assertEquals("101–120 of 120", LibraryText.pageSummary(100, 25, 120));
+    }
+
+    @Test
+    void sortIndicatorMarksOnlyTheActiveColumn() {
+        Assertions.assertEquals("", LibraryText.sortIndicator("title", "updated", true));
+        Assertions.assertEquals("▲", LibraryText.sortIndicator("title", "title", true));
+        Assertions.assertEquals("▼", LibraryText.sortIndicator("updated", "updated", false));
+    }
 }

@@ -7,21 +7,25 @@ import java.nio.file.Paths;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** Guards responsive stacking and accessible stat tiles for the Usage view. */
+/** Guards the metric strip layout and the pure percent formatter for Usage. */
 public class UsageResponsiveTest {
 
     @Test
-    public void stacksOnlyBelowTheCompactThreshold() {
-        Assertions.assertTrue(UsageView.stacked(899));
-        Assertions.assertFalse(UsageView.stacked(900));
-        Assertions.assertFalse(UsageView.stacked(0));
+    public void percentIsClampedAndFormattedToOneDecimal() {
+        Assertions.assertEquals("0.0%", UsageView.percent(0.0));
+        Assertions.assertEquals("12.5%", UsageView.percent(0.125));
+        Assertions.assertEquals("100.0%", UsageView.percent(1.0));
+        Assertions.assertEquals("0.0%", UsageView.percent(-1.0));
+        Assertions.assertEquals("100.0%", UsageView.percent(2.0));
+        Assertions.assertEquals("0.0%", UsageView.percent(Double.NaN));
     }
 
     @Test
-    public void statTilesCarryAccessibleText() throws IOException {
+    public void metricTilesWrapAndCarryAccessibleText() throws IOException {
         String source = read("src/main/java/com/tetherolide/ui/usage/UsageView.java");
         Assertions.assertTrue(source.contains("setAccessibleText(name + \": \" + value)"));
-        Assertions.assertTrue(source.contains("widthProperty().addListener"));
+        Assertions.assertTrue(source.contains("new FlowPane()"));
+        Assertions.assertTrue(source.contains("countersFlow.setHgap"));
     }
 
     private static String read(String path) throws IOException {

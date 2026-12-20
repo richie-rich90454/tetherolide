@@ -16,7 +16,7 @@ public final class UsageRefreshWiringTest {
         Assertions.assertTrue(source.contains("public void refresh()"));
         Assertions.assertTrue(source.contains("Ui.button(\"Refresh\", \"ghost-button\","));
         Assertions.assertTrue(source.contains("new RefreshHandler())"));
-        Assertions.assertTrue(source.contains("Ui.row(8, refreshButton)"));
+        Assertions.assertTrue(source.contains("new ToolBar(rangeSelector, refreshButton, exportMenu)"));
         Assertions.assertTrue(source.contains("FocusSupport.install(refreshButton"));
     }
 

@@ -1,60 +1,25 @@
 package com.tetherolide.ui.models;
 
 import com.tetherolide.app.AppState;
-import com.tetherolide.app.ProviderService;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.lab.ComparisonCost;
 import com.tetherolide.lab.ComparisonDiff;
 import com.tetherolide.lab.ComparisonEntry;
-import com.tetherolide.lab.ComparisonExport;
 import com.tetherolide.lab.ComparisonRequest;
 import com.tetherolide.lab.ComparisonResult;
 import com.tetherolide.lab.ComparisonSide;
 import com.tetherolide.lab.ComparisonStore;
-import com.tetherolide.lab.ModelLabService;
 import com.tetherolide.lab.PromptPreset;
-import com.tetherolide.lab.PromptPresetStore;
 import com.tetherolide.lab.SideResult;
 import com.tetherolide.provider.ProviderHealth;
-import com.tetherolide.storage.AccountRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.components.DesignTokens;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
-import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
-import javafx.application.Platform;
-import javafx.beans.value.ChangeListener;
-import javafx.beans.value.ObservableValue;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.event.ActionEvent;
-import javafx.event.EventHandler;
-import javafx.geometry.Insets;
-import javafx.scene.Node;
-import javafx.scene.Parent;
-import javafx.scene.AccessibleRole;
-import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.ListCell;
-import javafx.scene.control.ListView;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.VBox;
-import javafx.stage.FileChooser;
-import javafx.stage.Window;
-import javafx.util.Callback;
-import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -64,7 +29,38 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.beans.value.ObservableValue;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Orientation;
+import javafx.scene.AccessibleRole;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.SplitPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableRow;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+import javafx.stage.Window;
+import javafx.util.Callback;
 
+/**
+ * Model catalog workspace: a catalog table on the left, a details and
+ * comparison inspector on the right, and bounded comparison history.
+ */
 public final class ModelsView {
 
     static final int FIRST = 0;
@@ -72,12 +68,13 @@ public final class ModelsView {
     private static final int MAX_DIFF_ROWS = 200;
     static final int MAX_STORED_ROWS = 5;
     private static final double COMPACT_WIDTH = 900;
+    private static final int TABLE_ROWS = 8;
 
     final AppState state;
     private final ModelsTasks tasks = new ModelsTasks(this);
     private final TextField filter = new TextField();
     private final ObservableList<ModelDescriptor> models = FXCollections.observableArrayList();
-    final ListView<ModelDescriptor> list = new ListView<ModelDescriptor>(models);
+    final TableView<ModelDescriptor> list = new TableView<ModelDescriptor>(models);
     final VBox listArea = new VBox(8);
     final VBox detailArea = new VBox(8);
     final VBox comparisonArea = new VBox(8);
@@ -126,18 +123,20 @@ public final class ModelsView {
     final Button applyMetadataButton = Ui.button("Apply metadata", "subtle-button",
         tasks.new ApplyMetadataHandler());
     private final ArrayList<StackRow> responsiveRows = new ArrayList<StackRow>();
-    private final ArrayList<StackRow> resultRows = new ArrayList<StackRow>();
     ComparisonResult lastResult;
     ModelDescriptor lastFirstModel;
     ModelDescriptor lastSecondModel;
     private double currentWidth;
+    private SplitPane workspaceSplit;
     final ModelDetailsPanel details = new ModelDetailsPanel(this);
 
     public ModelsView(AppState stateValue) {
         this.state = stateValue;
         this.compareButton = Ui.button("Compare", "primary-button", tasks.new CompareHandler());
-        this.savePresetButton = Ui.button("Save preset", "subtle-button", tasks.new SavePresetHandler());
-        this.addManualButton = Ui.button("Add model", "primary-button", tasks.new AddManualModelHandler());
+        this.savePresetButton = Ui.button("Save preset", "subtle-button",
+            tasks.new SavePresetHandler());
+        this.addManualButton = Ui.button("Add model", "primary-button",
+            tasks.new AddManualModelHandler());
         this.exportMarkdownButton = Ui.button("Export Markdown", "subtle-button",
             tasks.new ExportMarkdownHandler());
         this.exportJsonButton = Ui.button("Export JSON", "subtle-button",
@@ -169,7 +168,16 @@ public final class ModelsView {
         filter.setAccessibleText("Filter the loaded model catalog by identifier");
         filter.textProperty().addListener(tasks.new FilterListener());
         list.setAccessibleText("Model catalog");
-        list.setCellFactory(new ModelCellFactory());
+        list.setPlaceholder(new EmptyState("models", "No models discovered",
+            "Add a provider account and run discovery to populate the catalog."));
+        list.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        list.getColumns().add(catalogColumn("Account", 0, 150));
+        list.getColumns().add(catalogColumn("Model", 1, 220));
+        list.getColumns().add(catalogColumn("Context", 2, 100));
+        list.getColumns().add(catalogColumn("Capabilities", 3, 220));
+        list.getColumns().add(catalogColumn("Health", 4, 160));
+        list.setPrefHeight(DesignTokens.TABLE_ROW * TABLE_ROWS
+            + DesignTokens.TABLE_HEADER_HEIGHT);
         list.getSelectionModel().selectedItemProperty().addListener(tasks.new DetailListener());
     }
 
@@ -197,7 +205,7 @@ public final class ModelsView {
         prompt.getStyleClass().add("text-area");
         prompt.setPromptText("Enter the prompt to send to both models");
         prompt.setAccessibleText("Prompt to send to both models");
-        prompt.setPrefRowCount(5);
+        prompt.setPrefRowCount(4);
         prompt.setWrapText(true);
         presetName.getStyleClass().add("text-field");
         presetName.setPromptText("Preset name");
@@ -227,36 +235,35 @@ public final class ModelsView {
     }
 
     public Parent root() {
-        StackRow filterRow = row(8, filter, importCatalogButton, applyMetadataButton,
-            refreshCatalogButton, refreshHealthButton);
+        HBox filterRow = Ui.row(8, filter, refreshCatalogButton, refreshHealthButton);
         HBox.setHgrow(filter, Priority.ALWAYS);
-        VBox catalogContent = new VBox(10, filterRow.node(), listArea);
+        VBox catalogPane = new VBox(10, filterRow, listArea);
         VBox.setVgrow(listArea, Priority.ALWAYS);
-        SectionCard catalog = new SectionCard("Discovered models",
-            "Grouped by provider account; filter by identifier", catalogContent);
-        SectionCard manual = new SectionCard("Manual model entry",
-            "Always available when a provider does not expose discovery", manualContent());
-        SectionCard details = new SectionCard("Model details",
-            "Capabilities reported by discovery", detailArea);
-        SectionCard compare = new SectionCard("Live comparison",
-            "Send one prompt to two account and model pairs and measure both sides.",
-            comparisonContent());
-        SectionCard results = new SectionCard("Comparison results",
-            "Latency, tokens, errors and a bounded output preview for each side.",
-            new VBox(12, resultArea, storedArea));
+        TitledPane inspector = new TitledPane("Add or import models", inspectorContent());
+        inspector.setExpanded(false);
+        catalogPane.getChildren().add(inspector);
+        catalogPane.setId("models-catalog-pane");
 
-        VBox page = new VBox(18);
+        Tab detailsTab = new Tab("Details", detailsScroll());
+        Tab compareTab = new Tab("Compare", comparisonScroll());
+        TabPane detailTabs = new TabPane(detailsTab, compareTab);
+        detailTabs.setAccessibleText("Model details and comparison");
+        detailTabs.setId("models-detail-tabs");
+
+        workspaceSplit = new SplitPane(catalogPane, detailTabs);
+        workspaceSplit.setId("models-split");
+        workspaceSplit.setDividerPositions(0.4);
+        workspaceSplit.setPrefHeight(560);
+
+        VBox page = new VBox(12);
+        page.setId("models-workspace");
         page.getStyleClass().addAll("page", "page-inner");
-        page.setMaxWidth(1100);
-        page.setPadding(new Insets(24));
         page.getChildren().add(new PageHeader("Models",
-            "Inspect discovered models and compare their capabilities and responses.", null));
-        page.getChildren().add(catalog);
-        page.getChildren().add(manual);
-        page.getChildren().add(details);
-        page.getChildren().add(compare);
-        page.getChildren().add(results);
+            "Inspect discovered models and compare their capabilities and responses.",
+            null));
+        page.getChildren().add(workspaceSplit);
         page.getChildren().add(status);
+        VBox.setVgrow(workspaceSplit, Priority.ALWAYS);
 
         ScrollPane scroll = new ScrollPane();
         scroll.getStyleClass().add("page-scroll");
@@ -264,6 +271,22 @@ public final class ModelsView {
         scroll.setContent(page);
         scroll.widthProperty().addListener(tasks.new WidthListener());
         applyWidth(scroll.getWidth());
+        return scroll;
+    }
+
+    private ScrollPane detailsScroll() {
+        ScrollPane scroll = new ScrollPane(detailArea);
+        scroll.getStyleClass().add("page-scroll");
+        scroll.setFitToWidth(true);
+        scroll.setId("models-detail-scroll");
+        return scroll;
+    }
+
+    private ScrollPane comparisonScroll() {
+        VBox content = new VBox(12, comparisonContent(), resultArea, storedArea);
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.getStyleClass().add("page-scroll");
+        scroll.setFitToWidth(true);
         return scroll;
     }
 
@@ -284,12 +307,17 @@ public final class ModelsView {
         return new VBox(12, choices.node(), promptBox, presetBox, actions.node(), comparisonArea);
     }
 
-    private VBox manualContent() {
-        StackRow manualRow = row(8, manualAccountChoice, manualModelId, manualDisplayName,
-            addManualButton);
-        HBox.setHgrow(manualModelId, Priority.ALWAYS);
-        HBox.setHgrow(manualDisplayName, Priority.ALWAYS);
-        return new VBox(8, manualRow.node(), manualStatus);
+    private VBox inspectorContent() {
+        VBox accountBox = new VBox(4,
+            fieldLabel("Provider account", manualAccountChoice), manualAccountChoice);
+        VBox idBox = new VBox(4, fieldLabel("Model identifier", manualModelId), manualModelId);
+        VBox nameBox = new VBox(4, fieldLabel("Display name", manualDisplayName),
+            manualDisplayName);
+        HBox.setHgrow(idBox, Priority.ALWAYS);
+        HBox.setHgrow(nameBox, Priority.ALWAYS);
+        StackRow manualRow = row(8, accountBox, idBox, nameBox, addManualButton);
+        StackRow importRow = row(8, importCatalogButton, applyMetadataButton);
+        return new VBox(8, manualRow.node(), manualStatus, importRow.node());
     }
 
     /**
@@ -423,13 +451,8 @@ public final class ModelsView {
                 }
             }
         }
-        listArea.getChildren().clear();
-        if (models.size() == 0) {
-            listArea.getChildren().add(new EmptyState("models", "No models discovered",
-                "Add a provider account and run discovery to populate the catalog."));
-        } else {
-            listArea.getChildren().add(list);
-        }
+        listArea.getChildren().setAll(list);
+        VBox.setVgrow(list, Priority.ALWAYS);
     }
 
     private Label fieldLabel(String text, Node control) {
@@ -459,8 +482,9 @@ public final class ModelsView {
         for (int index = 0; index < responsiveRows.size(); index++) {
             responsiveRows.get(index).apply(width);
         }
-        for (int index = 0; index < resultRows.size(); index++) {
-            resultRows.get(index).apply(width);
+        if (workspaceSplit != null) {
+            workspaceSplit.setOrientation(
+                stacked(width) ? Orientation.VERTICAL : Orientation.HORIZONTAL);
         }
     }
 
@@ -646,15 +670,6 @@ public final class ModelsView {
         return raw;
     }
 
-    private String yesNo(boolean flag) {
-        if (flag) {
-            return "yes";
-        }
-        return "no";
-    }
-
-
-
     ComparisonRequest buildRequest() {
         ProviderAccount firstAccount = selectedAccount(FIRST);
         ProviderAccount secondAccount = selectedAccount(SECOND);
@@ -694,125 +709,120 @@ public final class ModelsView {
     void showResult(ComparisonResult result, ModelDescriptor firstModel,
                             ModelDescriptor secondModel) {
         resultArea.getChildren().clear();
-        resultRows.clear();
         SideResult first = result.getFirst();
         SideResult second = result.getSecond();
 
-        resultArea.getChildren().add(resultRow(16, columnHeader("First", first),
-            columnHeader("Second", second)).node());
-        resultArea.getChildren().add(metricRow("Latency",
-            first.getLatencyMillis() + " ms", second.getLatencyMillis() + " ms").node());
-        resultArea.getChildren().add(metricRow("Prompt tokens",
-            Long.toString(promptTokens(first)), Long.toString(promptTokens(second))).node());
-        resultArea.getChildren().add(metricRow("Completion tokens",
-            Long.toString(completionTokens(first)),
-            Long.toString(completionTokens(second))).node());
-        resultArea.getChildren().add(metricRow("Total tokens",
-            Long.toString(totalTokens(first)), Long.toString(totalTokens(second))).node());
-        resultArea.getChildren().add(metricRow("Cached tokens",
-            Long.toString(cachedTokens(first)), Long.toString(cachedTokens(second))).node());
-        resultArea.getChildren().add(metricRow("Finish reason",
-            text(first.getFinishReason()), text(second.getFinishReason())).node());
-        resultArea.getChildren().add(metricRow("Estimated cost",
-            ComparisonCost.estimate(firstModel, first.getUsage()).getLabel(),
-            ComparisonCost.estimate(secondModel, second.getUsage()).getLabel()).node());
-        if (first.getError().length() > 0 || second.getError().length() > 0) {
-            resultArea.getChildren().add(metricRow("Error",
-                text(first.getError()), text(second.getError())).node());
-        }
+        resultArea.getChildren().add(columnHeader("First", first));
+        resultArea.getChildren().add(columnHeader("Second", second));
 
-        Label diffTitle = new Label("Output diff");
-        diffTitle.getStyleClass().add("card-title");
-        resultArea.getChildren().add(diffTitle);
-        ArrayList<ComparisonDiff.DiffLine> lines =
-            ComparisonDiff.diff(first.getOutput(), second.getOutput());
+        TableView<MetricRow> metrics = metricTable();
+        metrics.getItems().addAll(
+            new MetricRow("Latency", first.getLatencyMillis() + " ms",
+                second.getLatencyMillis() + " ms"),
+            new MetricRow("Prompt tokens", Long.toString(promptTokens(first)),
+                Long.toString(promptTokens(second))),
+            new MetricRow("Completion tokens", Long.toString(completionTokens(first)),
+                Long.toString(completionTokens(second))),
+            new MetricRow("Total tokens", Long.toString(totalTokens(first)),
+                Long.toString(totalTokens(second))),
+            new MetricRow("Cached tokens", Long.toString(cachedTokens(first)),
+                Long.toString(cachedTokens(second))),
+            new MetricRow("Finish reason", text(first.getFinishReason()),
+                text(second.getFinishReason())),
+            new MetricRow("Estimated cost",
+                ComparisonCost.estimate(firstModel, first.getUsage()).getLabel(),
+                ComparisonCost.estimate(secondModel, second.getUsage()).getLabel()));
+        if (first.getError().length() > 0 || second.getError().length() > 0) {
+            metrics.getItems().add(new MetricRow("Error", text(first.getError()),
+                text(second.getError())));
+        }
+        resultArea.getChildren().add(metrics);
+
+        ArrayList<ComparisonDiff.DiffLine> lines = new ArrayList<ComparisonDiff.DiffLine>();
+        lines.addAll(ComparisonDiff.diff(first.getOutput(), second.getOutput()));
+        TableView<ComparisonDiff.DiffLine> diff = diffTable();
         int shown = Math.min(lines.size(), MAX_DIFF_ROWS);
         for (int index = 0; index < shown; index++) {
-            resultArea.getChildren().add(diffRow(lines.get(index)).node());
+            diff.getItems().add(lines.get(index));
         }
+        resultArea.getChildren().add(diff);
         if (lines.size() > shown) {
             resultArea.getChildren().add(
                 Ui.muted("Diff truncated after " + MAX_DIFF_ROWS + " lines."));
         }
-        if (shown == 0) {
-            resultArea.getChildren().add(Ui.muted("No output to compare."));
-        }
     }
 
-    private StackRow resultRow(double spacing, Node first, Node second) {
-        StackRow created = new StackRow(spacing, first, second);
-        created.apply(this.currentWidth);
-        this.resultRows.add(created);
-        return created;
+    private TableView<MetricRow> metricTable() {
+        TableView<MetricRow> table = new TableView<MetricRow>();
+        table.setAccessibleText("Comparison metrics");
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.getColumns().add(metricColumn("Metric", 0));
+        table.getColumns().add(metricColumn("First", 1));
+        table.getColumns().add(metricColumn("Second", 2));
+        table.setPrefHeight(DesignTokens.TABLE_ROW * TABLE_ROWS
+            + DesignTokens.TABLE_HEADER_HEIGHT);
+        return table;
     }
 
-    private VBox columnHeader(String title, SideResult side) {
+    private TableView<ComparisonDiff.DiffLine> diffTable() {
+        TableView<ComparisonDiff.DiffLine> table = new TableView<ComparisonDiff.DiffLine>();
+        table.setAccessibleText("Comparison output diff");
+        table.setPlaceholder(Ui.muted("No output to compare."));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.getColumns().add(diffColumn("First output", false));
+        table.getColumns().add(diffColumn("Second output", true));
+        table.setRowFactory(new DiffRowFactory());
+        table.setPrefHeight(DesignTokens.TABLE_ROW * TABLE_ROWS
+            + DesignTokens.TABLE_HEADER_HEIGHT);
+        return table;
+    }
+
+    private Label columnHeader(String title, SideResult side) {
         Label heading = new Label(title + " - " + text(side.getProviderId())
             + " / " + text(side.getModelId()));
         heading.getStyleClass().add("card-title");
         heading.setWrapText(true);
-        Label state = Ui.muted(stateLabel(side));
-        return new VBox(2, heading, state);
+        return heading;
     }
 
-    private StackRow metricRow(String name, String first, String second) {
-        return resultRow(16, metricCell(name, first), metricCell(name, second));
-    }
-
-    private VBox metricCell(String name, String value) {
-        Label number = new Label(value);
-        number.getStyleClass().add("stat-value");
-        number.setWrapText(true);
-        Label caption = new Label(name);
-        caption.getStyleClass().add("stat-label");
-        return new VBox(2, number, caption);
-    }
-
-    private StackRow diffRow(ComparisonDiff.DiffLine line) {
-        Label left = diffLabel(line.getLeftText(), line.isChanged());
-        Label right = diffLabel(line.getRightText(), line.isChanged());
-        HBox.setHgrow(left, Priority.ALWAYS);
-        HBox.setHgrow(right, Priority.ALWAYS);
-        left.setMaxWidth(Double.MAX_VALUE);
-        right.setMaxWidth(Double.MAX_VALUE);
-        return resultRow(16, left, right);
-    }
-
-    private Label diffLabel(String text, boolean changed) {
-        Label label = new Label(changed ? "~ " + text : "  " + text);
-        label.setWrapText(true);
-        label.getStyleClass().add("list-title");
-        label.getStyleClass().add(changed ? "diff-changed" : "diff-same");
-        return label;
-    }
-
-    private static long promptTokens(SideResult side) {
+    static long promptTokens(SideResult side) {
         return side.getUsage() == null ? 0L : side.getUsage().getPromptTokens();
     }
 
-    private static long completionTokens(SideResult side) {
+    static long completionTokens(SideResult side) {
         return side.getUsage() == null ? 0L : side.getUsage().getCompletionTokens();
     }
 
-    private static long cachedTokens(SideResult side) {
+    static long cachedTokens(SideResult side) {
         return side.getUsage() == null ? 0L : side.getUsage().getCachedTokens();
     }
 
-    private static long totalTokens(SideResult side) {
+    static long totalTokens(SideResult side) {
         return side.getUsage() == null ? 0L : side.getUsage().getTotalTokens();
     }
 
-    private String stateLabel(SideResult side) {
-        if (side.isCancelled()) {
-            return "canceled";
-        }
-        if (side.getError().length() > 0) {
-            return "error";
-        }
-        if (side.isCompleted()) {
-            return "completed";
-        }
-        return "incomplete";
+    private TableColumn<ModelDescriptor, String> catalogColumn(String title, int field,
+                                                               double width) {
+        TableColumn<ModelDescriptor, String> column =
+            new TableColumn<ModelDescriptor, String>(title);
+        column.setCellValueFactory(new CatalogCellValue(field));
+        column.setPrefWidth(width);
+        return column;
+    }
+
+    private TableColumn<MetricRow, String> metricColumn(String title, int field) {
+        TableColumn<MetricRow, String> column =
+            new TableColumn<MetricRow, String>(title);
+        column.setCellValueFactory(new MetricCellValue(field));
+        return column;
+    }
+
+    private TableColumn<ComparisonDiff.DiffLine, String> diffColumn(String title,
+                                                                    boolean right) {
+        TableColumn<ComparisonDiff.DiffLine, String> column =
+            new TableColumn<ComparisonDiff.DiffLine, String>(title);
+        column.setCellValueFactory(new DiffCellValue(right));
+        return column;
     }
 
     void applyPresets(List<PromptPreset> loaded) {
@@ -833,6 +843,131 @@ public final class ModelsView {
         details.showDetail(list.getSelectionModel().getSelectedItem());
     }
 
+    /** One comparison metric: a name and both sides' values. */
+    static final class MetricRow {
+
+        private final String name;
+        private final String first;
+        private final String second;
+
+        MetricRow(String nameValue, String firstValue, String secondValue) {
+            this.name = nameValue;
+            this.first = firstValue;
+            this.second = secondValue;
+        }
+
+        String value(int field) {
+            switch (field) {
+                case 1:
+                    return first;
+                case 2:
+                    return second;
+                default:
+                    return name;
+            }
+        }
+    }
+
+    /** Reads one column of a catalog model row. */
+    private final class CatalogCellValue
+            implements Callback<TableColumn.CellDataFeatures<ModelDescriptor, String>,
+                ObservableValue<String>> {
+
+        private final int field;
+
+        CatalogCellValue(int fieldValue) {
+            this.field = fieldValue;
+        }
+
+        public ObservableValue<String> call(
+                TableColumn.CellDataFeatures<ModelDescriptor, String> features) {
+            return new ReadOnlyStringWrapper(value(features.getValue()));
+        }
+
+        private String value(ModelDescriptor model) {
+            if (model == null) {
+                return "";
+            }
+            switch (field) {
+                case 0:
+                    ProviderAccount account = accountFor(model);
+                    return account == null ? "unassigned" : account.getDisplayName();
+                case 1:
+                    String name = model.getDisplayName();
+                    return name == null || name.length() == 0 ? text(model.getId()) : name;
+                case 2:
+                    return Long.toString(model.getContextWindow());
+                case 3:
+                    return capabilitySummary(model.getCapabilities());
+                case 4:
+                    return healthLabel(healthFor(model));
+                default:
+                    return "";
+            }
+        }
+    }
+
+    /** Reads one column of a comparison metric row. */
+    private static final class MetricCellValue
+            implements Callback<TableColumn.CellDataFeatures<MetricRow, String>,
+                ObservableValue<String>> {
+
+        private final int field;
+
+        MetricCellValue(int fieldValue) {
+            this.field = fieldValue;
+        }
+
+        public ObservableValue<String> call(
+                TableColumn.CellDataFeatures<MetricRow, String> features) {
+            MetricRow row = features.getValue();
+            return new ReadOnlyStringWrapper(row == null ? "" : row.value(field));
+        }
+    }
+
+    /** Reads one side of a diff line. */
+    private static final class DiffCellValue
+            implements Callback<TableColumn.CellDataFeatures<ComparisonDiff.DiffLine, String>,
+                ObservableValue<String>> {
+
+        private final boolean right;
+
+        DiffCellValue(boolean rightValue) {
+            this.right = rightValue;
+        }
+
+        public ObservableValue<String> call(
+                TableColumn.CellDataFeatures<ComparisonDiff.DiffLine, String> features) {
+            ComparisonDiff.DiffLine line = features.getValue();
+            if (line == null) {
+                return new ReadOnlyStringWrapper("");
+            }
+            return new ReadOnlyStringWrapper(right ? line.getRightText() : line.getLeftText());
+        }
+    }
+
+    /** Builds diff rows that carry the changed/same highlight class. */
+    private static final class DiffRowFactory
+            implements Callback<TableView<ComparisonDiff.DiffLine>,
+                TableRow<ComparisonDiff.DiffLine>> {
+
+        public TableRow<ComparisonDiff.DiffLine> call(
+                TableView<ComparisonDiff.DiffLine> table) {
+            return new DiffRow();
+        }
+    }
+
+    private static final class DiffRow extends TableRow<ComparisonDiff.DiffLine> {
+
+        protected void updateItem(ComparisonDiff.DiffLine item, boolean empty) {
+            super.updateItem(item, empty);
+            getStyleClass().removeAll("diff-changed", "diff-same");
+            if (empty || item == null) {
+                return;
+            }
+            getStyleClass().add(item.isChanged() ? "diff-changed" : "diff-same");
+        }
+    }
 
     /** Swaps a horizontal row for a vertical stack below the compact threshold. */
     private static final class StackRow {
@@ -869,32 +1004,6 @@ public final class ModelsView {
                 this.row.getChildren().setAll(items);
                 this.host.getChildren().setAll(this.row);
             }
-        }
-    }
-
-    private class ModelCellFactory
-            implements Callback<ListView<ModelDescriptor>, ListCell<ModelDescriptor>> {
-        public ListCell<ModelDescriptor> call(ListView<ModelDescriptor> view) {
-            return new ModelCell();
-        }
-    }
-
-    private class ModelCell extends ListCell<ModelDescriptor> {
-
-        @Override
-        protected void updateItem(ModelDescriptor item, boolean empty) {
-            super.updateItem(item, empty);
-            if (empty || item == null) {
-                setGraphic(null);
-                setText(null);
-                return;
-            }
-            Label title = new Label(text(item.getDisplayName()));
-            title.getStyleClass().add("list-title");
-            Label subtitle = new Label(item.getProviderId() + " / " + item.getId());
-            subtitle.getStyleClass().add("list-subtitle");
-            setGraphic(new VBox(2, title, subtitle));
-            setText(null);
         }
     }
 }

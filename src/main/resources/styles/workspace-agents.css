@@ -1,0 +1,54 @@
+/*
+ * Agents workspace.
+ *
+ * Run table and detail pane with recovery rows integrated above the runs.
+ * Only semantic tokens are used so the light theme needs no extra rules.
+ */
+
+#agents-workspace {
+    -fx-spacing: 12;
+}
+
+#agents-toolbar {
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-spacing: 6;
+}
+
+#agents-split {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+#agents-split > .split-pane-divider {
+    -fx-background-color: -t-separator;
+    -fx-padding: 0 1 0 1;
+}
+
+#agents-run-pane {
+    -fx-spacing: 8;
+    -fx-padding: 0 8 0 0;
+}
+
+#agents-detail-pane {
+    -fx-spacing: 6;
+    -fx-padding: 0 0 0 8;
+}
+
+#agents-workspace .table-view {
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+}
+
+#agents-workspace .list-view {
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+}
+
+#agents-workspace .timeline-row {
+    -fx-background-color: -t-surface;
+    -fx-border-color: -t-border;
+    -fx-border-width: 0 0 0 2;
+    -fx-border-radius: 0;
+}

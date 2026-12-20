@@ -3,20 +3,27 @@ package com.tetherolide.ui.models;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
-import com.tetherolide.provider.ProviderHealth;
+import com.tetherolide.ui.components.DesignTokens;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
 import java.util.ArrayList;
-import java.util.UUID;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.beans.value.ObservableValue;
 import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableRow;
+import javafx.scene.control.TableView;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
+import javafx.util.Callback;
 
 /**
- * Renders the selected model's details and the side-by-side capability comparison
- * for the Models view.
+ * Renders the selected model as grouped definition lists and the side-by-side
+ * capability comparison table for the Models view.
  */
 final class ModelDetailsPanel {
+
+    private static final int SECTION_ROWS = 9;
 
     private final ModelsView view;
 
@@ -31,98 +38,114 @@ final class ModelDetailsPanel {
                 "Select a model from the catalog to inspect its capabilities."));
             return;
         }
-        appendModelRows(model);
-        appendCapabilityRows(model.getCapabilities());
-        Label metadata = Ui.muted("Metadata: " + view.text(model.getMetadataJson()));
+        DefinitionList identity = new DefinitionList();
+        identity.add("Identifier", view.text(model.getId()));
+        identity.add("Display name", view.text(model.getDisplayName()));
+        identity.add("Provider", view.text(model.getProviderId()));
+        identity.add("Availability", view.text(model.getAvailabilityStatus()));
+        addSection("Identity", identity.node());
+
+        DefinitionList window = new DefinitionList();
+        window.add("Context window", Long.toString(model.getContextWindow()));
+        window.add("Input modalities", view.text(model.getInputModalities()));
+        window.add("Output modalities", view.text(model.getOutputModalities()));
+        window.add("Tokenizer", view.text(model.getTokenizerId()));
+        window.add("Cache behavior", view.text(model.getCacheBehavior()));
+        addSection("Context and modalities", window.node());
+
+        DefinitionList pricing = new DefinitionList();
+        pricing.add("Input price / million", view.text(model.getInputPricePerMillion()));
+        pricing.add("Output price / million", view.text(model.getOutputPricePerMillion()));
+        pricing.add("Pricing currency", view.text(model.getPricingCurrency()));
+        addSection("Pricing", pricing.node());
+
+        addSection("Capabilities", capabilityMatrix(model.getCapabilities()));
+
+        ProviderAccount owner = view.accountFor(model);
+        DefinitionList health = new DefinitionList();
+        health.add("Provider health", ModelsView.healthLabel(view.healthFor(model)));
+        health.add("Account last error", ModelsView.lastErrorLabel(owner));
+        health.add("Account last success", ModelsView.lastSuccessLabel(owner));
+        health.add("Account quota note", ModelsView.quotaLabel(owner));
+        health.add("Account auth", ModelsView.authLabel(owner));
+        addSection("Health", health.node());
+
+        Label metadata = new Label("Metadata: " + view.text(model.getMetadataJson()));
+        metadata.getStyleClass().add("text-mono");
         metadata.setWrapText(true);
         view.detailArea.getChildren().add(metadata);
     }
 
-    private void appendModelRows(ModelDescriptor model) {
-        view.detailArea.getChildren().add(value("Identifier", view.text(model.getId())));
-        view.detailArea.getChildren().add(value("Display name", view.text(model.getDisplayName())));
-        view.detailArea.getChildren().add(value("Provider", view.text(model.getProviderId())));
-        view.detailArea.getChildren().add(value("Context window",
-            Long.toString(model.getContextWindow())));
-        view.detailArea.getChildren().add(value("Input modalities",
-            view.text(model.getInputModalities())));
-        view.detailArea.getChildren().add(value("Output modalities",
-            view.text(model.getOutputModalities())));
-        view.detailArea.getChildren().add(value("Tokenizer", view.text(model.getTokenizerId())));
-        view.detailArea.getChildren().add(value("Cache behavior",
-            view.text(model.getCacheBehavior())));
-        view.detailArea.getChildren().add(value("Input price / million",
-            view.text(model.getInputPricePerMillion())));
-        view.detailArea.getChildren().add(value("Output price / million",
-            view.text(model.getOutputPricePerMillion())));
-        view.detailArea.getChildren().add(value("Pricing currency",
-            view.text(model.getPricingCurrency())));
-        view.detailArea.getChildren().add(value("Availability",
-            view.text(model.getAvailabilityStatus())));
-        view.detailArea.getChildren().add(value("Provider health",
-            ModelsView.healthLabel(view.healthFor(model))));
-        ProviderAccount owner = view.accountFor(model);
-        view.detailArea.getChildren().add(value("Account last error",
-            ModelsView.lastErrorLabel(owner)));
-        view.detailArea.getChildren().add(value("Account last success",
-            ModelsView.lastSuccessLabel(owner)));
-        view.detailArea.getChildren().add(value("Account quota note",
-            ModelsView.quotaLabel(owner)));
-        view.detailArea.getChildren().add(value("Account auth", ModelsView.authLabel(owner)));
+    private void addSection(String title, GridPane content) {
+        view.detailArea.getChildren().add(Ui.heading(title));
+        view.detailArea.getChildren().add(content);
     }
 
-    private void appendCapabilityRows(ModelCapabilities capabilities) {
-        view.detailArea.getChildren().add(value("Capability summary",
-            ModelsView.capabilitySummary(capabilities)));
-        view.detailArea.getChildren().add(value("Streaming", reported(capabilities.isStreaming(),
-            capabilities.isStreamingKnown())));
-        view.detailArea.getChildren().add(value("Tools", reported(capabilities.isTools(),
-            capabilities.isToolsKnown())));
-        view.detailArea.getChildren().add(value("Structured output",
-            reported(capabilities.isStructuredOutput(), capabilities.isStructuredOutputKnown())));
-        view.detailArea.getChildren().add(value("Reasoning", reported(capabilities.isReasoning(),
-            capabilities.isReasoningKnown())));
-        view.detailArea.getChildren().add(value("Vision", reported(capabilities.isVision(),
-            capabilities.isVisionKnown())));
-        view.detailArea.getChildren().add(value("Prompt caching",
-            reported(capabilities.isPromptCaching(), capabilities.isPromptCachingKnown())));
-        view.detailArea.getChildren().add(value("Audio", reported(capabilities.isAudio(),
-            capabilities.isAudioKnown())));
-        view.detailArea.getChildren().add(value("Video", reported(capabilities.isVideo(),
-            capabilities.isVideoKnown())));
-        view.detailArea.getChildren().add(value("Document", reported(capabilities.isDocument(),
-            capabilities.isDocumentKnown())));
+    private GridPane capabilityMatrix(ModelCapabilities capabilities) {
+        DefinitionList list = new DefinitionList();
+        list.add("Streaming", reported(capabilities, 0));
+        list.add("Tools", reported(capabilities, 1));
+        list.add("Structured output", reported(capabilities, 2));
+        list.add("Reasoning", reported(capabilities, 3));
+        list.add("Vision", reported(capabilities, 4));
+        list.add("Prompt caching", reported(capabilities, 5));
+        list.add("Audio", reported(capabilities, 6));
+        list.add("Video", reported(capabilities, 7));
+        list.add("Document", reported(capabilities, 8));
+        return list.node();
     }
 
-    private void addCapabilityDifferences(ArrayList<String> differences,
-            ModelCapabilities leftCaps, ModelCapabilities rightCaps) {
-        addDifference(differences, "Streaming",
-            reported(leftCaps.isStreaming(), leftCaps.isStreamingKnown()),
-            reported(rightCaps.isStreaming(), rightCaps.isStreamingKnown()));
-        addDifference(differences, "Tools",
-            reported(leftCaps.isTools(), leftCaps.isToolsKnown()),
-            reported(rightCaps.isTools(), rightCaps.isToolsKnown()));
-        addDifference(differences, "Structured output",
-            reported(leftCaps.isStructuredOutput(), leftCaps.isStructuredOutputKnown()),
-            reported(rightCaps.isStructuredOutput(), rightCaps.isStructuredOutputKnown()));
-        addDifference(differences, "Reasoning",
-            reported(leftCaps.isReasoning(), leftCaps.isReasoningKnown()),
-            reported(rightCaps.isReasoning(), rightCaps.isReasoningKnown()));
-        addDifference(differences, "Vision",
-            reported(leftCaps.isVision(), leftCaps.isVisionKnown()),
-            reported(rightCaps.isVision(), rightCaps.isVisionKnown()));
-        addDifference(differences, "Prompt caching",
-            reported(leftCaps.isPromptCaching(), leftCaps.isPromptCachingKnown()),
-            reported(rightCaps.isPromptCaching(), rightCaps.isPromptCachingKnown()));
-        addDifference(differences, "Audio",
-            reported(leftCaps.isAudio(), leftCaps.isAudioKnown()),
-            reported(rightCaps.isAudio(), rightCaps.isAudioKnown()));
-        addDifference(differences, "Video",
-            reported(leftCaps.isVideo(), leftCaps.isVideoKnown()),
-            reported(rightCaps.isVideo(), rightCaps.isVideoKnown()));
-        addDifference(differences, "Document",
-            reported(leftCaps.isDocument(), leftCaps.isDocumentKnown()),
-            reported(rightCaps.isDocument(), rightCaps.isDocumentKnown()));
+    /** Reports one capability as yes/no/unknown; a missing value is never "yes". */
+    static String reported(ModelCapabilities capabilities, int index) {
+        if (capabilities == null) {
+            return "unknown";
+        }
+        boolean value;
+        boolean known;
+        switch (index) {
+            case 0:
+                value = capabilities.isStreaming();
+                known = capabilities.isStreamingKnown();
+                break;
+            case 1:
+                value = capabilities.isTools();
+                known = capabilities.isToolsKnown();
+                break;
+            case 2:
+                value = capabilities.isStructuredOutput();
+                known = capabilities.isStructuredOutputKnown();
+                break;
+            case 3:
+                value = capabilities.isReasoning();
+                known = capabilities.isReasoningKnown();
+                break;
+            case 4:
+                value = capabilities.isVision();
+                known = capabilities.isVisionKnown();
+                break;
+            case 5:
+                value = capabilities.isPromptCaching();
+                known = capabilities.isPromptCachingKnown();
+                break;
+            case 6:
+                value = capabilities.isAudio();
+                known = capabilities.isAudioKnown();
+                break;
+            case 7:
+                value = capabilities.isVideo();
+                known = capabilities.isVideoKnown();
+                break;
+            case 8:
+                value = capabilities.isDocument();
+                known = capabilities.isDocumentKnown();
+                break;
+            default:
+                return "unknown";
+        }
+        if (!known) {
+            return "unknown";
+        }
+        return value ? "yes" : "no";
     }
 
     void updateComparison() {
@@ -140,51 +163,147 @@ final class ModelDetailsPanel {
                 "The selected models are no longer available in the catalog."));
             return;
         }
-        ArrayList<String> differences = new ArrayList<String>();
-        addDifference(differences, "Provider", left.getProviderId(), right.getProviderId());
-        addDifference(differences, "Context window",
+        ArrayList<ComparisonRow> rows = new ArrayList<ComparisonRow>();
+        addComparison(rows, "Provider", left.getProviderId(), right.getProviderId());
+        addComparison(rows, "Context window",
             Long.toString(left.getContextWindow()), Long.toString(right.getContextWindow()));
-        ModelCapabilities leftCaps = left.getCapabilities();
-        ModelCapabilities rightCaps = right.getCapabilities();
-        addCapabilityDifferences(differences, leftCaps, rightCaps);
-        addDifference(differences, "Input modalities", view.text(left.getInputModalities()),
+        String[] names = { "Streaming", "Tools", "Structured output", "Reasoning", "Vision",
+            "Prompt caching", "Audio", "Video", "Document" };
+        for (int index = 0; index < names.length; index++) {
+            addComparison(rows, names[index], reported(left.getCapabilities(), index),
+                reported(right.getCapabilities(), index));
+        }
+        addComparison(rows, "Input modalities", view.text(left.getInputModalities()),
             view.text(right.getInputModalities()));
-        addDifference(differences, "Output modalities", view.text(left.getOutputModalities()),
+        addComparison(rows, "Output modalities", view.text(left.getOutputModalities()),
             view.text(right.getOutputModalities()));
-        addDifference(differences, "Input price / million",
+        addComparison(rows, "Input price / million",
             view.text(left.getInputPricePerMillion()),
             view.text(right.getInputPricePerMillion()));
-        if (differences.size() == 0) {
-            view.comparisonArea.getChildren().add(
-                Ui.muted("No reported differences between these models."));
-            return;
+        addComparison(rows, "Output price / million",
+            view.text(left.getOutputPricePerMillion()),
+            view.text(right.getOutputPricePerMillion()));
+
+        TableView<ComparisonRow> table = new TableView<ComparisonRow>();
+        table.setAccessibleText("Model comparison differences");
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.getColumns().add(column("Field", 0));
+        table.getColumns().add(column("First", 1));
+        table.getColumns().add(column("Second", 2));
+        table.setRowFactory(new ComparisonRowFactory());
+        table.getItems().addAll(rows);
+        table.setPrefHeight(DesignTokens.TABLE_ROW * SECTION_ROWS
+            + DesignTokens.TABLE_HEADER_HEIGHT);
+        view.comparisonArea.getChildren().add(table);
+    }
+
+    private static void addComparison(ArrayList<ComparisonRow> target, String name,
+                                      String left, String right) {
+        target.add(new ComparisonRow(name, left, right, !left.equals(right)));
+    }
+
+    private TableColumn<ComparisonRow, String> column(String title, int field) {
+        TableColumn<ComparisonRow, String> column =
+            new TableColumn<ComparisonRow, String>(title);
+        column.setCellValueFactory(new ComparisonCellValue(field));
+        return column;
+    }
+
+    /** One compared field with both values and whether they differ. */
+    static final class ComparisonRow {
+
+        private final String field;
+        private final String first;
+        private final String second;
+        private final boolean changed;
+
+        ComparisonRow(String fieldValue, String firstValue, String secondValue,
+                      boolean changedValue) {
+            this.field = fieldValue;
+            this.first = firstValue;
+            this.second = secondValue;
+            this.changed = changedValue;
         }
-        for (int index = 0; index < differences.size(); index++) {
-            Label row = new Label(differences.get(index));
-            row.getStyleClass().add("list-title");
-            row.setWrapText(true);
-            view.comparisonArea.getChildren().add(row);
+
+        boolean isChanged() {
+            return changed;
+        }
+
+        String value(int column) {
+            switch (column) {
+                case 1:
+                    return first;
+                case 2:
+                    return second;
+                default:
+                    return field;
+            }
         }
     }
 
-    private void addDifference(ArrayList<String> target, String name, String left, String right) {
-        if (!left.equals(right)) {
-            target.add(name + ": " + left + " vs " + right);
+    private static final class ComparisonCellValue
+            implements Callback<TableColumn.CellDataFeatures<ComparisonRow, String>,
+                ObservableValue<String>> {
+
+        private final int field;
+
+        ComparisonCellValue(int fieldValue) {
+            this.field = fieldValue;
+        }
+
+        public ObservableValue<String> call(
+                TableColumn.CellDataFeatures<ComparisonRow, String> features) {
+            ComparisonRow row = features.getValue();
+            return new ReadOnlyStringWrapper(row == null ? "" : row.value(field));
         }
     }
 
-    private String reported(boolean value, Boolean known) {
-        // why: boxed so a missing value stays distinct while the pair counts as one flag.
-        return Boolean.TRUE.equals(known) ? (value ? "yes" : "no") : "unknown";
+    private static final class ComparisonRowFactory
+            implements Callback<TableView<ComparisonRow>, TableRow<ComparisonRow>> {
+
+        public TableRow<ComparisonRow> call(TableView<ComparisonRow> table) {
+            return new ComparisonTableRow();
+        }
     }
 
-    private HBox value(String name, String content) {
-        Label key = new Label(name + ":");
-        key.getStyleClass().add("list-subtitle");
-        Label body = new Label(content);
-        body.getStyleClass().add("list-title");
-        body.setWrapText(true);
-        HBox.setHgrow(body, Priority.ALWAYS);
-        return new HBox(10, key, body);
+    private static final class ComparisonTableRow extends TableRow<ComparisonRow> {
+
+        protected void updateItem(ComparisonRow item, boolean empty) {
+            super.updateItem(item, empty);
+            getStyleClass().removeAll("diff-changed", "diff-same");
+            if (empty || item == null) {
+                return;
+            }
+            getStyleClass().add(item.isChanged() ? "diff-changed" : "diff-same");
+        }
+    }
+
+    /** A two-column definition list that keeps keys and wrapped values aligned. */
+    private static final class DefinitionList {
+
+        private final GridPane grid = new GridPane();
+        private int row;
+
+        DefinitionList() {
+            grid.setHgap(DesignTokens.SPACE_3);
+            grid.setVgap(DesignTokens.SPACE_1);
+        }
+
+        void add(String name, String value) {
+            Label key = new Label(name);
+            key.getStyleClass().add("list-subtitle");
+            Label body = new Label(value);
+            body.getStyleClass().add("list-title");
+            body.setWrapText(true);
+            body.setMaxWidth(Double.MAX_VALUE);
+            GridPane.setHgrow(body, Priority.ALWAYS);
+            grid.add(key, 0, row);
+            grid.add(body, 1, row);
+            row++;
+        }
+
+        GridPane node() {
+            return grid;
+        }
     }
 }

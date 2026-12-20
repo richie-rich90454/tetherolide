@@ -15,14 +15,18 @@ public final class AgentsResumeWiringTest {
         String source = read("src/main/java/com/tetherolide/ui/agents/AgentsView.java");
         Assertions.assertTrue(source.contains("new ResumeHandler()"));
         Assertions.assertTrue(source.contains("FocusSupport.install(resumeButton"));
-        Assertions.assertTrue(source.contains("Ui.row(8, refreshButton, resumeButton)"));
+        Assertions.assertTrue(source.contains(
+            "new ToolBar(refreshButton, resumeButton, cancelButton,"));
         Assertions.assertTrue(source.contains(
             "selectedItemProperty().addListener(new SelectionListener())"));
         Assertions.assertTrue(source.contains(
-            "boolean enabled = !refreshing && !resuming && isResumable(selected)"));
-        Assertions.assertTrue(source.contains("resumeButton.setDisable(!enabled)"));
+            "boolean canResume = !busy && isResumable(selected)"));
+        Assertions.assertTrue(source.contains("resumeButton.setDisable(!canResume)"));
+        Assertions.assertTrue(source.contains(
+            "boolean canCancel = !busy && isCancellable(selected)"));
+        Assertions.assertTrue(source.contains("cancelButton.setDisable(!canCancel)"));
+        Assertions.assertTrue(source.contains("refreshButton.setDisable(busy)"));
         Assertions.assertTrue(source.contains("resuming = true;"));
-        Assertions.assertTrue(source.contains("refreshButton.setDisable(true);"));
         Assertions.assertTrue(source.contains(
             "value == AgentState.PAUSED || value == AgentState.WAITING_FOR_APPROVAL"));
         Assertions.assertTrue(source.contains(

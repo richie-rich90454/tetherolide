@@ -1,0 +1,66 @@
+/*
+ * Usage workspace.
+ *
+ * Dense metric strip and table-first breakdowns. Only semantic tokens are used
+ * so the light theme needs no extra rules.
+ */
+
+#usage-workspace {
+    -fx-spacing: 12;
+}
+
+#usage-toolbar {
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-spacing: 8;
+}
+
+#usage-toolbar .combo-box {
+    -fx-min-width: 150;
+}
+
+#usage-metrics-section,
+#usage-cache-section,
+#usage-stored-section {
+    -fx-spacing: 6;
+}
+
+#usage-metrics,
+#usage-cache-metrics {
+    -fx-padding: 2 0 4 0;
+}
+
+#usage-metrics .stat-value,
+#usage-cache-metrics .stat-value {
+    -fx-font-size: 15px;
+    -fx-font-weight: 600;
+}
+
+#usage-metrics .stat-label,
+#usage-cache-metrics .stat-label {
+    -fx-font-size: 10px;
+    -fx-text-fill: -t-muted;
+}
+
+#usage-invalidation .label {
+    -fx-text-fill: -t-muted;
+}
+
+#usage-workspace .table-view {
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+}
+
+#usage-workspace .titled-pane > .title {
+    -fx-background-color: transparent;
+    -fx-border-color: -t-separator;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 8 0 4 0;
+}
+
+#usage-workspace .titled-pane > .content {
+    -fx-padding: 4 0 0 0;
+}

@@ -4,9 +4,8 @@ import com.tetherolide.app.AppState;
 import com.tetherolide.cache.CacheMetrics;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
-import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.DesignTokens;
 import com.tetherolide.ui.components.PageHeader;
-import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.usage.UsageAggregator;
 import com.tetherolide.usage.UsageBucket;
@@ -19,52 +18,61 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import javafx.application.Platform;
-import javafx.beans.value.ChangeListener;
+import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ObservableValue;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
-import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.Parent;
-import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TitledPane;
+import javafx.scene.control.ToolBar;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
-import java.util.ArrayList;
+import javafx.util.Callback;
 
-/** Token accounting: session cache counters plus persisted usage breakdowns. */
+/**
+ * Token accounting: a dense session metric strip, honest cache counters and
+ * persisted usage breakdowns rendered as tables.
+ */
 public final class UsageView {
 
-    private static final double COMPACT_WIDTH = 900;
     private static final int MAX_USAGE_ROWS = 5000;
+    private static final int TABLE_ROWS = 6;
 
     private final AppState state;
     private final ConversationRepository usageRepository;
-    private final VBox countersArea = new VBox(8);
-    private final VBox cacheArea = new VBox(8);
-    private final VBox modelArea = new VBox(8);
-    private final VBox providerArea = new VBox(8);
-    private final VBox conversationArea = new VBox(8);
+    private final FlowPane countersFlow = new FlowPane();
+    private final FlowPane cacheFlow = new FlowPane();
+    private final VBox invalidationArea = new VBox(2);
+    private final TableView<UsageBucket> modelTable = bucketTable("Model", "Usage by model");
+    private final TableView<UsageBucket> providerTable =
+        bucketTable("Provider", "Usage by provider");
+    private final TableView<UsageBucket> conversationTable =
+        bucketTable("Conversation", "Usage by conversation");
     private final Label usageStatus = Ui.status("");
     private final ComboBox<UsageTimeRange> rangeSelector = new ComboBox<UsageTimeRange>();
     private final Button refreshButton = Ui.button("Refresh", "ghost-button",
         new RefreshHandler());
-    private final Button exportCsvButton = Ui.button("Export CSV", "ghost-button",
-        new ExportCsvHandler());
-    private final Button exportJsonButton = Ui.button("Export JSON", "ghost-button",
-        new ExportJsonHandler());
-    private StackRow tilesRow;
-    private StackRow cacheTilesRow;
-    private double currentWidth;
+    private final MenuItem exportCsvItem = new MenuItem("Export CSV");
+    private final MenuItem exportJsonItem = new MenuItem("Export JSON");
+    private final MenuButton exportMenu =
+        new MenuButton("Export", null, exportCsvItem, exportJsonItem);
     private UsageSummary lastSummary;
     private UsageTimeRange pendingRange;
 
@@ -75,45 +83,58 @@ public final class UsageView {
         this.rangeSelector.setValue(UsageTimeRange.LAST_7_DAYS);
         this.rangeSelector.setOnAction(new RangeHandler());
         this.usageStatus.setAccessibleRole(AccessibleRole.TEXT);
+        this.exportMenu.getStyleClass().add("subtle-button");
+        this.exportCsvItem.setOnAction(new ExportCsvHandler());
+        this.exportJsonItem.setOnAction(new ExportJsonHandler());
+        this.countersFlow.setHgap(DesignTokens.SPACE_6);
+        this.countersFlow.setVgap(DesignTokens.SPACE_2);
+        this.countersFlow.setAlignment(Pos.CENTER_LEFT);
+        this.cacheFlow.setHgap(DesignTokens.SPACE_6);
+        this.cacheFlow.setVgap(DesignTokens.SPACE_2);
+        this.cacheFlow.setAlignment(Pos.CENTER_LEFT);
         FocusSupport.install(refreshButton, "Refresh usage metrics");
         FocusSupport.install(rangeSelector, "Usage time range");
-        FocusSupport.install(exportCsvButton, "Export usage as CSV");
-        FocusSupport.install(exportJsonButton, "Export usage as JSON");
+        FocusSupport.install(exportMenu, "Export usage commands");
         refresh();
     }
 
     public Parent root() {
-        SectionCard counters = new SectionCard("Token counters",
-            "Provider-reported usage accumulated in this session", countersArea);
-        SectionCard cache = new SectionCard("Cache metrics",
-            "Provider-reported prompt-cache counters; retention is provider-controlled",
-            cacheArea);
-        VBox storedArea = new VBox(12,
-            Ui.row(8, rangeSelector, refreshButton, exportCsvButton, exportJsonButton),
-            usageStatus,
-            new SectionCard("Per model", "Requests and tokens grouped by model", modelArea),
-            new SectionCard("Per provider", "Requests and tokens grouped by provider", providerArea),
-            new SectionCard("Per conversation", "Grouped by the conversation recorded on a run; "
-                + "runs without one are grouped as unlinked", conversationArea));
-        SectionCard stored = new SectionCard("Stored usage",
-            "Aggregated from persisted run usage, bounded to the newest "
-                + MAX_USAGE_ROWS + " records", storedArea);
-        SectionCard note = new SectionCard("About these numbers", null,
+        ToolBar toolbar = new ToolBar(rangeSelector, refreshButton, exportMenu);
+        toolbar.setId("usage-toolbar");
+
+        countersFlow.setId("usage-metrics");
+        cacheFlow.setId("usage-cache-metrics");
+        invalidationArea.setId("usage-invalidation");
+
+        VBox metrics = new VBox(6, Ui.heading("Session metrics"), countersFlow);
+        metrics.setId("usage-metrics-section");
+        VBox cache = new VBox(6, Ui.heading("Prompt cache"), cacheFlow, invalidationArea,
             Ui.muted("Server-side cache retention and the achieved hit rate are controlled "
                 + "by the provider and are not guaranteed. Estimated savings count tokens "
                 + "read from cache instead of being re-sent: they are token estimates, not "
                 + "money, because provider pricing is not known here. Cache creation tokens "
-                + "are writes to the cache, not savings. Exports contain labels and token "
-                + "counters only."));
+                + "are writes to the cache, not savings."));
+        cache.setId("usage-cache-section");
 
-        VBox page = new VBox(18);
+        VBox stored = new VBox(12,
+            usageStatus,
+            tableSection("Per model", modelTable),
+            tableSection("Per provider", providerTable),
+            tableSection("Per conversation", conversationTable));
+        stored.setId("usage-stored-section");
+
+        TitledPane note = new TitledPane("About these numbers",
+            Ui.muted("Stored usage is aggregated from persisted run usage, bounded to the "
+                + "newest " + MAX_USAGE_ROWS + " records. Exports contain labels and token "
+                + "counters only, never prompt or completion text."));
+        note.setExpanded(false);
+
+        VBox page = new VBox();
+        page.setId("usage-workspace");
         page.getStyleClass().addAll("page", "page-inner");
-        page.setMaxWidth(1100);
-        page.setPadding(new Insets(24));
         page.getChildren().add(new PageHeader("Usage",
-            "Token accounting and prompt-cache measurements.",
-            Ui.row(8, refreshButton)));
-        page.getChildren().add(counters);
+            "Token accounting and prompt-cache measurements.", toolbar));
+        page.getChildren().add(metrics);
         page.getChildren().add(cache);
         page.getChildren().add(stored);
         page.getChildren().add(note);
@@ -122,7 +143,6 @@ public final class UsageView {
         scroll.getStyleClass().add("page-scroll");
         scroll.setFitToWidth(true);
         scroll.setContent(page);
-        scroll.widthProperty().addListener(new WidthListener());
         return scroll;
     }
 
@@ -131,49 +151,48 @@ public final class UsageView {
         loadStoredUsage();
     }
 
+    private Node tableSection(String title, TableView<UsageBucket> table) {
+        return new VBox(4, Ui.heading(title), table);
+    }
+
     private void refreshSessionMetrics() {
         CacheMetrics metrics = state.getCacheMetrics();
-        countersArea.getChildren().clear();
-        cacheArea.getChildren().clear();
+        countersFlow.getChildren().clear();
+        cacheFlow.getChildren().clear();
+        invalidationArea.getChildren().clear();
         if (metrics.getRequests() == 0) {
-            countersArea.getChildren().add(new EmptyState("usage", "No requests recorded yet",
+            countersFlow.getChildren().add(Ui.muted("No requests recorded yet"));
+            countersFlow.getChildren().add(Ui.muted(
                 "Token counters update after the first provider request."));
-            cacheArea.getChildren().add(Ui.muted("No cache activity has been measured yet."));
+            cacheFlow.getChildren().add(Ui.muted("No cache activity has been measured yet."));
             appendInvalidationReasons(metrics);
             return;
         }
-        tilesRow = new StackRow(16,
+        countersFlow.getChildren().addAll(
             tile("Requests", Long.toString(metrics.getRequests())),
             tile("Cached tokens", Long.toString(metrics.getCachedTokens())),
             tile("Uncached tokens", Long.toString(metrics.getUncachedTokens())),
             tile("Cache creation", Long.toString(metrics.getCacheCreationTokens())),
             tile("Completion tokens", Long.toString(metrics.getCompletionTokens())));
-        tilesRow.apply(currentWidth);
-        countersArea.getChildren().add(tilesRow.node());
-        cacheTilesRow = new StackRow(16,
+        cacheFlow.getChildren().addAll(
             tile("Cache read tokens", Long.toString(metrics.getCacheReadTokens())),
             tile("Cache creation tokens", Long.toString(metrics.getCacheCreationTokens())),
-            tile("Measured hit rate",
-                String.format("%.1f%%", metrics.hitRate() * 100.0)),
+            tile("Measured hit rate", percent(metrics.hitRate())),
             tile("Estimated savings (tokens)",
                 Long.toString(metrics.getEstimatedSavingsTokens())));
-        cacheTilesRow.apply(currentWidth);
-        cacheArea.getChildren().add(cacheTilesRow.node());
-        cacheArea.getChildren().add(Ui.muted("Estimated savings are tokens read from cache "
-            + "instead of being re-sent, not money; pricing is unknown."));
         appendInvalidationReasons(metrics);
     }
 
     private void appendInvalidationReasons(CacheMetrics metrics) {
         List<String> reasons = metrics.getLastInvalidationReasons();
         if (reasons.isEmpty()) {
-            cacheArea.getChildren().add(Ui.muted(
+            invalidationArea.getChildren().add(Ui.muted(
                 "No prefix invalidation reasons reported in this session."));
             return;
         }
-        cacheArea.getChildren().add(Ui.muted("Last prefix invalidation reasons"));
+        invalidationArea.getChildren().add(Ui.muted("Last prefix invalidation reasons"));
         for (int index = 0; index < reasons.size(); index++) {
-            cacheArea.getChildren().add(Ui.muted("- " + reasons.get(index)));
+            invalidationArea.getChildren().add(Ui.muted("- " + reasons.get(index)));
         }
     }
 
@@ -185,15 +204,25 @@ public final class UsageView {
         this.pendingRange = range;
         Ui.setStatus(usageStatus, "Loading " + range.getLabel().toLowerCase(Locale.ROOT)
             + " usage...");
-        modelArea.getChildren().setAll(Ui.muted("Loading..."));
-        providerArea.getChildren().setAll(Ui.muted("Loading..."));
-        conversationArea.getChildren().setAll(Ui.muted("Loading..."));
-        exportCsvButton.setDisable(true);
-        exportJsonButton.setDisable(true);
+        setTablesLoading(true);
+        exportCsvItem.setDisable(true);
+        exportJsonItem.setDisable(true);
         try {
             state.getExecutor().submit(new LoadUsageTask(range));
         } catch (RuntimeException error) {
             showUsageError("Could not start the usage query: " + failureText(error));
+        }
+    }
+
+    private void setTablesLoading(boolean busy) {
+        String message = busy ? "Loading..." : "No usage recorded in this range.";
+        modelTable.setPlaceholder(Ui.muted(message));
+        providerTable.setPlaceholder(Ui.muted(message));
+        conversationTable.setPlaceholder(Ui.muted(message));
+        if (busy) {
+            modelTable.getItems().clear();
+            providerTable.getItems().clear();
+            conversationTable.getItems().clear();
         }
     }
 
@@ -210,61 +239,32 @@ public final class UsageView {
 
     private void showUsageError(String message) {
         Ui.setStatusError(usageStatus, message);
-        modelArea.getChildren().setAll(Ui.muted("Usage could not be loaded."));
-        providerArea.getChildren().setAll(Ui.muted("Usage could not be loaded."));
-        conversationArea.getChildren().setAll(Ui.muted("Usage could not be loaded."));
-        exportCsvButton.setDisable(true);
-        exportJsonButton.setDisable(true);
+        modelTable.setPlaceholder(Ui.muted("Usage could not be loaded."));
+        providerTable.setPlaceholder(Ui.muted("Usage could not be loaded."));
+        conversationTable.setPlaceholder(Ui.muted("Usage could not be loaded."));
+        exportCsvItem.setDisable(true);
+        exportJsonItem.setDisable(true);
     }
 
     private void applySummary(UsageSummary summary) {
         this.lastSummary = summary;
-        modelArea.getChildren().setAll(breakdownTable("Model", summary.getByModel()));
-        providerArea.getChildren().setAll(breakdownTable("Provider", summary.getByProvider()));
-        conversationArea.getChildren().setAll(
-            breakdownTable("Conversation", summary.getByConversation()));
+        fillTable(modelTable, summary.getByModel());
+        fillTable(providerTable, summary.getByProvider());
+        fillTable(conversationTable, summary.getByConversation());
         UsageBucket totals = summary.getTotals();
         Ui.setStatus(usageStatus, totals.getRequests() + " requests, "
             + totals.getTotalTokens() + " tokens, " + totals.getCachedTokens()
             + " cached, " + totals.getUncachedTokens() + " uncached, "
             + totals.getCompletionTokens() + " completion.");
-        exportCsvButton.setDisable(false);
-        exportJsonButton.setDisable(false);
+        exportCsvItem.setDisable(false);
+        exportJsonItem.setDisable(false);
     }
 
-    private Node breakdownTable(String nameColumn, List<UsageBucket> buckets) {
+    private static void fillTable(TableView<UsageBucket> table, List<UsageBucket> buckets) {
+        table.getItems().setAll(buckets);
         if (buckets.size() == 0) {
-            return Ui.muted("No usage recorded in this range.");
+            table.setPlaceholder(Ui.muted("No usage recorded in this range."));
         }
-        GridPane grid = new GridPane();
-        grid.setHgap(18);
-        grid.setVgap(6);
-        addCell(grid, 0, 0, nameColumn, true);
-        addCell(grid, 1, 0, "Requests", true);
-        addCell(grid, 2, 0, "Total", true);
-        addCell(grid, 3, 0, "Cached", true);
-        addCell(grid, 4, 0, "Uncached", true);
-        addCell(grid, 5, 0, "Completion", true);
-        for (int index = 0; index < buckets.size(); index++) {
-            UsageBucket bucket = buckets.get(index);
-            int row = index + 1;
-            addCell(grid, 0, row, bucket.getLabel(), false);
-            addCell(grid, 1, row, Long.toString(bucket.getRequests()), false);
-            addCell(grid, 2, row, Long.toString(bucket.getTotalTokens()), false);
-            addCell(grid, 3, row, Long.toString(bucket.getCachedTokens()), false);
-            addCell(grid, 4, row, Long.toString(bucket.getUncachedTokens()), false);
-            addCell(grid, 5, row, Long.toString(bucket.getCompletionTokens()), false);
-        }
-        return grid;
-    }
-
-    private void addCell(GridPane grid, int column, int row, String text, boolean header) {
-        Label label = new Label(text);
-        if (header) {
-            label.getStyleClass().add("stat-label");
-        }
-        label.setAccessibleText(text);
-        grid.add(label, column, row);
     }
 
     private void export(boolean csv) {
@@ -290,12 +290,40 @@ public final class UsageView {
         }
     }
 
-    /**
-     * True when the page is narrow enough that fixed rows must stack vertically.
-     * Package-private so it can be tested without starting JavaFX.
-     */
-    static boolean stacked(double width) {
-        return width > 0 && width < COMPACT_WIDTH;
+    /** Formats a 0..1 ratio as one-decimal percent; clamped so bad input stays honest. */
+    static String percent(double ratio) {
+        double bounded = ratio;
+        if (Double.isNaN(bounded) || bounded < 0.0) {
+            bounded = 0.0;
+        }
+        if (bounded > 1.0) {
+            bounded = 1.0;
+        }
+        return String.format(Locale.ROOT, "%.1f%%", bounded * 100.0);
+    }
+
+    private static TableView<UsageBucket> bucketTable(String nameColumn, String accessibleText) {
+        TableView<UsageBucket> table = new TableView<UsageBucket>();
+        table.setAccessibleText(accessibleText);
+        table.setPlaceholder(Ui.muted("No usage recorded in this range."));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.getColumns().add(column(nameColumn, 0, 220));
+        table.getColumns().add(column("Requests", 1, 90));
+        table.getColumns().add(column("Total", 2, 110));
+        table.getColumns().add(column("Cached", 3, 110));
+        table.getColumns().add(column("Uncached", 4, 110));
+        table.getColumns().add(column("Completion", 5, 110));
+        table.setPrefHeight(DesignTokens.TABLE_ROW * TABLE_ROWS
+            + DesignTokens.TABLE_HEADER_HEIGHT);
+        return table;
+    }
+
+    private static TableColumn<UsageBucket, String> column(String title, int field, double width) {
+        TableColumn<UsageBucket, String> column =
+            new TableColumn<UsageBucket, String>(title);
+        column.setCellValueFactory(new BucketCellValue(field));
+        column.setPrefWidth(width);
+        return column;
     }
 
     private VBox tile(String name, String value) {
@@ -304,18 +332,42 @@ public final class UsageView {
         number.setAccessibleText(name + ": " + value);
         Label caption = new Label(name);
         caption.getStyleClass().add("stat-label");
-        return new VBox(4, number, caption);
+        return new VBox(2, number, caption);
     }
 
-    private class WidthListener implements ChangeListener<Number> {
-        public void changed(ObservableValue<? extends Number> source, Number oldValue,
-                            Number newValue) {
-            currentWidth = newValue.doubleValue();
-            if (tilesRow != null) {
-                tilesRow.apply(currentWidth);
+    /** Reads one column of a usage bucket for the breakdown tables. */
+    private static final class BucketCellValue
+            implements Callback<TableColumn.CellDataFeatures<UsageBucket, String>,
+                ObservableValue<String>> {
+
+        private final int field;
+
+        BucketCellValue(int fieldValue) {
+            this.field = fieldValue;
+        }
+
+        public ObservableValue<String> call(
+                TableColumn.CellDataFeatures<UsageBucket, String> features) {
+            return new ReadOnlyStringWrapper(value(features.getValue(), this.field));
+        }
+
+        private static String value(UsageBucket bucket, int field) {
+            if (bucket == null) {
+                return "";
             }
-            if (cacheTilesRow != null) {
-                cacheTilesRow.apply(currentWidth);
+            switch (field) {
+                case 1:
+                    return Long.toString(bucket.getRequests());
+                case 2:
+                    return Long.toString(bucket.getTotalTokens());
+                case 3:
+                    return Long.toString(bucket.getCachedTokens());
+                case 4:
+                    return Long.toString(bucket.getUncachedTokens());
+                case 5:
+                    return Long.toString(bucket.getCompletionTokens());
+                default:
+                    return bucket.getLabel();
             }
         }
     }
@@ -433,44 +485,6 @@ public final class UsageView {
             }
             Ui.setStatusSuccess(usageStatus,
                 "Exported " + format + " to " + this.path.getFileName() + ".");
-        }
-    }
-
-    /** Swaps a horizontal row for a vertical stack below the compact threshold. */
-    private static final class StackRow {
-
-        private final HBox row;
-        private final VBox column = new VBox();
-        private final VBox host = new VBox();
-        private boolean narrow;
-
-        StackRow(double spacing, Node... children) {
-            this.row = new HBox(spacing, children);
-            this.column.setSpacing(spacing);
-            this.host.getChildren().add(this.row);
-        }
-
-        VBox node() {
-            return this.host;
-        }
-
-        void apply(double width) {
-            boolean stack = stacked(width);
-            if (stack == this.narrow) {
-                return;
-            }
-            this.narrow = stack;
-            if (stack) {
-                ArrayList<Node> items = new ArrayList<Node>(this.row.getChildren());
-                this.row.getChildren().clear();
-                this.column.getChildren().setAll(items);
-                this.host.getChildren().setAll(this.column);
-            } else {
-                ArrayList<Node> items = new ArrayList<Node>(this.column.getChildren());
-                this.column.getChildren().clear();
-                this.row.getChildren().setAll(items);
-                this.host.getChildren().setAll(this.row);
-            }
         }
     }
 }
