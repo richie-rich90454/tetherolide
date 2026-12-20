@@ -6,6 +6,7 @@ import com.tetherolide.harness.HarnessDescriptor;
 import com.tetherolide.harness.HarnessListener;
 import com.tetherolide.policy.ErrorText;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +31,8 @@ public final class HarnessRunPanel {
 
     private static final int MAX_OUTPUT_CHARS = 40000;
     private static final int MAX_EVENT_CHARS = 2000;
+    static final String NO_HARNESS_MESSAGE =
+        "Add a harness executable or URL in Settings to run prompts here.";
 
     private final AppState state;
     private final ArrayList<HarnessAdapter> adapters = new ArrayList<HarnessAdapter>();
@@ -48,13 +51,20 @@ public final class HarnessRunPanel {
 
     public HarnessRunPanel(AppState stateValue) {
         this.state = stateValue;
-        List<HarnessAdapter> found = state.getHarnesses().all();
-        for (int index = 0; index < found.size(); index++) {
-            HarnessDescriptor descriptor = found.get(index).descriptor();
-            if (descriptor.isAvailable()) {
-                adapters.add(found.get(index));
-                names.add(descriptor.getDisplayName());
+        Ui.setStatus(status, "Loading harnesses...");
+        boolean loadFailed = false;
+        try {
+            List<HarnessAdapter> found = state.getHarnesses().all();
+            for (int index = 0; index < found.size(); index++) {
+                HarnessDescriptor descriptor = found.get(index).descriptor();
+                if (descriptor.isAvailable()) {
+                    adapters.add(found.get(index));
+                    names.add(descriptor.getDisplayName());
+                }
             }
+        } catch (RuntimeException error) {
+            loadFailed = true;
+            Ui.setStatusError(status, "Could not load harnesses: " + error.getMessage());
         }
         if (names.size() > 0) {
             harnessBox.getSelectionModel().select(0);
@@ -65,6 +75,13 @@ public final class HarnessRunPanel {
         output.setPrefRowCount(6);
         output.setWrapText(true);
         cancelButton.setDisable(true);
+        harnessBox.setDisable(adapters.size() == 0);
+        promptField.setDisable(adapters.size() == 0);
+        updateRunButton();
+        if (!loadFailed) {
+            Ui.setStatus(status, adapters.size() == 0
+                ? "No external harness configured." : "");
+        }
         FocusSupport.install(runButton, "Run the prompt on the selected external harness");
         FocusSupport.install(cancelButton, "Cancel the active external harness run");
     }
@@ -72,9 +89,25 @@ public final class HarnessRunPanel {
     public Parent root() {
         HBox controls = new HBox(8, harnessBox, promptField, runButton, cancelButton);
         HBox.setHgrow(promptField, Priority.ALWAYS);
-        VBox box = new VBox(8, controls, output, status);
+        VBox box = new VBox(8);
+        if (adapters.size() == 0) {
+            box.getChildren().add(new EmptyState("integrations",
+                "No external harness configured", NO_HARNESS_MESSAGE));
+        }
+        box.getChildren().add(controls);
+        box.getChildren().add(output);
+        box.getChildren().add(status);
         box.setPadding(new Insets(8));
         return box;
+    }
+
+    /** The Run action needs a configured adapter and no active run. */
+    static boolean runEnabled(int adapterCount, boolean runningValue) {
+        return adapterCount > 0 && !runningValue;
+    }
+
+    private void updateRunButton() {
+        runButton.setDisable(!runEnabled(adapters.size(), running));
     }
 
     private void run() {
@@ -93,7 +126,7 @@ public final class HarnessRunPanel {
             return;
         }
         running = true;
-        runButton.setDisable(true);
+        updateRunButton();
         cancelButton.setDisable(false);
         append("Starting " + names.get(index) + "...\n");
         Ui.setStatus(status, "Creating a harness session in the background...");
@@ -122,7 +155,7 @@ public final class HarnessRunPanel {
     private void finish() {
         running = false;
         activeSession = "";
-        runButton.setDisable(false);
+        updateRunButton();
         cancelButton.setDisable(true);
     }
 

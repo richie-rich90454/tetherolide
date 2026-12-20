@@ -41,7 +41,9 @@ import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -102,6 +104,9 @@ public final class MainShell {
     private CommandPalette palette;
     private String currentRoute = "Chat";
     private volatile boolean reducedMotion;
+    // Providers can add or remove accounts and models, so dependent views reload.
+    private boolean chatStale;
+    private boolean modelsStale;
 
     public MainShell(AppState stateValue) {
         this.state = stateValue;
@@ -271,11 +276,17 @@ public final class MainShell {
     }
 
     private String canonicalName(String name) {
+        // Older entry points may still pass the retired "Tools" label.
         return "Tools".equals(name) ? "Integrations" : name;
     }
 
-    private String displayName(String route) {
-        return "Integrations".equals(route) ? "Tools" : route;
+    static String displayName(String route) {
+        return route == null ? "" : route;
+    }
+
+    /** Views whose data comes from the Providers workspace. */
+    static boolean isProviderDependent(String route) {
+        return "Chat".equals(route) || "Models".equals(route);
     }
 
     private String iconFor(String route) {
@@ -288,6 +299,22 @@ public final class MainShell {
             return;
         }
         currentRoute = name;
+        if ("Providers".equals(name)) {
+            chatStale = true;
+            modelsStale = true;
+        }
+        if (isProviderDependent(name)) {
+            if ("Chat".equals(name) && chatStale) {
+                chatStale = false;
+                if (chatView != null) {
+                    chatView.refreshOnShow();
+                }
+            } else if ("Models".equals(name) && modelsStale) {
+                // Models has no public refresh hook, so rebuild the cached view.
+                modelsStale = false;
+                cache.remove(name);
+            }
+        }
         Parent view = cache.get(name);
         if (view == null) {
             view = createViewSafely(name);
@@ -742,6 +769,31 @@ public final class MainShell {
         Runnable action = new OpenPaletteAction();
         scene.getAccelerators().put(KeyCombination.keyCombination("ctrl+k"), action);
         scene.getAccelerators().put(KeyCombination.keyCombination("meta+k"), action);
+        // Ctrl/Cmd+N stays in TetherolideApp; these two are the chat-wide pair.
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, new ChatShortcutFilter());
+    }
+
+    /**
+     * Send and cancel work anywhere in Chat while respecting text fields: the
+     * composer keeps its own handling, other text fields keep the send key but
+     * Escape still cancels there.
+     */
+    private class ChatShortcutFilter implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (chatView == null || !"Chat".equals(currentRoute)) {
+                return;
+            }
+            if (event.getCode() == KeyCode.ENTER
+                    && (event.isControlDown() || event.isMetaDown())) {
+                if (chatView.handleSendShortcut()) {
+                    event.consume();
+                }
+            } else if (event.getCode() == KeyCode.ESCAPE) {
+                if (chatView.handleCancelShortcut()) {
+                    event.consume();
+                }
+            }
+        }
     }
 
     private class OpenPaletteAction implements Runnable {

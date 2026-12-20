@@ -14,6 +14,7 @@ import com.tetherolide.update.UpdateService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -163,6 +164,13 @@ public class SettingsView {
         return root;
     }
 
+    /** Field caption that is programmatically tied to its control. */
+    static Label fieldLabel(String text, Node control) {
+        Label label = new Label(text);
+        label.setLabelFor(control);
+        return label;
+    }
+
     private VBox appearance() {
         VBox box = new VBox(8);
         box.getChildren().add(lightTheme);
@@ -191,13 +199,13 @@ public class SettingsView {
         fields.setHgrow(Priority.ALWAYS);
         grid.getColumnConstraints().add(labels);
         grid.getColumnConstraints().add(fields);
-        grid.add(new Label("Codex executable"), 0, 0);
+        grid.add(fieldLabel("Codex executable", codexField), 0, 0);
         grid.add(codexField, 1, 0);
-        grid.add(new Label("OpenCode URL"), 0, 1);
+        grid.add(fieldLabel("OpenCode URL", openCodeField), 0, 1);
         grid.add(openCodeField, 1, 1);
-        grid.add(new Label("Claude Code executable"), 0, 2);
+        grid.add(fieldLabel("Claude Code executable", claudeField), 0, 2);
         grid.add(claudeField, 1, 2);
-        grid.add(new Label("ACP executable"), 0, 3);
+        grid.add(fieldLabel("ACP executable", acpField), 0, 3);
         grid.add(acpField, 1, 3);
         grid.add(new HBox(8, saveButton, saveStatus), 1, 4);
         grid.add(harnessError, 1, 5);
@@ -210,7 +218,7 @@ public class SettingsView {
         VBox box = new VBox(8);
         HBox urlRow = new HBox(8, updateUrlField, saveUpdateUrlButton);
         HBox.setHgrow(updateUrlField, Priority.ALWAYS);
-        box.getChildren().add(new Label("Manifest URL"));
+        box.getChildren().add(fieldLabel("Manifest URL", updateUrlField));
         box.getChildren().add(urlRow);
         box.getChildren().add(updateUrlStatus);
         box.getChildren().add(updateVersionLabel);
@@ -225,7 +233,8 @@ public class SettingsView {
 
     private VBox retention() {
         VBox box = new VBox(8);
-        HBox ageRow = new HBox(8, new Label("Delete data older than"), retentionAge);
+        HBox ageRow = new HBox(8, fieldLabel("Delete data older than", retentionAge),
+            retentionAge);
         box.getChildren().add(ageRow);
         box.getChildren().add(retentionPinned);
         HBox buttonRow = new HBox(8, retentionDryRunButton, retentionApplyButton,
@@ -783,9 +792,9 @@ public class SettingsView {
 
     private VBox tokenizer() {
         VBox box = new VBox(8);
-        box.getChildren().add(new Label("Local tokenizer.json path"));
+        box.getChildren().add(fieldLabel("Local tokenizer.json path", tokenizerPathField));
         box.getChildren().add(tokenizerPathField);
-        box.getChildren().add(new Label("Model family key"));
+        box.getChildren().add(fieldLabel("Model family key", tokenizerFamilyField));
         box.getChildren().add(tokenizerFamilyField);
         box.getChildren().add(new HBox(8, saveTokenizerButton, tokenizerStatus));
         box.getChildren().add(Ui.muted("Counts are exact only when the file's normalizer and "

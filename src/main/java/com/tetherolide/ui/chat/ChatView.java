@@ -135,8 +135,60 @@ public class ChatView extends ChatStreaming {
         streamingLabel.setVisible(false);
         streamingLabel.setManaged(false);
         refreshMoreMenu();
+        Ui.setStatus(statusLine, "Loading chats and accounts...");
+        updateSendAvailability();
         reloadConversations(0, false);
         submitBackground(new InitialLoad());
+    }
+
+    /** Re-reads accounts, models and conversations when the cached view is shown again. */
+    public void refreshOnShow() {
+        if (activeListener != null && !activeListener.isComplete()) {
+            // A live response owns the composer and account selection; keep it intact.
+            return;
+        }
+        initialLoadPending = true;
+        updateSendAvailability();
+        Ui.setStatus(statusLine, "Refreshing chats and accounts...");
+        reloadConversations(0, false);
+        submitBackground(new InitialLoad());
+    }
+
+    /** Whether the scene-level send shortcut should act for the focused control. */
+    static boolean sendShortcutAllowed(boolean inTextInput, boolean inComposer) {
+        return !inTextInput || inComposer;
+    }
+
+    /** Whether the scene-level cancel shortcut should act for the focused control. */
+    static boolean cancelShortcutApplies(boolean inComposer) {
+        return !inComposer;
+    }
+
+    /**
+     * Ctrl/Cmd+Enter from anywhere in the chat: text fields keep the key except the
+     * composer, which already handles it. Returns true when the event was handled.
+     */
+    public boolean handleSendShortcut() {
+        Scene scene = rootPane == null ? null : rootPane.getScene();
+        Node owner = scene == null ? null : scene.getFocusOwner();
+        boolean inTextInput = owner instanceof TextInputControl;
+        boolean inComposer = owner == composer;
+        if (!sendShortcutAllowed(inTextInput, inComposer)) {
+            return false;
+        }
+        send();
+        return true;
+    }
+
+    /** Escape from anywhere in the chat. The composer keeps its own handler. */
+    public boolean handleCancelShortcut() {
+        Scene scene = rootPane == null ? null : rootPane.getScene();
+        Node owner = scene == null ? null : scene.getFocusOwner();
+        if (!cancelShortcutApplies(owner == composer)) {
+            return false;
+        }
+        cancel();
+        return true;
     }
 
     private void configureComposer() {
@@ -353,7 +405,9 @@ public class ChatView extends ChatStreaming {
     }
 
     private void setStreaming(boolean streaming) {
+        streamingActive = streaming;
         sendButton.setDisable(streaming);
+        updateSendAvailability();
         stopButton.setVisible(streaming);
         stopButton.setManaged(streaming);
         streamingLabel.setVisible(streaming);
@@ -617,6 +671,20 @@ public class ChatView extends ChatStreaming {
         return request;
     }
 
+    /** Surfaces the denial reason once the approval prompt expires. */
+    class ChatApprovalNotice implements ChatApprovalHandler.TimeoutNotice {
+        public void approvalTimedOut() {
+            Platform.runLater(new ApprovalTimedOut());
+        }
+    }
+
+    class ApprovalTimedOut implements Runnable {
+        public void run() {
+            addToolRow(ChatApprovalHandler.TIMEOUT_MESSAGE);
+            Ui.setStatusError(statusLine, ChatApprovalHandler.TIMEOUT_MESSAGE);
+        }
+    }
+
     private class UpdateBubble implements Runnable {
         public void run() {
             ChatStreamListener listener = activeListener;
@@ -735,7 +803,8 @@ public class ChatView extends ChatStreaming {
                 publishContextReport(context, builder, systemInstruction, summary, retrieved,
                     history, toolSetup.toolsJson, text);
                 ChatToolRunner runner = new ChatToolRunner();
-                ApprovalHandler approvals = new ChatApprovalHandler(state, cancelRequested);
+                ChatApprovalHandler approvals = new ChatApprovalHandler(state, cancelRequested);
+                approvals.setNotice(new ChatApprovalNotice());
                 final UUID conversationId = conversation.getId();
                 ChatToolRunner.ToolEventSink historySink = new ChatToolRunner.ToolEventSink() {
                     public void onToolCalls(List<ToolCall> calls, String assistantText)
@@ -906,7 +975,10 @@ public class ChatView extends ChatStreaming {
             }
             int index = newValue.intValue();
             if (index >= 0 && index < accountList.size()) {
-            submitBackground(new LoadModels(accountList.get(index)));
+                loadingModels = true;
+                updateSendAvailability();
+                Ui.setStatus(statusLine, "Loading models...");
+                submitBackground(new LoadModels(accountList.get(index)));
             }
         }
     }

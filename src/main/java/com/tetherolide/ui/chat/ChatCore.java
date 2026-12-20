@@ -238,6 +238,9 @@ abstract class ChatCore {
     volatile ChatStreamListener activeListener;
     final AtomicBoolean cancelRequested = new AtomicBoolean(false);
     boolean streamFinalized = true;
+    boolean streamingActive;
+    boolean initialLoadPending = true;
+    boolean loadingModels;
     boolean updatingPresets;
     String lastPresetName = "";
     String lastTemplateName = "";
@@ -255,6 +258,20 @@ abstract class ChatCore {
     volatile ContextReport lastContextReport;
     CacheKeyPlan previousCacheKeyPlan = CacheKeyPlan.empty();
     String appliedSystemInstruction = "";
+
+    /** Send stays disabled while a load is pending or there is nothing to send to. */
+    static boolean sendEnabled(boolean streaming, boolean initialLoading,
+                               boolean modelsLoading, int accountCount,
+                               boolean modelSelected) {
+        return !streaming && !initialLoading && !modelsLoading
+            && accountCount > 0 && modelSelected;
+    }
+
+    void updateSendAvailability() {
+        sendButton.setDisable(!sendEnabled(streamingActive, initialLoadPending,
+            loadingModels, accountList.size(), selectedModelId() != null));
+        modelBox.setDisable(loadingModels);
+    }
 
     static boolean isImageMediaType(String mediaType) {
         return mediaType != null
@@ -562,6 +579,20 @@ abstract class ChatCore {
 
         public void run() {
             addToolRow(detail);
+        }
+    }
+
+    /** A load failure shown both in the thread and in the status line. */
+    class ReportProblem implements Runnable {
+        final String detail;
+
+        ReportProblem(String value) {
+            this.detail = value;
+        }
+
+        public void run() {
+            addToolRow(detail);
+            Ui.setStatusError(statusLine, detail);
         }
     }
 

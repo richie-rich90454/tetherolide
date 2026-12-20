@@ -17,14 +17,28 @@ import javafx.scene.control.ButtonBar.ButtonData;
 /** Shows a themed, explicit one-time approval prompt for Chat tool execution. */
 public final class ChatApprovalHandler implements ApprovalHandler {
 
+    /** User-facing message when nobody answers the approval prompt in time. */
+    public static final String TIMEOUT_MESSAGE = "Approval timed out; action denied.";
+
     private static final long APPROVAL_TIMEOUT_SECONDS = 120L;
 
     private final AppState state;
     private final AtomicBoolean cancelled;
+    private volatile TimeoutNotice notice;
 
     public ChatApprovalHandler(AppState stateValue, AtomicBoolean cancelledValue) {
         this.state = stateValue;
         this.cancelled = cancelledValue;
+    }
+
+    /** Receives the timeout message so the owning view can surface it. */
+    public void setNotice(TimeoutNotice value) {
+        this.notice = value;
+    }
+
+    /** True when the wait ended because time ran out rather than a cancel. */
+    static boolean timedOut(long remainingNanos, boolean cancelledValue) {
+        return remainingNanos <= 0L && !cancelledValue;
     }
 
     public boolean approve(PermissionRequest request) {
@@ -32,6 +46,7 @@ public final class ChatApprovalHandler implements ApprovalHandler {
         Platform.runLater(prompt);
         long remaining = TimeUnit.SECONDS.toNanos(APPROVAL_TIMEOUT_SECONDS);
         long interval = TimeUnit.MILLISECONDS.toNanos(250L);
+        boolean expired = false;
         try {
             while (remaining > 0L && !cancelled.get()) {
                 long wait = Math.min(interval, remaining);
@@ -40,11 +55,23 @@ public final class ChatApprovalHandler implements ApprovalHandler {
                 }
                 remaining -= wait;
             }
+            expired = timedOut(remaining, cancelled.get());
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
         }
         prompt.dismiss();
+        if (expired) {
+            TimeoutNotice target = this.notice;
+            if (target != null) {
+                target.approvalTimedOut();
+            }
+        }
         return false;
+    }
+
+    /** Callback for a timeout; the denial itself always stands. */
+    public interface TimeoutNotice {
+        void approvalTimedOut();
     }
 
     private String detail(PermissionRequest request) {

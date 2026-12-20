@@ -136,7 +136,9 @@ abstract class ChatPanels extends ChatAttachments {
         FocusSupport.install(saveInstructionButton, "Save the system instruction");
         HBox instructionActions = new HBox(8, saveInstructionButton, instructionStatus);
         instructionActions.setAlignment(Pos.CENTER_LEFT);
-        instructionPanel.getChildren().add(new Label("System instruction"));
+        Label instructionLabel = new Label("System instruction");
+        instructionLabel.setLabelFor(systemInstructionField);
+        instructionPanel.getChildren().add(instructionLabel);
         instructionPanel.getChildren().add(systemInstructionField);
         instructionPanel.getChildren().add(instructionActions);
     }

@@ -115,30 +115,40 @@ abstract class ChatStreaming extends ChatThread {
 
     class InitialLoad implements Runnable {
         public void run() {
-            List<ConversationCollection> collections = state.getConversations()
-                .listCollections(200, 0);
-            Platform.runLater(new PopulateCollections(collections));
-            List<ProviderAccount> accounts = state.getProviders().listAccounts();
-            Platform.runLater(new PopulateAccounts(accounts));
+            try {
+                List<ConversationCollection> collections = state.getConversations()
+                    .listCollections(200, 0);
+                Platform.runLater(new PopulateCollections(collections));
+            } catch (Exception error) {
+                Platform.runLater(new ReportProblem("Could not load collections: "
+                    + error.getMessage()));
+            }
+            try {
+                List<ProviderAccount> accounts = state.getProviders().listAccounts();
+                Platform.runLater(new PopulateAccounts(accounts));
+            } catch (Exception error) {
+                Platform.runLater(new AccountsFailed("Could not load accounts: "
+                    + error.getMessage()));
+            }
             try {
                 String instruction = state.getSettings().get(SYSTEM_INSTRUCTION_KEY, "");
                 Platform.runLater(new PopulateSystemInstruction(instruction));
             } catch (Exception error) {
-                Platform.runLater(new AddToolEvent("Could not load instruction: "
+                Platform.runLater(new ReportProblem("Could not load instruction: "
                     + error.getMessage()));
             }
             try {
                 List<Attachment> attachments = state.getAttachments().list();
                 Platform.runLater(new PopulateAttachmentIndex(attachments));
             } catch (Exception error) {
-                Platform.runLater(new AddToolEvent("Could not load attachments: "
+                Platform.runLater(new ReportProblem("Could not load attachments: "
                     + error.getMessage()));
             }
             try {
                 List<PromptPreset> presets = state.getPromptPresets().load();
                 Platform.runLater(new PopulatePresets(presets));
             } catch (Exception error) {
-                Platform.runLater(new AddToolEvent("Could not load presets: "
+                Platform.runLater(new ReportProblem("Could not load presets: "
                     + error.getMessage()));
             }
             try {
@@ -146,7 +156,7 @@ abstract class ChatStreaming extends ChatThread {
                 Platform.runLater(new PopulateTemplates(
                     PromptTemplates.decode(templatesJson)));
             } catch (Exception error) {
-                Platform.runLater(new AddToolEvent("Could not load templates: "
+                Platform.runLater(new ReportProblem("Could not load templates: "
                     + error.getMessage()));
             }
         }
@@ -161,8 +171,12 @@ abstract class ChatStreaming extends ChatThread {
         }
 
         public void run() {
-            List<ModelDescriptor> models = state.getProviders().models(account.getId());
-            Platform.runLater(new PopulateModels(models));
+            try {
+                List<ModelDescriptor> models = state.getProviders().models(account.getId());
+                Platform.runLater(new PopulateModels(models));
+            } catch (Exception error) {
+                Platform.runLater(new ModelsFailed(error.getMessage()));
+            }
         }
     }
 
@@ -174,6 +188,7 @@ abstract class ChatStreaming extends ChatThread {
         }
 
         public void run() {
+            loadingModels = false;
             modelList.clear();
             modelList.addAll(models);
             ObservableList<String> ids = FXCollections.observableArrayList();
@@ -185,7 +200,43 @@ abstract class ChatStreaming extends ChatThread {
             }
             modelBox.setItems(ids);
             modelBox.getSelectionModel().select(0);
+            updateSendAvailability();
             updateHeader();
+            if (modelList.size() == 0) {
+                Ui.setStatus(statusLine,
+                    "No models discovered for this account. Discover models in Providers.");
+            } else if (statusLine.getText() != null
+                    && statusLine.getText().startsWith("Loading models")) {
+                Ui.setStatus(statusLine, "");
+            }
+        }
+    }
+
+    class ModelsFailed implements Runnable {
+        final String message;
+
+        ModelsFailed(String value) {
+            this.message = value == null ? "Unknown error" : value;
+        }
+
+        public void run() {
+            loadingModels = false;
+            updateSendAvailability();
+            Ui.setStatusError(statusLine, "Could not load models: " + this.message);
+        }
+    }
+
+    class AccountsFailed implements Runnable {
+        final String message;
+
+        AccountsFailed(String value) {
+            this.message = value;
+        }
+
+        public void run() {
+            initialLoadPending = false;
+            updateSendAvailability();
+            Ui.setStatusError(statusLine, this.message);
         }
     }
 

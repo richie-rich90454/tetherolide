@@ -332,7 +332,7 @@ abstract class ChatSidebar extends ChatCore {
                     this.collectionId);
                 Platform.runLater(new PopulateConversations(page, this.append, this.requestId));
             } catch (Exception error) {
-                Platform.runLater(new AddToolEvent("Could not load conversations: "
+                Platform.runLater(new ReportProblem("Could not load conversations: "
                     + error.getMessage()));
             }
         }
@@ -386,13 +386,23 @@ abstract class ChatSidebar extends ChatCore {
             if (names.size() > 0) {
                 accountBox.getSelectionModel().select(0);
             } else {
+                loadingModels = false;
                 ArrayList<String> empty = new ArrayList<String>();
                 empty.add("(add an account in Providers)");
                 ObservableList<String> items = FXCollections.observableArrayList(empty);
                 modelBox.setItems(items);
                 modelBox.getSelectionModel().select(0);
             }
+            initialLoadPending = false;
+            updateSendAvailability();
             updateHeader();
+            if (accountList.size() == 0) {
+                Ui.setStatus(statusLine,
+                    "Add a provider account in Providers to start chatting.");
+            } else if (!loadingModels && statusLine.getText() != null
+                    && statusLine.getText().startsWith("Loading chats")) {
+                Ui.setStatus(statusLine, "");
+            }
         }
     }
 
