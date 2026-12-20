@@ -31,9 +31,10 @@ if (-not $env:JAVA_HOME) {
     }
 }
 
-$wrapper = if ($isWindowsHost) { @(".\mvnw.cmd") } else { @("bash", "./mvnw") }
+$wrapperCommand = if ($isWindowsHost) { ".\mvnw.cmd" } else { "bash" }
+$wrapperArguments = if ($isWindowsHost) { @() } else { @("./mvnw") }
 $classpathFile = Join-Path (Join-Path $repoRoot "target") "classpath.txt"
-& $wrapper -B dependency:build-classpath "-Dmdep.outputFile=target/classpath.txt" "-Dmdep.includeScope=test"
+& $wrapperCommand @wrapperArguments -B dependency:build-classpath "-Dmdep.outputFile=target/classpath.txt" "-Dmdep.includeScope=test"
 if ($LASTEXITCODE -ne 0) {
     throw "Could not rebuild the Maven classpath."
 }

@@ -38,7 +38,7 @@ def main() -> int:
     parser.add_argument("--java", required=True, type=Path)
     parser.add_argument("--classpath-file", required=True, type=Path)
     parser.add_argument("--label", required=True)
-    parser.add_argument("--timeout-seconds", type=int, default=45)
+    parser.add_argument("--timeout-seconds", type=int, default=90)
     parser.add_argument("--output-directory", type=Path)
     parser.add_argument("--vm-option", action="append", default=[])
     options = parser.parse_args()

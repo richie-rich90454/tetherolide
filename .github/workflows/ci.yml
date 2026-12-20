@@ -267,7 +267,7 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cmd.exe /c "mvnw.cmd -B test"
+            ./mvnw.cmd -B test
           else
             bash ./mvnw -B test
           fi
@@ -368,12 +368,19 @@ jobs:
           sudo apt-get install --yes xvfb
 
       - name: Launch JavaFX 21 on JDK 17
-        run: >-
-          python3 scripts/verification/platform-startup.py
-          --java "${{ steps.java17.outputs.path }}/bin/java"
-          --classpath-file target/runtime-classpath-17.txt
-          --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
-          --label "${{ matrix.platform }} / JDK 17 / JavaFX 21"
+        shell: bash
+        run: |
+          vm_options=()
+          # Hosted macOS runners expose no usable GPU device; keep Prism on software.
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            vm_options+=(--vm-option=-Dprism.order=sw)
+          fi
+          python3 scripts/verification/platform-startup.py \
+            --java "${{ steps.java17.outputs.path }}/bin/java" \
+            --classpath-file target/runtime-classpath-17.txt \
+            --output-directory "${{ runner.temp }}/tetherolide-platform-logs" \
+            "${vm_options[@]}" \
+            --label "${{ matrix.platform }} / JDK 17 / JavaFX 21"
 
       - name: Set up JDK 25
         id: java25
@@ -394,8 +401,8 @@ jobs:
         shell: bash
         run: |
           vm_options=(--vm-option=--enable-native-access=ALL-UNNAMED)
-          # The hosted Intel macOS VM aborts in Metal and exposes no usable ES2 device; keep this smoke on Prism SW.
-          if [[ "${{ matrix.os }}" == "macos-15-intel" ]]; then
+          # Hosted macOS runners expose no usable GPU device; keep Prism on software.
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
             vm_options+=(--vm-option=-Dprism.order=sw)
           fi
           python3 scripts/verification/platform-startup.py \
@@ -475,7 +482,7 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cmd.exe /c "mvnw.cmd -B clean package -DskipTests ${{ matrix.javafx_profile }}"
+            ./mvnw.cmd -B clean package -DskipTests ${{ matrix.javafx_profile }}
           else
             bash ./mvnw -B clean package -DskipTests ${{ matrix.javafx_profile }}
           fi
@@ -568,3 +575,4 @@ jobs:
       - name: Self-test distribution scripts
         shell: pwsh
         run: ./scripts/package/test-distribution-scripts.ps1
+

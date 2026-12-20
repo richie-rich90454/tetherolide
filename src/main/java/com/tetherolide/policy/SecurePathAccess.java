@@ -378,7 +378,8 @@ public final class SecurePathAccess implements Closeable {
             throw new IOException("path escapes the workspace");
         }
         Path relative = this.root.relativize(target);
-        if (relative.getNameCount() == 0) {
+        // why: an empty path still reports one name on Unix, so compare its text too.
+        if (relative.getNameCount() == 0 || relative.toString().isEmpty()) {
             return new AnchoredParent(this.rootStream, false, null);
         }
         SecureDirectoryStream<Path> current = this.rootStream;

@@ -78,3 +78,5 @@ if ($failures -gt 0) {
     throw "$failures distribution script self-test(s) failed."
 }
 Write-Host "Distribution script self-tests passed."
+# The negative cases leave a non-zero $LASTEXITCODE; the self-test itself passed.
+exit 0
