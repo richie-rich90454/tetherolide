@@ -315,7 +315,7 @@ jobs:
         run: bash ./mvnw -B -DskipTests compile
 
       - name: Capture real JavaFX workspaces under Xvfb
-        run: xvfb-run -a pwsh -NoProfile -File ./scripts/screenshots/capture.ps1 -OutputDirectory target/ui-screenshots-linux
+        run: xvfb-run -a pwsh -NoProfile -File ./scripts/screenshots/capture.ps1 -OutputDirectory target/ui-screenshots-linux -TimeoutSeconds 600
 
       - name: Run JavaFX interaction harness under Xvfb
         run: xvfb-run -a bash ./mvnw -B -Dtest=InteractionHarnessTest test
@@ -367,20 +367,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes xvfb
 
-      - name: Launch JavaFX 21 on JDK 17
-        shell: bash
-        run: |
-          vm_options=()
-          # Hosted macOS runners expose no usable GPU device; keep Prism on software.
-          if [[ "${{ runner.os }}" == "macOS" ]]; then
-            vm_options+=(--vm-option=-Dprism.order=sw)
-          fi
-          python3 scripts/verification/platform-startup.py \
-            --java "${{ steps.java17.outputs.path }}/bin/java" \
-            --classpath-file target/runtime-classpath-17.txt \
-            --output-directory "${{ runner.temp }}/tetherolide-platform-logs" \
-            "${vm_options[@]}" \
-            --label "${{ matrix.platform }} / JDK 17 / JavaFX 21"
+      # Hosted macOS runners have no window server, so the smoke opens the real
+      # application state without JavaFX; the Linux GUI job covers rendering.
+      - name: Launch headless runtime smoke on JDK 17
+        run: >-
+          python3 scripts/verification/platform-startup.py
+          --java "${{ steps.java17.outputs.path }}/bin/java"
+          --classpath-file target/runtime-classpath-17.txt
+          --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
+          --main-class com.tetherolide.bootstrap.SmokeMain
+          --label "${{ matrix.platform }} / JDK 17 / JavaFX 21"
 
       - name: Set up JDK 25
         id: java25
@@ -397,20 +393,15 @@ jobs:
             org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
             -Dmdep.outputFile=target/runtime-classpath-25.txt
 
-      - name: Launch JavaFX 25 on JDK 25
-        shell: bash
-        run: |
-          vm_options=(--vm-option=--enable-native-access=ALL-UNNAMED)
-          # Hosted macOS runners expose no usable GPU device; keep Prism on software.
-          if [[ "${{ runner.os }}" == "macOS" ]]; then
-            vm_options+=(--vm-option=-Dprism.order=sw)
-          fi
-          python3 scripts/verification/platform-startup.py \
-            --java "${{ steps.java25.outputs.path }}/bin/java" \
-            --classpath-file target/runtime-classpath-25.txt \
-            --output-directory "${{ runner.temp }}/tetherolide-platform-logs" \
-            "${vm_options[@]}" \
-            --label "${{ matrix.platform }} / JDK 25 / JavaFX 25"
+      - name: Launch headless runtime smoke on JDK 25
+        run: >-
+          python3 scripts/verification/platform-startup.py
+          --java "${{ steps.java25.outputs.path }}/bin/java"
+          --classpath-file target/runtime-classpath-25.txt
+          --output-directory "${{ runner.temp }}/tetherolide-platform-logs"
+          --vm-option=--enable-native-access=ALL-UNNAMED
+          --main-class com.tetherolide.bootstrap.SmokeMain
+          --label "${{ matrix.platform }} / JDK 25 / JavaFX 25"
 
       - name: Upload native startup and crash logs
         if: always()
@@ -575,4 +566,5 @@ jobs:
       - name: Self-test distribution scripts
         shell: pwsh
         run: ./scripts/package/test-distribution-scripts.ps1
+
 

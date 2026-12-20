@@ -41,6 +41,7 @@ def main() -> int:
     parser.add_argument("--timeout-seconds", type=int, default=90)
     parser.add_argument("--output-directory", type=Path)
     parser.add_argument("--vm-option", action="append", default=[])
+    parser.add_argument("--main-class", default="com.tetherolide.bootstrap.Launcher")
     options = parser.parse_args()
 
     java = options.java.resolve(strict=True)
@@ -70,7 +71,7 @@ def main() -> int:
         f"-Dtetherolide.data.dir={data_dir}",
         "-cp",
         classpath,
-        "com.tetherolide.bootstrap.Launcher",
+        options.main_class,
         f"--data-dir={data_dir}",
     ]
 
@@ -140,3 +141,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

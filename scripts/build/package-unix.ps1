@@ -119,6 +119,8 @@ if ($LASTEXITCODE -ne 0) {
 $imageName = if ($IsMacOS) { "Tetherolide.app" } else { "Tetherolide" }
 $imageDir = Join-Path $out $imageName
 Remove-GeneratedDirectory $imageDir
+# macOS rejects an app version whose first number is zero, so it gets 1.0.0.
+$appVersion = if ($IsMacOS) { "1.0.0" } else { "0.1.0" }
 $javaOptions = @("--java-options", "-Dfile.encoding=UTF-8")
 # Keep launcher memory bounds in parity with the Windows app image; the render
 # pipeline can be overridden at runtime with TETHEROLIDE_RENDER.
@@ -136,7 +138,7 @@ $javaOptions += @("--java-options", "-Dprism.order=sw")
 if ($jlinkFeature -ge 24) {
     $javaOptions += @("--java-options", "--enable-native-access=ALL-UNNAMED")
 }
-& $jpackageCommand.Source --type app-image --name Tetherolide --app-version 0.1.0 `
+& $jpackageCommand.Source --type app-image --name Tetherolide --app-version $appVersion `
     --input $stage --main-jar $jar.Name --main-class com.tetherolide.bootstrap.Launcher `
     --runtime-image $jlinkOutput --dest $out @javaOptions
 if ($LASTEXITCODE -ne 0) {
@@ -168,3 +170,4 @@ Write-Host "Runtime image: $jlinkOutput"
 Write-Host "App image: $imageDir"
 Write-Host "Launcher: $launcher"
 Write-Host "Checksums: $sum ($($lines.Count) files)"
+
