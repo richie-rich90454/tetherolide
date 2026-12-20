@@ -24,13 +24,15 @@ $ErrorActionPreference = "Stop"
 $tests = "ComplexityBenchmarkTest,MemoryBenchmarkTest,DatabaseBenchmarkTest,BudgetProbeTest,StartupBenchmarkTest,AgentThroughputBenchmarkTest,StreamingThroughputBenchmarkTest,ExecutorRuntimeBenchmarkTest,AttachmentProcessingBenchmarkTest,AllocationGcBenchmarkTest,OverheadAttributionBenchmarkTest,WarmIdleBenchmarkTest"
 
 function Invoke-MavenTest([string[]]$Arguments) {
+    # Out-Host keeps Maven's output off the function pipeline, so the caller
+    # receives only the exit code.
     if ($IsWindows -or $env:OS -eq "Windows_NT") {
-        & .\mvnw.cmd -B test @Arguments
+        & .\mvnw.cmd -B test @Arguments | Out-Host
     }
     else {
         # Keep bash as the executable and pass ./mvnw as its argument. A combined
         # command string is interpreted as one unresolvable command name by pwsh.
-        & bash ./mvnw -B test @Arguments
+        & bash ./mvnw -B test @Arguments | Out-Host
     }
     return $LASTEXITCODE
 }
