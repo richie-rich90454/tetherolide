@@ -20,7 +20,7 @@ These are the only remaining FULL_PLAN acceptance items after the code work.
 | Signed MSI/EXE/DMG/PKG/DEB/RPM, notarization | Requires signing keys, certificates and release infrastructure. | `KNOWN_LIMITATIONS.md` 4 |
 | Exact Temurin build pinning and rebuild | Requires the official release artifact and a release decision; local images are Oracle JDK. | `KNOWN_LIMITATIONS.md` 8 |
 | Legal review (GPLv3, OpenJFX GPLv2+CE, H2 MPL) and trademark clearance | Human legal decisions. | `KNOWN_LIMITATIONS.md` 8 |
-| Warm-idle RSS target | Measured GUI RSS exceeds the provisional 180 MiB; a 384 MiB revision needs release review. Heap is within 96 MiB. | `DECISIONS.md`, `PERFORMANCE_RESULTS.md` |
+| Warm-idle RSS target | The user decided to keep 180 MiB and continue optimizing. Packaged GUI RSS measured 186.7-188.2 MiB; heap is within 96 MiB. | `DECISIONS.md`, `PERFORMANCE_RESULTS.md` |
 
 ## 2. Closed in this work
 
@@ -56,6 +56,22 @@ Each entry was implemented and covered by a deterministic test or a recorded pro
 - Hot-query indexes for conversation paging and resumable runs.
 - Knowledge collection schema versioned as V11.
 - AP CSA policy enforced over `src` and `scripts`; zero structural quality exemptions remain.
+- Replicate and IBM watsonx adapters; 53 documented provider profiles with a per-profile compatibility matrix.
+- Multimodal message parts sent to every adapter that supports them, with honest skip notes elsewhere.
+- Conversation-wide SQL search, conversation collections, message editing by branch, typed parts.
+- Optional H2 database encryption with OS-vault or passphrase keys, encrypted backups and a migration/decrypt tool.
+- TOCTOU-anchored file access via `SecureDirectoryStream` with a `NOFOLLOW_LINKS` fallback.
+- Ed25519 plugin signing with a permission-verified trust store; plugin manifests load dependencies in order.
+- Local BPE tokenizer from a user-supplied `tokenizer.json`, configured in Settings.
+- Cross-platform GitHub Actions coverage (Linux, Windows, macOS ARM64 and Intel; JavaFX capture and interaction harness under Xvfb on Linux).
+- Installed-versus-portable runtime parity verified end to end.
+- JavaFX interaction harness driving real controls headlessly.
+
+## 4. Decisions taken
+
+- The illustrative `workspace/` and `acp/` subpackages are not created: workspace logic lives in `tool`/`policy`/`storage` and ACP in `harness`, which satisfies the feature-oriented package requirement without moving working code.
+- JDK 18-24 remain best effort, as the specification allows; only 17 and 25 are guaranteed and tested.
+- The warm-idle target stays at 180 MiB per the user's decision, with ongoing optimization recorded in `PERFORMANCE_RESULTS.md`.
 
 ## 3. Open code-level items
 
