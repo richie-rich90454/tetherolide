@@ -1,0 +1,221 @@
+/*
+ * Settings workspace.
+ *
+ * A dense desktop preferences page: a category rail on the left, a searchable
+ * content pane on the right, and flat rows separated by lines instead of a
+ * stack of rounded cards. Every value comes from the semantic tokens in
+ * app.css / light.css, so both themes stay in sync.
+ */
+
+/* Layout ---------------------------------------------------------------- */
+.settings-layout {
+    -fx-spacing: 20;
+}
+
+.settings-nav {
+    -fx-spacing: 6;
+    -fx-padding: 12 0 12 0;
+    -fx-background-color: -t-chrome;
+    -fx-border-color: transparent -t-border transparent transparent;
+    -fx-border-width: 0 1 0 0;
+    -fx-min-width: 190;
+    -fx-pref-width: 200;
+}
+
+.settings-nav .section-label {
+    -fx-padding: 0 14 4 14;
+}
+
+.settings-category-list {
+    -fx-background-color: transparent;
+    -fx-control-inner-background: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-padding: 0;
+}
+
+.settings-category-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -t-text-secondary;
+    -fx-padding: 5 12 5 14;
+    -fx-font-size: 12px;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 2;
+}
+
+.settings-category-list .list-cell:filled:hover {
+    -fx-background-color: -t-hover;
+    -fx-text-fill: -t-text;
+}
+
+.settings-category-list .list-cell:filled:selected {
+    -fx-background-color: -t-accent-soft;
+    -fx-text-fill: -t-accent-strong;
+    -fx-border-color: -t-accent;
+    -fx-border-width: 0 0 0 2;
+}
+
+.settings-category-list .list-cell:filled:focused {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 0 0 0 2;
+}
+
+.settings-content-scroll {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+    -fx-border-color: transparent;
+}
+
+.settings-content-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
+.settings-content {
+    -fx-spacing: 14;
+    -fx-padding: 0 0 24 2;
+}
+
+/* Search ---------------------------------------------------------------- */
+.settings-search-row {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+    -fx-padding: 0 0 4 0;
+}
+
+.settings-search {
+    -fx-pref-width: 300;
+    -fx-max-width: 380;
+}
+
+/* Groups and rows ------------------------------------------------------- */
+.settings-group {
+    -fx-spacing: 4;
+    -fx-padding: 0 0 6 0;
+}
+
+.settings-group-title {
+    -fx-text-fill: -t-text;
+    -fx-font-size: 14px;
+    -fx-font-weight: 600;
+}
+
+.settings-group-hint {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
+.settings-rows {
+    -fx-spacing: 0;
+}
+
+.settings-row {
+    -fx-spacing: 16;
+    -fx-padding: 8 0 8 0;
+    -fx-alignment: center-left;
+    -fx-border-color: transparent transparent -t-separator transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.settings-row-text {
+    -fx-spacing: 1;
+}
+
+.settings-row-label {
+    -fx-text-fill: -t-text;
+    -fx-font-size: 13px;
+}
+
+.settings-row-description {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
+.settings-row-field {
+    -fx-min-width: 280;
+    -fx-pref-width: 320;
+}
+
+.settings-retention-age {
+    -fx-min-width: 160;
+    -fx-pref-width: 200;
+    -fx-max-width: 220;
+}
+
+.settings-row-toggle {
+    -fx-padding: 2 0 0 0;
+}
+
+.settings-inline-actions {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.settings-note {
+    -fx-padding: 2 0 2 0;
+}
+
+.settings-path {
+    -fx-font-family: "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-font-size: 12px;
+}
+
+/* The keyboard guide is a card by default; flatten it inside Settings. */
+.settings-group .card {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-spacing: 6;
+}
+
+.settings-group .shortcut-row {
+    -fx-padding: 2 0 2 0;
+}
+
+/* Permissions ----------------------------------------------------------- */
+.permissions-section {
+    -fx-spacing: 8;
+    -fx-padding: 4 0 8 0;
+}
+
+.permission-hint {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
+.permission-header {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+    -fx-padding: 8 0 0 0;
+}
+
+.permission-table {
+    -fx-min-height: 160;
+    -fx-pref-height: 240;
+}
+
+.audit-table {
+    -fx-min-height: 120;
+    -fx-pref-height: 170;
+}
+
+.permission-form {
+    -fx-hgap: 12;
+    -fx-vgap: 8;
+    -fx-padding: 4 0 8 0;
+}
+
+.permission-form-cell {
+    -fx-spacing: 3;
+}
+
+.field-caption {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
+.permission-form-actions {
+    -fx-alignment: bottom-left;
+}

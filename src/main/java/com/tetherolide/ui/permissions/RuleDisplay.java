@@ -43,6 +43,25 @@ public final class RuleDisplay {
         return line;
     }
 
+    /** A short scope summary for the rule table: the dimensions that are not "*". */
+    public static String scope(PermissionRule rule) {
+        if (rule == null) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        appendIfSet(text, "path", rule.getPathPattern());
+        appendIfSet(text, "command", rule.getCommandPattern());
+        appendIfSet(text, "file", rule.getFileType());
+        appendIfSet(text, "mcp", rule.getMcpServer());
+        appendIfSet(text, "mcpTool", rule.getMcpTool());
+        appendIfSet(text, "workspace", rule.getWorkspace());
+        appendIfSet(text, "project", rule.getProject());
+        if (text.length() == 0) {
+            return "any";
+        }
+        return text.toString().trim();
+    }
+
     private static void appendIfSet(StringBuilder text, String label, String pattern) {
         if (pattern != null && pattern.length() > 0 && !pattern.equals("*")) {
             text.append("   ").append(label).append('=').append(pattern);

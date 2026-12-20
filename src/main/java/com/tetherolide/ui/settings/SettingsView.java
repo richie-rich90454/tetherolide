@@ -2,8 +2,8 @@ package com.tetherolide.ui.settings;
 
 import com.tetherolide.app.AppState;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.accessibility.KeyboardGuide;
 import com.tetherolide.ui.components.PageHeader;
-import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.permissions.PermissionsSection;
@@ -12,8 +12,11 @@ import com.tetherolide.storage.RetentionService;
 import com.tetherolide.update.UpdateCheckResult;
 import com.tetherolide.update.UpdateService;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Alert;
@@ -22,14 +25,17 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -44,12 +50,18 @@ public class SettingsView {
     private static final String ACP_KEY = "harness.acp.executable";
     private static final String[] RETENTION_LABELS = {"30 days", "90 days", "365 days", "Never"};
     private static final int[] RETENTION_DAYS = {30, 90, 365, 0};
+    private static final String[] CATEGORY_NAMES = {"Appearance", "Model routing",
+        "Harnesses", "Tokenization", "Updates", "Retention", "Permissions", "Privacy"};
 
-    private final ScrollPane root = new ScrollPane();
+    private final VBox root = new VBox();
+    private final ScrollPane contentScroll = new ScrollPane();
+    private final TextField searchField = new TextField();
+    private final ListView<String> categoryList = new ListView<String>();
+    private final List<SettingsGroup> groups = new ArrayList<SettingsGroup>();
     private final AppState state;
-    private final CheckBox lightTheme = new CheckBox("Use light theme");
-    private final CheckBox systemTheme = new CheckBox("Follow the operating system theme");
-    private final CheckBox fallback = new CheckBox("Allow transparent model fallback");
+    private final CheckBox lightTheme = new CheckBox();
+    private final CheckBox systemTheme = new CheckBox();
+    private final CheckBox fallback = new CheckBox();
     private final TextField codexField = new TextField();
     private final TextField openCodeField = new TextField();
     private final TextField claudeField = new TextField();
@@ -58,7 +70,7 @@ public class SettingsView {
     private final TextField tokenizerFamilyField = new TextField();
     private final Label tokenizerStatus = Ui.status("No local tokenizer configured.");
     private final Button saveTokenizerButton = Ui.button("Save tokenizer settings",
-        "secondary-button", new SaveTokenizerHandler());
+        "subtle-button", new SaveTokenizerHandler());
     private final Label saveStatus = Ui.status("No changes pending.");
     private final Label harnessError = Ui.status("");
     private final Button saveButton = Ui.button("Save harness settings", "primary-button",
@@ -70,15 +82,15 @@ public class SettingsView {
     private final Label updateResult = Ui.status("No update check has run.");
     private final Button saveUpdateUrlButton = Ui.button("Save update URL", "primary-button",
         new SaveUpdateUrlHandler());
-    private final Button checkUpdatesButton = Ui.button("Check now", "secondary-button",
+    private final Button checkUpdatesButton = Ui.button("Check now", "subtle-button",
         new CheckUpdatesHandler());
     private final ComboBox<String> retentionAge = new ComboBox<String>();
     private final CheckBox retentionPinned =
-        new CheckBox("Also delete pinned conversations");
+        new CheckBox();
     private final Label retentionStatus = Ui.status("Retention has not run yet.");
-    private final Button retentionDryRunButton = Ui.button("Dry run", "secondary-button",
+    private final Button retentionDryRunButton = Ui.button("Dry run", "subtle-button",
         new DryRunRetentionHandler());
-    private final Button retentionApplyButton = Ui.button("Apply retention", "primary-button",
+    private final Button retentionApplyButton = Ui.button("Apply retention", "danger-button",
         new ApplyRetentionHandler());
     private final UiProgress uiProgress = new UiProgress();
     private final RetentionService retention;
@@ -131,37 +143,188 @@ public class SettingsView {
 
     public Parent root() {
         root.getStyleClass().add("page");
-        root.setFitToWidth(true);
-
+        root.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
         VBox inner = new VBox();
         inner.getStyleClass().add("page-inner");
         inner.getChildren().add(new PageHeader("Settings",
-            "Set preferences, configure optional harnesses, and review local data storage.", null));
-        inner.getChildren().add(new SectionCard("Appearance",
-            "Choose the workspace theme. The change applies immediately.", appearance()));
-        inner.getChildren().add(new SectionCard("Model routing",
-            "Control whether unavailable models may be replaced by discovered alternatives.",
-            routing()));
-        inner.getChildren().add(new SectionCard("Permissions",
-            "Review the active rules, add or remove your own, and inspect recent decisions.",
-            permissionsSection.node()));
-        inner.getChildren().add(new SectionCard("Optional harnesses",
-            "Paths and URLs are stored locally. Restart to register any change.", harnesses()));
-        inner.getChildren().add(new SectionCard("Tokenization",
-            "An optional local tokenizer.json makes token counts exact for its model family.",
-            tokenizer()));
-        inner.getChildren().add(new SectionCard("Updates",
-            "Checks the configured release manifest. Nothing is downloaded or installed "
-            + "automatically.", updates()));
-        inner.getChildren().add(new SectionCard("Data retention",
-            "Delete old local conversations, agent history, crash reports and backups. "
-            + "Nothing is deleted until you confirm the exact count.", retention()));
-        inner.getChildren().add(new SectionCard("Data and privacy",
-            "No mandatory cloud backend and no telemetry.", privacy()));
-        inner.getChildren().add(com.tetherolide.ui.accessibility.KeyboardGuide.build());
-
-        root.setContent(inner);
+            "Search preferences, configure optional harnesses, and review local data storage.",
+            null));
+        HBox layout = new HBox();
+        layout.getStyleClass().add("settings-layout");
+        layout.getChildren().add(navigation());
+        layout.getChildren().add(content());
+        VBox.setVgrow(layout, Priority.ALWAYS);
+        inner.getChildren().add(layout);
+        VBox.setVgrow(inner, Priority.ALWAYS);
+        root.getChildren().add(inner);
         return root;
+    }
+
+    private VBox navigation() {
+        VBox nav = new VBox();
+        nav.getStyleClass().add("settings-nav");
+        Label caption = new Label("Categories");
+        caption.getStyleClass().add("section-label");
+        categoryList.getStyleClass().add("settings-category-list");
+        categoryList.setAccessibleText("Settings categories");
+        for (int index = 0; index < CATEGORY_NAMES.length; index++) {
+            categoryList.getItems().add(CATEGORY_NAMES[index]);
+        }
+        categoryList.getSelectionModel().select(0);
+        categoryList.getSelectionModel().selectedItemProperty().addListener(
+            new CategoryListener());
+        VBox.setVgrow(categoryList, Priority.ALWAYS);
+        nav.getChildren().add(caption);
+        nav.getChildren().add(categoryList);
+        return nav;
+    }
+
+    private ScrollPane content() {
+        VBox box = new VBox();
+        box.getStyleClass().add("settings-content");
+        HBox searchRow = new HBox();
+        searchRow.getStyleClass().add("settings-search-row");
+        searchField.getStyleClass().add("search-field");
+        searchField.getStyleClass().add("settings-search");
+        searchField.setPromptText("Search settings");
+        searchField.setAccessibleText("Search settings by label or keyword");
+        searchField.textProperty().addListener(new SearchListener());
+        searchRow.getChildren().add(searchField);
+        box.getChildren().add(searchRow);
+        buildGroups(box);
+        applySearch();
+        contentScroll.getStyleClass().add("settings-content-scroll");
+        contentScroll.setFitToWidth(true);
+        contentScroll.setContent(box);
+        contentScroll.setAccessibleText("Settings content");
+        HBox.setHgrow(contentScroll, Priority.ALWAYS);
+        return contentScroll;
+    }
+
+    private void buildGroups(VBox box) {
+        SettingsGroup appearance = group("Appearance",
+            "Theme changes apply immediately.");
+        lightTheme.setText("");
+        lightTheme.setAccessibleText("Use light theme");
+        addRow(appearance, fieldLabel("Use light theme", lightTheme),
+            "Use light theme", "Switch the workspace to the light palette.",
+            lightTheme, "settings-row-toggle", "theme palette dark light");
+        systemTheme.setText("");
+        systemTheme.setAccessibleText("Follow the operating system theme");
+        addRow(appearance, fieldLabel("Follow the operating system theme", systemTheme),
+            "Follow the operating system theme",
+            "Re-resolved at startup; an explicit choice overrides it.",
+            systemTheme, "settings-row-toggle", "theme system operating system");
+        addBlock(appearance, KeyboardGuide.build(), "keyboard shortcuts keys");
+
+        SettingsGroup routing = group("Model routing",
+            "Control how unavailable models are handled.");
+        fallback.setText("");
+        fallback.setAccessibleText("Allow transparent model fallback");
+        addRow(routing, fieldLabel("Allow transparent model fallback", fallback),
+            "Allow transparent model fallback",
+            "An unavailable model may be replaced by a discovered alternative. "
+                + "The substitution is disclosed, never hidden.",
+            fallback, "settings-row-toggle", "fallback model routing");
+
+        SettingsGroup harnesses = group("Harnesses",
+            "Paths and URLs are stored locally; restart to register a change.");
+        addFieldRow(harnesses, fieldLabel("Codex executable", codexField),
+            "Codex executable", "Path to the Codex executable.", codexField,
+            "codex harness executable");
+        addFieldRow(harnesses, fieldLabel("OpenCode URL", openCodeField),
+            "OpenCode URL", "OpenCode server URL.", openCodeField,
+            "opencode harness url");
+        addFieldRow(harnesses, fieldLabel("Claude Code executable", claudeField),
+            "Claude Code executable", "Path to the Claude Code executable.", claudeField,
+            "claude harness executable");
+        addFieldRow(harnesses, fieldLabel("ACP executable", acpField),
+            "ACP executable", "Path to the ACP executable.", acpField,
+            "acp harness executable");
+        addActionRow(harnesses, saveButton, saveStatus, "harness save");
+        addNote(harnesses, harnessError);
+        addNote(harnesses, "Harness changes are read at startup; restart to register them.",
+            "harness restart");
+
+        SettingsGroup tokenization = group("Tokenization",
+            "An optional local tokenizer.json makes token counts exact for its family.");
+        addFieldRow(tokenization, fieldLabel("Local tokenizer.json path", tokenizerPathField),
+            "Local tokenizer.json path", "Leave empty to disable the local tokenizer.",
+            tokenizerPathField, "tokenizer path file");
+        addFieldRow(tokenization, fieldLabel("Model family key", tokenizerFamilyField),
+            "Model family key", "Empty applies the tokenizer to every family.",
+            tokenizerFamilyField, "tokenizer family model");
+        addActionRow(tokenization, saveTokenizerButton, tokenizerStatus, "tokenizer save");
+        addNote(tokenization, "Counts are exact only when the file's normalizer and "
+            + "pre-tokenizer are fully supported; otherwise they stay marked as estimates.",
+            "tokenizer estimate");
+
+        SettingsGroup updates = group("Updates",
+            "A check reads only the manifest; nothing is downloaded or installed.");
+        HBox updateUrlRow = new HBox();
+        updateUrlRow.getStyleClass().add("settings-inline-actions");
+        updateUrlRow.getChildren().add(updateUrlField);
+        updateUrlRow.getChildren().add(saveUpdateUrlButton);
+        HBox.setHgrow(updateUrlField, Priority.ALWAYS);
+        addRow(updates, fieldLabel("Manifest URL", updateUrlField), "Manifest URL",
+            "Blank disables update checks.", updateUrlRow, "settings-row-field",
+            "update manifest url");
+        addNote(updates, updateUrlStatus);
+        addNote(updates, updateVersionLabel);
+        addActionRow(updates, checkUpdatesButton, updateResult, "update check version");
+        addNote(updates, "If a newer release is listed, download and install it yourself "
+            + "from the published link.", "update download install");
+
+        SettingsGroup retention = group("Retention",
+            "Nothing is deleted until you confirm the exact count.");
+        retentionAge.getStyleClass().add("settings-retention-age");
+        addRow(retention, fieldLabel("Delete data older than", retentionAge),
+            "Delete data older than", "Conversations, agent history, crash reports "
+                + "and backups.", retentionAge, "settings-row-field", "retention age delete");
+        retentionPinned.setText("");
+        retentionPinned.setAccessibleText("Also delete pinned conversations");
+        addRow(retention, fieldLabel("Also delete pinned conversations", retentionPinned),
+            "Also delete pinned conversations", "Pinned items are kept unless included.",
+            retentionPinned, "settings-row-toggle", "retention pinned");
+        addActionRow(retention, retentionDryRunButton, retentionApplyButton, retentionStatus,
+            "retention dry run apply");
+        addNote(retention, "Active agent runs and the newest backup are never deleted. "
+            + "Apply first counts, then asks for confirmation.", "retention confirm");
+
+        SettingsGroup permissions = group("Permissions",
+            "Review active rules, add or remove your own, and inspect recent decisions.");
+        addBlock(permissions, permissionsSection.node(), "permission rule audit allow deny ask");
+
+        SettingsGroup privacy = group("Privacy",
+            "No mandatory cloud backend and no telemetry.");
+        addPathRow(privacy, "Data directory", state.getDataDirectory().toString(),
+            "data directory path");
+        addPathRow(privacy, "Workspace", state.getWorkspace().toString(),
+            "workspace path");
+        addNote(privacy, "Conversations, settings and credentials stay on this device.",
+            "local device");
+        addNote(privacy, "Credentials are encrypted at rest and API keys are never "
+            + "displayed after entry.", "credentials encryption api keys");
+        addNote(privacy, "Requests leave this device only when you send them to a "
+            + "configured provider.", "provider network request");
+    }
+
+    private SettingsGroup group(String name, String hint) {
+        VBox container = new VBox();
+        container.getStyleClass().add("settings-group");
+        Label title = new Label(name);
+        title.getStyleClass().add("settings-group-title");
+        Label description = new Label(hint);
+        description.getStyleClass().add("settings-group-hint");
+        description.setWrapText(true);
+        VBox rowsBox = new VBox();
+        rowsBox.getStyleClass().add("settings-rows");
+        container.getChildren().add(title);
+        container.getChildren().add(description);
+        container.getChildren().add(rowsBox);
+        SettingsGroup settingsGroup = new SettingsGroup(name, container, rowsBox);
+        groups.add(settingsGroup);
+        return settingsGroup;
     }
 
     /** Field caption that is programmatically tied to its control. */
@@ -171,145 +334,174 @@ public class SettingsView {
         return label;
     }
 
-    private VBox appearance() {
-        VBox box = new VBox(8);
-        box.getChildren().add(lightTheme);
-        box.getChildren().add(systemTheme);
-        box.getChildren().add(Ui.muted(
-            "Following the system theme re-resolves at startup; an explicit choice overrides it."));
-        return box;
+    private void addFieldRow(SettingsGroup group, Node labelNode, String labelText,
+                             String description, Region control, String keywords) {
+        addRow(group, labelNode, labelText, description, control,
+            "settings-row-field", keywords);
     }
 
-    private VBox routing() {
-        VBox box = new VBox(8);
-        box.getChildren().add(fallback);
-        box.getChildren().add(Ui.muted(
-            "With fallback enabled, an unavailable model may be replaced by a discovered "
-            + "model. Tetherolide discloses the substitution instead of hiding it."));
-        return box;
+    private void addRow(SettingsGroup group, Node labelNode, String labelText,
+                        String description, Node control, String controlStyle,
+                        String keywords) {
+        HBox row = new HBox();
+        row.getStyleClass().add("settings-row");
+        row.setAlignment(Pos.CENTER_LEFT);
+        VBox text = new VBox();
+        text.getStyleClass().add("settings-row-text");
+        if (!labelNode.getStyleClass().contains("settings-row-label")) {
+            labelNode.getStyleClass().add("settings-row-label");
+        }
+        text.getChildren().add(labelNode);
+        if (description != null && description.length() > 0) {
+            Label hint = new Label(description);
+            hint.getStyleClass().add("settings-row-description");
+            hint.setWrapText(true);
+            text.getChildren().add(hint);
+        }
+        HBox.setHgrow(text, Priority.ALWAYS);
+        row.getChildren().add(text);
+        if (control != null) {
+            control.getStyleClass().add(controlStyle);
+            row.getChildren().add(control);
+        }
+        group.rows().getChildren().add(row);
+        group.items().add(new PreferenceRow(row, group.name() + " " + labelText + " "
+            + (description == null ? "" : description) + " " + keywords));
     }
 
-    private GridPane harnesses() {
-        GridPane grid = new GridPane();
-        grid.setHgap(12);
-        grid.setVgap(8);
-        ColumnConstraints labels = new ColumnConstraints();
-        labels.setHgrow(Priority.NEVER);
-        ColumnConstraints fields = new ColumnConstraints();
-        fields.setHgrow(Priority.ALWAYS);
-        grid.getColumnConstraints().add(labels);
-        grid.getColumnConstraints().add(fields);
-        grid.add(fieldLabel("Codex executable", codexField), 0, 0);
-        grid.add(codexField, 1, 0);
-        grid.add(fieldLabel("OpenCode URL", openCodeField), 0, 1);
-        grid.add(openCodeField, 1, 1);
-        grid.add(fieldLabel("Claude Code executable", claudeField), 0, 2);
-        grid.add(claudeField, 1, 2);
-        grid.add(fieldLabel("ACP executable", acpField), 0, 3);
-        grid.add(acpField, 1, 3);
-        grid.add(new HBox(8, saveButton, saveStatus), 1, 4);
-        grid.add(harnessError, 1, 5);
-        grid.add(Ui.muted("Harness changes are read at startup; restart to register them."),
-            1, 6);
-        return grid;
+    private void addActionRow(SettingsGroup group, Button first, Label status,
+                              String keywords) {
+        HBox actions = new HBox();
+        actions.getStyleClass().add("settings-inline-actions");
+        actions.getChildren().add(first);
+        actions.getChildren().add(status);
+        HBox.setHgrow(status, Priority.ALWAYS);
+        addBlock(group, actions, keywords);
     }
 
-    private VBox updates() {
-        VBox box = new VBox(8);
-        HBox urlRow = new HBox(8, updateUrlField, saveUpdateUrlButton);
-        HBox.setHgrow(updateUrlField, Priority.ALWAYS);
-        box.getChildren().add(fieldLabel("Manifest URL", updateUrlField));
-        box.getChildren().add(urlRow);
-        box.getChildren().add(updateUrlStatus);
-        box.getChildren().add(updateVersionLabel);
-        HBox checkRow = new HBox(8, checkUpdatesButton, updateResult);
-        HBox.setHgrow(updateResult, Priority.ALWAYS);
-        box.getChildren().add(checkRow);
-        box.getChildren().add(Ui.muted(
-            "A check reads only the manifest. If a newer release is listed, download and "
-            + "install it yourself from the published link."));
-        return box;
+    private void addActionRow(SettingsGroup group, Button first, Button second, Label status,
+                              String keywords) {
+        HBox actions = new HBox();
+        actions.getStyleClass().add("settings-inline-actions");
+        actions.getChildren().add(first);
+        actions.getChildren().add(second);
+        actions.getChildren().add(status);
+        HBox.setHgrow(status, Priority.ALWAYS);
+        addBlock(group, actions, keywords);
     }
 
-    private VBox retention() {
-        VBox box = new VBox(8);
-        HBox ageRow = new HBox(8, fieldLabel("Delete data older than", retentionAge),
-            retentionAge);
-        box.getChildren().add(ageRow);
-        box.getChildren().add(retentionPinned);
-        HBox buttonRow = new HBox(8, retentionDryRunButton, retentionApplyButton,
-            retentionStatus);
-        HBox.setHgrow(retentionStatus, Priority.ALWAYS);
-        box.getChildren().add(buttonRow);
-        box.getChildren().add(Ui.muted(
-            "Pinned conversations are kept unless you include them. Active agent runs and "
-            + "the newest backup are never deleted. Apply first counts, then asks for "
-            + "confirmation."));
-        return box;
+    private void addNote(SettingsGroup group, Label status) {
+        status.getStyleClass().add("settings-note");
+        addBlock(group, status, "status");
     }
 
-    /** Manifest URL rules shared with the update service; blank clears the setting. */
-    static String validateUpdateUrl(String value) {
-        return UpdateService.validateManifestUrl(value);
+    private void addNote(SettingsGroup group, String text, String keywords) {
+        Label note = new Label(text);
+        note.getStyleClass().add("settings-note");
+        note.getStyleClass().add("label-muted");
+        note.setWrapText(true);
+        group.rows().getChildren().add(note);
+        group.items().add(new PreferenceRow(note, group.name() + " " + text + " " + keywords));
     }
 
-    /** Returns the first validation problem, or null when every harness value is usable. */
-    static String validateHarness(String codex, String openCode, String claude, String acp) {        if (validateUrl(openCode) != null) {
-            return "OpenCode URL " + validateUrl(openCode);
-        }
-        if (validateExecutable(codex) != null) {
-            return "Codex executable " + validateExecutable(codex);
-        }
-        if (validateExecutable(claude) != null) {
-            return "Claude Code executable " + validateExecutable(claude);
-        }
-        if (validateExecutable(acp) != null) {
-            return "ACP executable " + validateExecutable(acp);
-        }
-        // why: the harness settings are valid.
-        return null;
+    private void addPathRow(SettingsGroup group, String labelText, String path,
+                            String keywords) {
+        TextField field = new TextField(path);
+        field.setEditable(false);
+        field.getStyleClass().add("text-field");
+        field.getStyleClass().add("settings-path");
+        field.setAccessibleText(labelText + ": " + path);
+        addFieldRow(group, fieldLabel(labelText, field), labelText,
+            "Read-only; select and copy the full path.", field, keywords);
     }
 
-    static String validateUrl(String value) {
-        if (value == null || value.trim().length() == 0) {
-            // why: an empty URL is allowed.
-            return null;
-        }
-        String trimmed = value.trim();
-        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-            return "must start with http:// or https://";
-        }
-        if (trimmed.indexOf(' ') >= 0) {
-            return "must not contain spaces";
-        }
-        // why: the URL is valid.
-        return null;
+    private void addBlock(SettingsGroup group, Node node, String keywords) {
+        group.rows().getChildren().add(node);
+        group.items().add(new PreferenceRow(node, group.name() + " " + keywords));
     }
 
-    static String validateExecutable(String value) {
-        if (value == null || value.trim().length() == 0) {
-            // why: an empty executable is allowed.
-            return null;
+    private void applySearch() {
+        String query = searchField.getText();
+        boolean searching = SettingsSearch.isActive(query);
+        String selected = categoryList.getSelectionModel().getSelectedItem();
+        for (int groupIndex = 0; groupIndex < groups.size(); groupIndex++) {
+            SettingsGroup group = groups.get(groupIndex);
+            boolean groupVisible = false;
+            for (int rowIndex = 0; rowIndex < group.items().size(); rowIndex++) {
+                PreferenceRow row = group.items().get(rowIndex);
+                boolean matches = SettingsSearch.matches(query, row.haystack());
+                boolean show = matches && (searching || group.name().equals(selected));
+                row.node().setVisible(show);
+                row.node().setManaged(show);
+                if (show) {
+                    groupVisible = true;
+                }
+            }
+            group.container().setVisible(groupVisible);
+            group.container().setManaged(groupVisible);
         }
-        String trimmed = value.trim();
-        if (!new File(trimmed).exists()) {
-            return "does not exist: " + trimmed;
-        }
-        // why: the executable exists.
-        return null;
     }
 
-    private VBox privacy() {
-        VBox box = new VBox(8);
-        box.getChildren().add(Ui.muted("Data directory: " + state.getDataDirectory().toString()));
-        box.getChildren().add(Ui.muted("Workspace: " + state.getWorkspace().toString()));
-        box.getChildren().add(Ui.muted(
-            "Conversations, settings and credentials stay on this device."));
-        box.getChildren().add(Ui.muted(
-            "Credentials are encrypted at rest and API keys are never displayed after entry."));
-        box.getChildren().add(Ui.muted(
-            "Requests leave this device only when you send them to a configured provider."));
-        return box;
+    private class CategoryListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source, String oldValue,
+                            String newValue) {
+            contentScroll.setVvalue(0);
+            applySearch();
+        }
+    }
+
+    private class SearchListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source, String oldValue,
+                            String newValue) {
+            applySearch();
+        }
+    }
+
+    private static final class SettingsGroup {
+        private final String name;
+        private final VBox container;
+        private final VBox rows;
+        private final List<PreferenceRow> items = new ArrayList<PreferenceRow>();
+
+        SettingsGroup(String nameValue, VBox containerValue, VBox rowsValue) {
+            this.name = nameValue;
+            this.container = containerValue;
+            this.rows = rowsValue;
+        }
+
+        String name() {
+            return name;
+        }
+
+        VBox container() {
+            return container;
+        }
+
+        VBox rows() {
+            return rows;
+        }
+
+        List<PreferenceRow> items() {
+            return items;
+        }
+    }
+
+    private static final class PreferenceRow {
+        private final Node node;
+        private final String haystack;
+
+        PreferenceRow(Node nodeValue, String haystackValue) {
+            this.node = nodeValue;
+            this.haystack = haystackValue;
+        }
+
+        Node node() {
+            return node;
+        }
+
+        String haystack() {
+            return haystack;
+        }
     }
 
     private boolean submit(Runnable task) {
@@ -320,6 +512,13 @@ public class SettingsView {
             Ui.setStatusError(saveStatus, "Too many pending tasks; try again shortly.");
             return false;
         }
+    }
+
+    private Window ownerWindow() {
+        if (root.getScene() == null) {
+            return null;
+        }
+        return root.getScene().getWindow();
     }
 
     private class FallbackHandler implements EventHandler<ActionEvent> {
@@ -735,6 +934,11 @@ public class SettingsView {
             alert.setTitle("Delete old local data?");
             alert.setHeaderText("This cannot be undone.");
             alert.setContentText(report.describe() + "\n\nDelete this data now?");
+            Window owner = ownerWindow();
+            if (owner != null) {
+                alert.initOwner(owner);
+            }
+            ThemeManager.install(alert, state);
             ButtonType answer = alert.showAndWait().orElse(ButtonType.CANCEL);
             if (answer == ButtonType.OK) {
                 startRetention(false, new RetentionFinished("Apply retention"));
@@ -788,18 +992,6 @@ public class SettingsView {
         public void update(String phase, int completed, int total) {
             Platform.runLater(new ProgressUpdate(phase, completed, total));
         }
-    }
-
-    private VBox tokenizer() {
-        VBox box = new VBox(8);
-        box.getChildren().add(fieldLabel("Local tokenizer.json path", tokenizerPathField));
-        box.getChildren().add(tokenizerPathField);
-        box.getChildren().add(fieldLabel("Model family key", tokenizerFamilyField));
-        box.getChildren().add(tokenizerFamilyField);
-        box.getChildren().add(new HBox(8, saveTokenizerButton, tokenizerStatus));
-        box.getChildren().add(Ui.muted("Counts are exact only when the file's normalizer and "
-            + "pre-tokenizer are fully supported; otherwise they stay marked as estimates."));
-        return box;
     }
 
     private class SaveTokenizerHandler implements EventHandler<ActionEvent> {
@@ -874,5 +1066,57 @@ public class SettingsView {
             Ui.setStatus(retentionStatus,
                 this.phase + ": " + this.completed + " of " + this.total);
         }
+    }
+
+    /** Manifest URL rules shared with the update service; blank clears the setting. */
+    static String validateUpdateUrl(String value) {
+        return UpdateService.validateManifestUrl(value);
+    }
+
+    /** Returns the first validation problem, or null when every harness value is usable. */
+    static String validateHarness(String codex, String openCode, String claude, String acp) {
+        if (validateUrl(openCode) != null) {
+            return "OpenCode URL " + validateUrl(openCode);
+        }
+        if (validateExecutable(codex) != null) {
+            return "Codex executable " + validateExecutable(codex);
+        }
+        if (validateExecutable(claude) != null) {
+            return "Claude Code executable " + validateExecutable(claude);
+        }
+        if (validateExecutable(acp) != null) {
+            return "ACP executable " + validateExecutable(acp);
+        }
+        // why: the harness settings are valid.
+        return null;
+    }
+
+    static String validateUrl(String value) {
+        if (value == null || value.trim().length() == 0) {
+            // why: an empty URL is allowed.
+            return null;
+        }
+        String trimmed = value.trim();
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            return "must start with http:// or https://";
+        }
+        if (trimmed.indexOf(' ') >= 0) {
+            return "must not contain spaces";
+        }
+        // why: the URL is valid.
+        return null;
+    }
+
+    static String validateExecutable(String value) {
+        if (value == null || value.trim().length() == 0) {
+            // why: an empty executable is allowed.
+            return null;
+        }
+        String trimmed = value.trim();
+        if (!new File(trimmed).exists()) {
+            return "does not exist: " + trimmed;
+        }
+        // why: the executable exists.
+        return null;
     }
 }

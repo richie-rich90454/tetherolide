@@ -6,20 +6,29 @@ import com.tetherolide.policy.PermissionOutcome;
 import com.tetherolide.policy.PermissionRule;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
+import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
+import javafx.util.Callback;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -36,8 +45,9 @@ public class PermissionsSection {
 
     private final AppState state;
     private final DefaultPermissionEngine engine;
-    private final ListView<String> ruleList = new ListView<String>();
-    private final ListView<String> auditList = new ListView<String>();
+    private final TableView<PermissionRule> ruleTable =
+        new TableView<PermissionRule>();
+    private final TableView<String> auditTable = new TableView<String>();
     private final Label ruleStatus = Ui.status("");
     private final Label formStatus = Ui.status("");
     private final ComboBox<PermissionOutcome> effectBox = new ComboBox<PermissionOutcome>();
@@ -51,13 +61,13 @@ public class PermissionsSection {
     private final TextField workspaceField = new TextField();
     private final TextField projectField = new TextField();
     private final TextField priorityField = new TextField("0");
-    private final Button removeButton = Ui.button("Remove selected", "secondary-button",
+    private final Button removeButton = Ui.button("Remove selected", "subtle-button",
             new RemoveRuleHandler());
-    private final Button resetButton = Ui.button("Reset to defaults", "secondary-button",
+    private final Button resetButton = Ui.button("Reset to defaults", "danger-button",
             new ResetRulesHandler());
     private final Button addButton = Ui.button("Add rule", "primary-button",
             new AddRuleHandler());
-    private final Button refreshAuditButton = Ui.button("Refresh", "secondary-button",
+    private final Button refreshAuditButton = Ui.button("Refresh", "subtle-button",
             new RefreshAuditHandler());
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
             TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
@@ -71,9 +81,9 @@ public class PermissionsSection {
         this.effectBox.getItems().addAll(PermissionOutcome.ALLOW, PermissionOutcome.ASK,
                 PermissionOutcome.DENY);
         this.effectBox.getSelectionModel().select(PermissionOutcome.ASK);
-        this.ruleList.setPrefHeight(180);
-        this.auditList.setPrefHeight(150);
-        this.ruleList.getSelectionModel().selectedIndexProperty().addListener(
+        configureRuleTable();
+        configureAuditTable();
+        this.ruleTable.getSelectionModel().selectedItemProperty().addListener(
                 new SelectionListener());
         submit(new LoadRulesTask());
     }
@@ -82,75 +92,151 @@ public class PermissionsSection {
         if (content != null) {
             return content;
         }
-        VBox box = new VBox(10);
-        box.getChildren().add(Ui.muted(
-                "Built-in rules protect credentials, outside-workspace paths and untrusted "
-                + "MCP tools and cannot be removed. User rules apply immediately and are "
-                + "stored in settings; they are reloaded at startup."));
-        box.getChildren().add(ruleList);
-        HBox ruleActions = new HBox(8, removeButton, resetButton, ruleStatus);
-        HBox.setHgrow(ruleStatus, Priority.ALWAYS);
-        box.getChildren().add(ruleActions);
+        VBox box = new VBox();
+        box.getStyleClass().add("permissions-section");
+        Label hint = new Label("Built-in rules protect credentials, outside-workspace paths "
+            + "and untrusted MCP tools and cannot be removed. User rules apply immediately "
+            + "and are stored in settings; they are reloaded at startup.");
+        hint.getStyleClass().add("permission-hint");
+        hint.setWrapText(true);
+        box.getChildren().add(hint);
+
+        HBox ruleHeader = new HBox();
+        ruleHeader.getStyleClass().add("permission-header");
+        Label rulesTitle = new Label("Rules");
+        rulesTitle.getStyleClass().add("section-heading");
+        ruleHeader.getChildren().add(rulesTitle);
+        ruleHeader.getChildren().add(Ui.spacer());
+        ruleHeader.getChildren().add(removeButton);
+        ruleHeader.getChildren().add(resetButton);
+        box.getChildren().add(ruleHeader);
+        box.getChildren().add(ruleTable);
+        box.getChildren().add(ruleStatus);
+
+        Label addTitle = new Label("Add a rule");
+        addTitle.getStyleClass().add("section-heading");
+        box.getChildren().add(addTitle);
         box.getChildren().add(addForm());
-        box.getChildren().add(new Label("Recent permission decisions"));
-        box.getChildren().add(auditList);
-        HBox auditActions = new HBox(8, refreshAuditButton);
-        box.getChildren().add(auditActions);
+
+        HBox auditHeader = new HBox();
+        auditHeader.getStyleClass().add("permission-header");
+        Label auditTitle = new Label("Recent permission decisions");
+        auditTitle.getStyleClass().add("section-heading");
+        auditHeader.getChildren().add(auditTitle);
+        auditHeader.getChildren().add(Ui.spacer());
+        auditHeader.getChildren().add(refreshAuditButton);
+        box.getChildren().add(auditHeader);
+        box.getChildren().add(auditTable);
+
         content = box;
         refreshAudit();
         updateRemoveButton();
         return content;
     }
 
+    private void configureRuleTable() {
+        ruleTable.getStyleClass().add("permission-table");
+        ruleTable.setAccessibleText("Permission rules");
+        ruleTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        ruleTable.setPlaceholder(new Label("No permission rules are loaded."));
+        TableColumn<PermissionRule, String> effect =
+            new TableColumn<PermissionRule, String>("Effect");
+        effect.setCellValueFactory(new RuleValue("effect"));
+        effect.setMinWidth(70);
+        TableColumn<PermissionRule, String> tool =
+            new TableColumn<PermissionRule, String>("Tool");
+        tool.setCellValueFactory(new RuleValue("tool"));
+        tool.setMinWidth(90);
+        TableColumn<PermissionRule, String> operation =
+            new TableColumn<PermissionRule, String>("Operation");
+        operation.setCellValueFactory(new RuleValue("operation"));
+        operation.setMinWidth(90);
+        TableColumn<PermissionRule, String> scope =
+            new TableColumn<PermissionRule, String>("Scope");
+        scope.setCellValueFactory(new RuleValue("scope"));
+        scope.setMinWidth(160);
+        TableColumn<PermissionRule, String> priority =
+            new TableColumn<PermissionRule, String>("Priority");
+        priority.setCellValueFactory(new RuleValue("priority"));
+        priority.setMinWidth(70);
+        TableColumn<PermissionRule, String> origin =
+            new TableColumn<PermissionRule, String>("Origin");
+        origin.setCellValueFactory(new RuleValue("origin"));
+        origin.setMinWidth(80);
+        ruleTable.getColumns().add(effect);
+        ruleTable.getColumns().add(tool);
+        ruleTable.getColumns().add(operation);
+        ruleTable.getColumns().add(scope);
+        ruleTable.getColumns().add(priority);
+        ruleTable.getColumns().add(origin);
+    }
+
+    private void configureAuditTable() {
+        auditTable.getStyleClass().add("audit-table");
+        auditTable.setAccessibleText("Recent permission decisions");
+        auditTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        auditTable.setPlaceholder(new Label("No permission decisions recorded yet."));
+        TableColumn<String, String> decision = new TableColumn<String, String>("Decision");
+        decision.setCellValueFactory(new AuditValue());
+        auditTable.getColumns().add(decision);
+    }
+
     private GridPane addForm() {
         GridPane grid = new GridPane();
-        grid.setHgap(10);
-        grid.setVgap(6);
-        addRow(grid, 0, "Effect", effectBox);
-        addRow(grid, 1, "Tool", toolField);
-        addRow(grid, 2, "Operation", operationField);
-        addRow(grid, 3, "Path pattern", pathField);
-        addRow(grid, 4, "Command pattern", commandField);
-        addRow(grid, 5, "File type", fileTypeField);
-        addRow(grid, 6, "MCP server", mcpServerField);
-        addRow(grid, 7, "MCP tool", mcpToolField);
-        addRow(grid, 8, "Workspace", workspaceField);
-        addRow(grid, 9, "Project", projectField);
-        addRow(grid, 10, "Priority", priorityField);
-        grid.add(addButton, 1, 11);
-        grid.add(formStatus, 1, 12);
+        grid.getStyleClass().add("permission-form");
+        ColumnConstraints left = new ColumnConstraints();
+        left.setPercentWidth(50);
+        left.setHgrow(Priority.ALWAYS);
+        ColumnConstraints right = new ColumnConstraints();
+        right.setPercentWidth(50);
+        right.setHgrow(Priority.ALWAYS);
+        grid.getColumnConstraints().add(left);
+        grid.getColumnConstraints().add(right);
+        addCell(grid, 0, 0, "Effect", effectBox);
+        addCell(grid, 1, 0, "Tool", toolField);
+        addCell(grid, 0, 1, "Operation", operationField);
+        addCell(grid, 1, 1, "Path pattern", pathField);
+        addCell(grid, 0, 2, "Command pattern", commandField);
+        addCell(grid, 1, 2, "File type", fileTypeField);
+        addCell(grid, 0, 3, "MCP server", mcpServerField);
+        addCell(grid, 1, 3, "MCP tool", mcpToolField);
+        addCell(grid, 0, 4, "Workspace", workspaceField);
+        addCell(grid, 1, 4, "Project", projectField);
+        addCell(grid, 0, 5, "Priority", priorityField);
+        VBox actionCell = new VBox();
+        actionCell.getStyleClass().add("permission-form-actions");
+        actionCell.getChildren().add(addButton);
+        grid.add(actionCell, 1, 5);
+        grid.add(formStatus, 0, 6, 2, 1);
         return grid;
     }
 
-    private void addRow(GridPane grid, int row, String label, javafx.scene.Node field) {
-        grid.add(new Label(label), 0, row);
-        grid.add(field, 1, row);
-        GridPane.setHgrow(field, Priority.ALWAYS);
+    private void addCell(GridPane grid, int column, int row, String caption, Node field) {
+        Label label = new Label(caption);
+        label.getStyleClass().add("field-caption");
+        label.setLabelFor(field);
+        VBox cell = new VBox();
+        cell.getStyleClass().add("permission-form-cell");
+        cell.getChildren().add(label);
+        cell.getChildren().add(field);
+        grid.add(cell, column, row);
     }
 
     private void refreshRules() {
         shownRules = engine.getActiveRules();
-        ruleList.getItems().clear();
-        for (int index = 0; index < shownRules.size(); index++) {
-            ruleList.getItems().add(RuleDisplay.describe(shownRules.get(index)));
-        }
+        ruleTable.getItems().setAll(shownRules);
     }
 
     private void refreshAudit() {
-        auditList.getItems().clear();
+        auditTable.getItems().clear();
         List<String> entries = engine.recentAudit(MAX_AUDIT_SHOWN);
         for (int index = 0; index < entries.size(); index++) {
-            auditList.getItems().add(RuleDisplay.auditLine(entries.get(index)));
+            auditTable.getItems().add(RuleDisplay.auditLine(entries.get(index)));
         }
     }
 
     private PermissionRule selectedRule() {
-        int index = ruleList.getSelectionModel().getSelectedIndex();
-        if (index < 0 || index >= shownRules.size()) {
-            // why: nothing valid is selected in the rule list.
-            return null;
-        }
-        return shownRules.get(index);
+        return ruleTable.getSelectionModel().getSelectedItem();
     }
 
     private void updateRemoveButton() {
@@ -176,21 +262,23 @@ public class PermissionsSection {
     private PermissionRule draft() {
         PermissionRule rule = new PermissionRule();
         rule.setEffect(effectBox.getSelectionModel().getSelectedItem());
-        rule.setTool(pattern(toolField));
-        rule.setOperation(pattern(operationField));
-        rule.setPathPattern(pattern(pathField));
-        rule.setCommandPattern(pattern(commandField));
-        rule.setFileType(pattern(fileTypeField));
-        rule.setMcpServer(pattern(mcpServerField));
-        rule.setMcpTool(pattern(mcpToolField));
-        rule.setWorkspace(pattern(workspaceField));
-        rule.setProject(pattern(projectField));
+        rule.setTool(RuleForm.pattern(toolField.getText()));
+        rule.setOperation(RuleForm.pattern(operationField.getText()));
+        rule.setPathPattern(RuleForm.pattern(pathField.getText()));
+        rule.setCommandPattern(RuleForm.pattern(commandField.getText()));
+        rule.setFileType(RuleForm.pattern(fileTypeField.getText()));
+        rule.setMcpServer(RuleForm.pattern(mcpServerField.getText()));
+        rule.setMcpTool(RuleForm.pattern(mcpToolField.getText()));
+        rule.setWorkspace(RuleForm.pattern(workspaceField.getText()));
+        rule.setProject(RuleForm.pattern(projectField.getText()));
         return rule;
     }
 
-    private String pattern(TextField field) {
-        String text = field.getText() == null ? "" : field.getText().trim();
-        return text.length() == 0 ? "*" : text;
+    private Window ownerWindow() {
+        if (ruleTable.getScene() == null) {
+            return null;
+        }
+        return ruleTable.getScene().getWindow();
     }
 
     private boolean confirm(String title, String header, String body) {
@@ -198,30 +286,79 @@ public class PermissionsSection {
         alert.setTitle(title);
         alert.setHeaderText(header);
         alert.setContentText(body);
+        Window owner = ownerWindow();
+        if (owner != null) {
+            alert.initOwner(owner);
+        }
+        ThemeManager.install(alert, state);
         Optional<ButtonType> answer = alert.showAndWait();
         return answer.isPresent() && answer.get() == ButtonType.OK;
     }
 
-    private class SelectionListener
-            implements javafx.beans.value.ChangeListener<Number> {
+    private class RuleValue implements Callback<TableColumn.CellDataFeatures<PermissionRule,
+            String>, ObservableValue<String>> {
 
-        public void changed(javafx.beans.value.ObservableValue<? extends Number> source,
-                Number oldValue, Number newValue) {
+        private final String field;
+
+        RuleValue(String fieldValue) {
+            this.field = fieldValue;
+        }
+
+        public ObservableValue<String> call(
+                TableColumn.CellDataFeatures<PermissionRule, String> data) {
+            PermissionRule rule = data.getValue();
+            if (rule == null) {
+                return new ReadOnlyStringWrapper("");
+            }
+            String value;
+            if ("effect".equals(this.field)) {
+                value = rule.getEffect() == null ? "ASK" : rule.getEffect().name();
+            } else if ("tool".equals(this.field)) {
+                value = display(rule.getTool());
+            } else if ("operation".equals(this.field)) {
+                value = display(rule.getOperation());
+            } else if ("scope".equals(this.field)) {
+                value = RuleDisplay.scope(rule);
+            } else if ("priority".equals(this.field)) {
+                value = String.valueOf(rule.getPriority());
+            } else if ("origin".equals(this.field)) {
+                value = engine.isBuiltInRule(rule) ? "Built-in" : "User";
+            } else {
+                value = "";
+            }
+            return new ReadOnlyStringWrapper(value);
+        }
+
+        private String display(String text) {
+            return text == null || text.length() == 0 ? "*" : text;
+        }
+    }
+
+    private class AuditValue implements Callback<TableColumn.CellDataFeatures<String, String>,
+            ObservableValue<String>> {
+
+        public ObservableValue<String> call(TableColumn.CellDataFeatures<String, String> data) {
+            return new ReadOnlyStringWrapper(data.getValue());
+        }
+    }
+
+    private class SelectionListener implements ChangeListener<PermissionRule> {
+
+        public void changed(ObservableValue<? extends PermissionRule> source,
+                PermissionRule oldValue, PermissionRule newValue) {
             updateRemoveButton();
         }
     }
 
     private class AddRuleHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
-            int priority;
-            try {
-                priority = Integer.parseInt(priorityField.getText().trim());
-            } catch (NumberFormatException error) {
-                Ui.setStatusError(formStatus, "Priority must be a whole number.");
+            String priorityProblem = RuleForm.validatePriority(priorityField.getText());
+            if (priorityProblem != null) {
+                Ui.setStatusError(formStatus, priorityProblem);
                 return;
             }
             PermissionRule rule = draft();
-            rule.setPriority(priority);
+            rule.setPriority(RuleForm.parsePriority(priorityField.getText()));
             String problem = engine.validateRule(rule);
             if (problem != null) {
                 Ui.setStatusError(formStatus, problem);
