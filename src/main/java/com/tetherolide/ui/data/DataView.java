@@ -470,7 +470,7 @@ public class DataView {
                 + "are permanently deleted. This cannot be undone.");
             alert.initOwner(window());
             Optional<ButtonType> answer = alert.showAndWait();
-            if (answer == null || answer.get() != ButtonType.OK) {
+            if (!answer.isPresent() || answer.get() != ButtonType.OK) {
                 return;
             }
             cleanupButton.setDisable(true);

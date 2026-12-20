@@ -38,6 +38,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
+import javafx.stage.Window;
 import java.util.ArrayList;
 
 /** Token accounting: session cache counters plus persisted usage breakdowns. */
@@ -192,8 +193,19 @@ public final class UsageView {
         try {
             state.getExecutor().submit(new LoadUsageTask(range));
         } catch (RuntimeException error) {
-            showUsageError("Could not start the usage query: " + error.getMessage());
+            showUsageError("Could not start the usage query: " + failureText(error));
         }
+    }
+
+    // Choosers are dialogs; they belong to the window that owns this view.
+    private Window window() {
+        return usageStatus.getScene() == null ? null : usageStatus.getScene().getWindow();
+    }
+
+    private static String failureText(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.length() == 0
+            ? error.getClass().getSimpleName() : message;
     }
 
     private void showUsageError(String message) {
@@ -265,7 +277,7 @@ public final class UsageView {
         chooser.setTitle(csv ? "Export usage as CSV" : "Export usage as JSON");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
             csv ? "CSV files" : "JSON files", csv ? "*.csv" : "*.json"));
-        File file = chooser.showSaveDialog(null);
+        File file = chooser.showSaveDialog(window());
         if (file == null) {
             return;
         }
@@ -274,7 +286,7 @@ public final class UsageView {
             state.getExecutor().submit(new WriteExportTask(file.toPath(), content, csv));
             Ui.setStatus(usageStatus, "Writing " + file.getName() + "...");
         } catch (RuntimeException error) {
-            Ui.setStatusError(usageStatus, "Could not start the export: " + error.getMessage());
+            Ui.setStatusError(usageStatus, "Could not start the export: " + failureText(error));
         }
     }
 
@@ -348,7 +360,7 @@ public final class UsageView {
                     this.range.sinceMillis(System.currentTimeMillis()), MAX_USAGE_ROWS);
                 summary = UsageAggregator.aggregate(records);
             } catch (RuntimeException failure) {
-                error = failure.getMessage();
+                error = failureText(failure);
             }
             Platform.runLater(new ApplyUsage(this.range, summary, error));
         }
@@ -395,7 +407,7 @@ public final class UsageView {
             try {
                 Files.write(this.path, this.content.getBytes(StandardCharsets.UTF_8));
             } catch (IOException failure) {
-                error = failure.getMessage();
+                error = failureText(failure);
             }
             Platform.runLater(new ExportFinished(this.csv, this.path, error));
         }

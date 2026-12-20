@@ -385,6 +385,7 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
         branchImage.setFitWidth(230);
         branchImage.setFitHeight(78);
         branchImage.setPreserveRatio(true);
+        branchImage.setSmooth(true);
         branchImage.getStyleClass().add("library-branch-art");
         StackPane headerComposition = new StackPane(header, branchImage);
         headerComposition.getStyleClass().add("library-header");
@@ -681,7 +682,9 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
 
     public void failRequest(RuntimeException error) {
         requestRunning = false;
-        showError("Could not load the library: " + error.getMessage());
+        String message = error.getMessage();
+        showError("Could not load the library: "
+            + (message == null ? error.getClass().getSimpleName() : message));
         runPendingRefresh();
     }
 
@@ -854,6 +857,7 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
         confirm.setTitle("Delete knowledge entry");
         confirm.setHeaderText("Delete “" + selectedKnowledge.getTitle() + "”? ");
         confirm.setContentText("This removes the entry and its search index.");
+        confirm.initOwner(ownerWindow());
         ThemeManager.install(confirm, state);
         if (confirm.showAndWait().orElse(javafx.scene.control.ButtonType.CANCEL)
                 != javafx.scene.control.ButtonType.OK) {

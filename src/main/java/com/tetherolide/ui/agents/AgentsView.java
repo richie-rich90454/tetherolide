@@ -113,7 +113,7 @@ public final class AgentsView {
             refreshing = false;
             refreshButton.setDisable(false);
             updateResumeButton();
-            Ui.setStatusError(status, "Could not refresh runs: " + error.getMessage());
+            Ui.setStatusError(status, "Could not refresh runs: " + failureText(error));
         }
     }
 
@@ -165,7 +165,7 @@ public final class AgentsView {
             state.getExecutor().submit(new ResumeTask(runId, selected));
         } catch (RuntimeException error) {
             finishResume();
-            Ui.setStatusError(status, "Could not resume run: " + error.getMessage());
+            Ui.setStatusError(status, "Could not resume run: " + failureText(error));
         }
     }
 
@@ -186,7 +186,7 @@ public final class AgentsView {
         try {
             scoped = state.toolsFor(run.getWorkspace());
         } catch (IllegalArgumentException error) {
-            buildError = "The run's workspace is unavailable: " + error.getMessage();
+            buildError = "The run's workspace is unavailable: " + failureText(error);
             // why: an unavailable workspace blocks rebuilding the run.
             return null;
         }
@@ -229,6 +229,12 @@ public final class AgentsView {
             || value == AgentState.CANCELLED || value == AgentState.FAILED;
     }
 
+    private static String failureText(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.length() == 0
+            ? error.getClass().getSimpleName() : message;
+    }
+
     private void updateResumeButton() {
         AgentRun selected = list.getSelectionModel().getSelectedItem();
         boolean enabled = !refreshing && !resuming && isResumable(selected);
@@ -263,7 +269,7 @@ public final class AgentsView {
                 recent = state.getAgents().recentRuns(200);
                 active = state.getAgents().activeCount();
             } catch (RuntimeException failure) {
-                error = failure.getMessage();
+                error = failureText(failure);
             }
             Platform.runLater(new RefreshPosted(recent, active, error));
         }
@@ -310,7 +316,7 @@ public final class AgentsView {
                 }
                 state.getAgents().resume(this.runId, request, new ResumeListener());
             } catch (RuntimeException error) {
-                Platform.runLater(new ResumeFailed(error.getMessage()));
+                Platform.runLater(new ResumeFailed(failureText(error)));
             }
         }
     }
@@ -374,7 +380,8 @@ public final class AgentsView {
 
         public void run() {
             finishResume();
-            Ui.setStatusError(status, "Could not resume run: " + this.message);
+            Ui.setStatusError(status, "Could not resume run: "
+                + (this.message == null ? "unknown error" : this.message));
         }
     }
 

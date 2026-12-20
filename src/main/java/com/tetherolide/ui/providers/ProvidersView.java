@@ -438,6 +438,7 @@ public final class ProvidersView {
             showReadOnly("Authorize in your browser", "Open this URL, sign in, then paste the "
                 + "code from your redirect URL.\n\n" + url);
             TextInputDialog input = new TextInputDialog();
+            input.initOwner(window());
             ThemeManager.install(input, state);
             input.setTitle("Authorization code");
             input.setHeaderText("Paste the authorization code or the full redirect URL. "
@@ -486,6 +487,7 @@ public final class ProvidersView {
 
     private void showReadOnly(String title, String message) {
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.initOwner(window());
         ThemeManager.install(dialog, state);
         dialog.setTitle(title);
         dialog.getDialogPane().getButtonTypes().add(ButtonType.OK);

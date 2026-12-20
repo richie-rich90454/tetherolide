@@ -53,9 +53,12 @@ final class LibraryBackground {
             try {
                 work.run();
             } catch (final Exception error) {
+                String raw = error.getMessage();
+                final String message = raw == null || raw.length() == 0
+                    ? error.getClass().getSimpleName() : raw;
                 javafx.application.Platform.runLater(new Runnable() {
                     public void run() {
-                        sink.showError(activity + " " + error.getMessage());
+                        sink.showError(activity + " " + message);
                     }
                 });
             }

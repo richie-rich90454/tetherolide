@@ -158,6 +158,7 @@ final class LibrarySidebar {
         mountainImage.setFitWidth(180);
         mountainImage.setFitHeight(100);
         mountainImage.setPreserveRatio(true);
+        mountainImage.setSmooth(true);
         mountainImage.getStyleClass().add("library-mountain-art");
         VBox navBody = new VBox(8, libraryHomeButton, libraryNavigation, tagNavigation,
             collectionNavigation);
@@ -346,6 +347,7 @@ final class LibrarySidebar {
         confirm.setTitle("Delete collection");
         confirm.setHeaderText("Delete “" + collection.getName() + "”?");
         confirm.setContentText("The entries stay in the library; only the collection is removed.");
+        confirm.initOwner(host.ownerWindow());
         ThemeManager.install(confirm, state);
         if (!confirm.showAndWait().orElse(javafx.scene.control.ButtonType.CANCEL)
                 .equals(javafx.scene.control.ButtonType.OK)) {

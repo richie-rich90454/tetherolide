@@ -45,6 +45,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
@@ -162,7 +163,8 @@ public final class IntegrationsView {
 
 
     private VBox mcpContent() {
-        mcpList.setPlaceholder(new Label("No MCP servers configured."));
+        mcpList.setPlaceholder(new EmptyState("integrations", "No MCP servers",
+            "Add a server to connect an external tool service."));
         mcpActions = new StackRow(8, addMcpButton, testMcpButton, removeMcpButton);
         mcpDetails = new StackRow(8, reconnectMcpButton, readResourceButton,
             runPromptButton, refreshServersButton);
@@ -235,6 +237,12 @@ public final class IntegrationsView {
         }
     }
 
+    private static String failureText(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.length() == 0
+            ? error.getClass().getSimpleName() : message;
+    }
+
     private boolean submit(Runnable task) {
         try {
             state.getExecutor().submit(task);
@@ -249,6 +257,11 @@ public final class IntegrationsView {
         Label label = new Label(text);
         label.setLabelFor(control);
         return label;
+    }
+
+    /** The window dialogs opened from this view belong to. */
+    Window ownerWindow() {
+        return mcpList.getScene() == null ? null : mcpList.getScene().getWindow();
     }
 
     /**
@@ -584,7 +597,7 @@ public final class IntegrationsView {
             try {
                 Platform.runLater(new LoadMcpPosted(mcp.configs(), null));
             } catch (Exception error) {
-                Platform.runLater(new LoadMcpPosted(null, error.getMessage()));
+                Platform.runLater(new LoadMcpPosted(null, failureText(error)));
             }
         }
     }
@@ -625,7 +638,7 @@ public final class IntegrationsView {
             try {
                 Platform.runLater(new StatusPosted(mcp.servers(), null, this.clearBusy));
             } catch (Exception error) {
-                Platform.runLater(new StatusPosted(null, error.getMessage(), this.clearBusy));
+                Platform.runLater(new StatusPosted(null, failureText(error), this.clearBusy));
             }
         }
     }
@@ -647,6 +660,8 @@ public final class IntegrationsView {
                 setBusy(false);
             }
             if (this.error != null) {
+                mcpDetail.getChildren().setAll(Ui.muted(
+                    "Could not load MCP status; the list above may be stale."));
                 Ui.setStatusError(status, "Could not load MCP status: " + this.error);
                 return;
             }
@@ -669,7 +684,7 @@ public final class IntegrationsView {
                 String result = mcp.readResource(this.id, this.uri);
                 Platform.runLater(new ResourceReadPosted(result, null));
             } catch (Exception error) {
-                Platform.runLater(new ResourceReadPosted(null, error.getMessage()));
+                Platform.runLater(new ResourceReadPosted(null, failureText(error)));
             }
         }
     }
@@ -713,7 +728,7 @@ public final class IntegrationsView {
                 String result = mcp.runPrompt(this.id, this.name, this.arguments);
                 Platform.runLater(new PromptPosted(result, null));
             } catch (Exception error) {
-                Platform.runLater(new PromptPosted(null, error.getMessage()));
+                Platform.runLater(new PromptPosted(null, failureText(error)));
             }
         }
     }
@@ -759,7 +774,7 @@ public final class IntegrationsView {
                         "Reconnect failed for " + this.id + "; see server status."));
                 }
             } catch (Exception error) {
-                Platform.runLater(new McpActionPosted(null, error.getMessage()));
+                Platform.runLater(new McpActionPosted(null, failureText(error)));
             }
         }
     }
@@ -778,7 +793,7 @@ public final class IntegrationsView {
                 Platform.runLater(new McpActionPosted("Saved configuration for "
                     + this.config.getId() + ". Not verified; use Test.", null));
             } catch (Exception error) {
-                Platform.runLater(new McpActionPosted(null, error.getMessage()));
+                Platform.runLater(new McpActionPosted(null, failureText(error)));
             }
         }
     }
@@ -796,7 +811,7 @@ public final class IntegrationsView {
                 String result = mcp.test(this.config);
                 Platform.runLater(new McpActionPosted(result, null));
             } catch (Exception error) {
-                Platform.runLater(new McpActionPosted(null, error.getMessage()));
+                Platform.runLater(new McpActionPosted(null, failureText(error)));
             }
         }
     }
@@ -820,7 +835,7 @@ public final class IntegrationsView {
                         "Could not find configuration for " + this.id + "."));
                 }
             } catch (Exception error) {
-                Platform.runLater(new McpActionPosted(null, error.getMessage()));
+                Platform.runLater(new McpActionPosted(null, failureText(error)));
             }
         }
     }
@@ -854,7 +869,7 @@ public final class IntegrationsView {
                 Platform.runLater(new PluginActionPosted(
                     "Plugin manifests and tools were refreshed.", null));
             } catch (Exception error) {
-                Platform.runLater(new PluginActionPosted(null, error.getMessage()));
+                Platform.runLater(new PluginActionPosted(null, failureText(error)));
             }
         }
     }
@@ -873,7 +888,7 @@ public final class IntegrationsView {
                 state.getPlugins().registerTools(state.getTools());
                 Platform.runLater(new PluginActionPosted("Plugin started; tools registered.", null));
             } catch (Exception error) {
-                Platform.runLater(new PluginActionPosted(null, error.getMessage()));
+                Platform.runLater(new PluginActionPosted(null, failureText(error)));
             }
         }
     }
@@ -888,12 +903,17 @@ public final class IntegrationsView {
 
         public void run() {
             boolean wasRunning = state.getPlugins().isRunning(this.id);
-            state.getPlugins().stop(this.id);
             String message;
-            if (wasRunning) {
-                message = "Plugin stopped; the tools it registered were unregistered.";
-            } else {
-                message = "Plugin was not running; no tools were unregistered.";
+            try {
+                state.getPlugins().stop(this.id);
+                if (wasRunning) {
+                    message = "Plugin stopped; the tools it registered were unregistered.";
+                } else {
+                    message = "Plugin was not running; no tools were unregistered.";
+                }
+            } catch (Exception error) {
+                Platform.runLater(new PluginActionPosted(null, failureText(error)));
+                return;
             }
             Platform.runLater(new PluginActionPosted(message, null));
         }

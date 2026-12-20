@@ -1,6 +1,7 @@
 package com.tetherolide.ui.library;
 
 import com.tetherolide.search.SearchHit;
+import com.tetherolide.ui.components.EmptyState;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -9,7 +10,6 @@ import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.control.ContextMenu;
-import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
@@ -65,7 +65,8 @@ final class ConversationTablePart {
     private void buildTable() {
         table.setItems(rows);
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.setPlaceholder(new Label("Search a phrase to find conversation messages."));
+        table.setPlaceholder(new EmptyState("chat", "Search conversations",
+            "Type a phrase to find matching messages."));
         table.setAccessibleText("Conversation search results");
         table.setOnKeyPressed(new OpenHitOnEnter());
         table.setRowFactory(new ConversationRowFactory());

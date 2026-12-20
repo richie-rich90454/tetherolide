@@ -709,6 +709,21 @@
     -fx-font-size: 11px;
 }
 
+/* Output diff lines: changed text is emphasised, unchanged text recedes. */
+.diff-changed {
+    -fx-text-fill: -t-accent-strong;
+}
+
+.diff-same {
+    -fx-text-fill: -t-muted;
+}
+
+/* The bell counter is a number, so it must not inherit the full badge padding. */
+.top-bar .badge {
+    -fx-padding: 1 5 1 5;
+    -fx-font-size: 9px;
+}
+
 .status-success {
     -fx-text-fill: -t-positive;
 }
@@ -753,6 +768,18 @@
 .md-expand-row { -fx-padding: 4 0 2 0; }
 .md-expand { -fx-fill: -t-accent-strong; -fx-underline: true; }
 .md-expanded { -fx-font-size: 12px; }
+.md-text { -fx-fill: -t-text; }
+
+/* Command palette: a dimmed overlay under a bordered panel. */
+.palette-overlay {
+    -fx-background-color: -t-shadow;
+}
+
+.palette-panel {
+    -fx-background-color: -t-panel;
+    -fx-border-color: -t-border;
+    -fx-padding: 14;
+}
 
 /* Dialogs, menus, and popup surfaces use the same palette as the workspace. */
 .dialog-pane {
@@ -809,6 +836,7 @@
 }
 
 /* Library workspace: compact filters, generous center, and a quiet context rail. */
+.library-root { -fx-background-color: -t-bg; }
 .library-columns { -fx-spacing: 16; }
 .library-sidebar { -fx-background-color: transparent; }
 .library-sidebar-scroll {
@@ -902,6 +930,7 @@
     -fx-font-size: 10px;
 }
 .library-filter-choice { -fx-min-height: 34; -fx-pref-width: 136; }
+.library-narrow-filter { -fx-min-height: 34; -fx-font-size: 11px; }
 .library-sort-choice {
     -fx-background-color: transparent;
     -fx-border-color: transparent;

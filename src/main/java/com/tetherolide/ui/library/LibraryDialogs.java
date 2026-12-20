@@ -112,6 +112,7 @@ final class LibraryDialogs {
     private void loadRelatedHits(final KnowledgeItem item, final VBox box) {
         final String query = item.getTitle().trim();
         if (query.length() == 0) {
+            box.getChildren().add(Ui.muted("No related messages found."));
             return;
         }
         background.submit("Finding related messages...", new RelatedHitsWork(query, box), errors);

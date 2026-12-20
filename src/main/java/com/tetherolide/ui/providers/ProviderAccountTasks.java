@@ -46,7 +46,7 @@ final class ProviderAccountTasks {
             try {
                 Platform.runLater(new RefreshPosted(view.loadSnapshot(this.focus), null));
             } catch (Exception error) {
-                Platform.runLater(new RefreshPosted(null, error.getMessage()));
+                Platform.runLater(new RefreshPosted(null, failureText(error)));
             }
         }
     }
@@ -83,7 +83,7 @@ final class ProviderAccountTasks {
                 view.state.getProviders().deleteAccount(this.id);
                 Platform.runLater(new DeletePosted(view.loadSnapshot(null), null));
             } catch (Exception error) {
-                Platform.runLater(new DeletePosted(null, error.getMessage()));
+                Platform.runLater(new DeletePosted(null, failureText(error)));
             }
         }
     }
@@ -126,7 +126,7 @@ final class ProviderAccountTasks {
             int count = view.state.getProviders().discover(id);
             Platform.runLater(new DiscoveryPosted(count, null, id));
         } catch (Exception error) {
-            Platform.runLater(new DiscoveryPosted(0, error.getMessage(), id));
+            Platform.runLater(new DiscoveryPosted(0, failureText(error), id));
         }
     }
 
@@ -163,10 +163,10 @@ final class ProviderAccountTasks {
             try {
                 ArrayList<ModelDescriptor> models = new ArrayList<ModelDescriptor>(
                     view.state.getProviders().models(this.id));
-                Platform.runLater(new ModelsPosted(this.id, models));
+                Platform.runLater(new ModelsPosted(this.id, models, null));
             } catch (Exception error) {
                 Platform.runLater(new ModelsPosted(this.id,
-                    new ArrayList<ModelDescriptor>()));
+                    new ArrayList<ModelDescriptor>(), failureText(error)));
             }
         }
     }
@@ -174,14 +174,26 @@ final class ProviderAccountTasks {
     private class ModelsPosted implements Runnable {
         private final UUID id;
         private final ArrayList<ModelDescriptor> models;
+        private final String error;
 
-        ModelsPosted(UUID value, ArrayList<ModelDescriptor> values) {
+        ModelsPosted(UUID value, ArrayList<ModelDescriptor> values, String errorValue) {
             this.id = value;
             this.models = values;
+            this.error = errorValue;
         }
 
         public void run() {
+            if (this.error != null) {
+                Ui.setStatusError(view.status, "Could not load models: " + this.error);
+                return;
+            }
             view.applyModels(this.id, this.models);
         }
+    }
+
+    private static String failureText(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.length() == 0
+            ? error.getClass().getSimpleName() : message;
     }
 }

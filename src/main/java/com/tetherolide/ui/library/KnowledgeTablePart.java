@@ -2,6 +2,7 @@ package com.tetherolide.ui.library;
 
 import com.tetherolide.knowledge.KnowledgeItem;
 import com.tetherolide.ui.components.AppIcons;
+import com.tetherolide.ui.components.EmptyState;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -91,7 +92,8 @@ final class KnowledgeTablePart {
         table.setItems(rows);
         table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.setPlaceholder(new Label("No knowledge entries match this view."));
+        table.setPlaceholder(new EmptyState("library", "No knowledge entries",
+            "Nothing matches this view. Add an entry with the form above."));
         table.setAccessibleText("Knowledge entries");
         table.setOnKeyPressed(new OpenKnowledgeOnEnter());
         table.setRowFactory(new KnowledgeRowFactory());

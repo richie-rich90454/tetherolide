@@ -3,6 +3,7 @@ package com.tetherolide.ui.integrations;
 import com.tetherolide.mcp.McpServerConfig;
 import com.tetherolide.mcp.McpServerStatus;
 import com.tetherolide.plugin.PluginTrustStore;
+import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.theme.ThemeManager;
 import java.io.IOException;
@@ -44,6 +45,7 @@ final class McpDialogs {
 
     McpServerConfig showMcpDialog() {
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.initOwner(view.ownerWindow());
         ThemeManager.install(dialog, view.state);
         dialog.setTitle("Add MCP server");
         dialog.setHeaderText("Configuration is not verification; use Test after saving.");
@@ -170,6 +172,7 @@ final class McpDialogs {
     String showReadResourceDialog() {
         McpServerStatus current = view.selectedStatus();
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.initOwner(view.ownerWindow());
         ThemeManager.install(dialog, view.state);
         dialog.setTitle("Read resource");
         dialog.setHeaderText("The server returns the content; nothing is edited here.");
@@ -204,6 +207,7 @@ final class McpDialogs {
     PromptInput showPromptDialog() {
         McpServerStatus current = view.selectedStatus();
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.initOwner(view.ownerWindow());
         ThemeManager.install(dialog, view.state);
         dialog.setTitle("Run prompt");
         dialog.setHeaderText("Arguments are sent as a JSON object.");
@@ -242,6 +246,7 @@ final class McpDialogs {
 
     void showResultDialog(String title, String content) {
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.initOwner(view.ownerWindow());
         ThemeManager.install(dialog, view.state);
         dialog.setTitle(title);
         TextArea area = new TextArea(McpDetailRenderer.truncate(content, 20000));
@@ -331,6 +336,7 @@ final class McpDialogs {
         private boolean changed;
 
         TrustedKeysDialog() {
+            dialog.initOwner(view.ownerWindow());
             ThemeManager.install(dialog, view.state);
             dialog.setTitle("Trusted plugin keys");
             dialog.setHeaderText(
@@ -338,7 +344,8 @@ final class McpDialogs {
             dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
             keyList.setPrefHeight(160);
             keyList.setAccessibleText("Trusted plugin keys");
-            keyList.setPlaceholder(new Label("No trusted keys yet."));
+            keyList.setPlaceholder(new EmptyState("integrations", "No trusted keys yet",
+                "Import a publisher key to trust its signed plugins."));
             keyInput.setPromptText("Paste a PEM or base64 Ed25519 public key");
             keyInput.setAccessibleText("Ed25519 public key to trust");
             keyInput.setPrefRowCount(4);
@@ -409,6 +416,7 @@ final class McpDialogs {
                 String keyId = keyIds.get(index);
                 Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
                     "Stop trusting key " + keyId + "?", ButtonType.OK, ButtonType.CANCEL);
+                confirm.initOwner(view.ownerWindow());
                 ThemeManager.install(confirm, view.state);
                 confirm.setHeaderText("Plugins signed by this key will stop running.");
                 if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
