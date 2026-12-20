@@ -5,6 +5,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$isWindowsHost = $IsWindows -or $env:OS -eq "Windows_NT"
+$pathSeparator = [System.IO.Path]::PathSeparator
+
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if ([System.IO.Path]::IsPathRooted($OutputDirectory)) {
     $resolvedOutput = $OutputDirectory
@@ -28,27 +31,23 @@ if (-not $env:JAVA_HOME) {
     }
 }
 
-$wrapper = if ($IsWindows -or $env:OS -eq "Windows_NT") { @(".\mvnw.cmd") } else { @("bash", "./mvnw") }
-$classpathFile = Join-Path $repoRoot "target\classpath.txt"
+$wrapper = if ($isWindowsHost) { @(".\mvnw.cmd") } else { @("bash", "./mvnw") }
+$classpathFile = Join-Path (Join-Path $repoRoot "target") "classpath.txt"
 & $wrapper -B dependency:build-classpath "-Dmdep.outputFile=target/classpath.txt" "-Dmdep.includeScope=test"
 if ($LASTEXITCODE -ne 0) {
     throw "Could not rebuild the Maven classpath."
 }
 
 $mavenClasspath = (Get-Content $classpathFile -Raw).Trim()
-$classes = Join-Path $repoRoot "target\screenshots-classes"
+$classes = Join-Path (Join-Path $repoRoot "target") "screenshots-classes"
 if (Test-Path $classes) {
     Remove-Item -Recurse -Force $classes
 }
 New-Item -ItemType Directory -Force -Path $classes | Out-Null
 $sources = @(Get-ChildItem -Path $PSScriptRoot -Filter "*.java" -File | ForEach-Object { $_.FullName })
-$buildClasspath = $repoRoot + "\target\classes;" + $mavenClasspath
-$javaCommand = Join-Path $env:JAVA_HOME "bin\java"
-$javacCommand = Join-Path $env:JAVA_HOME "bin\javac"
-if ($IsWindows -or $env:OS -eq "Windows_NT") {
-    $javaCommand += ".exe"
-    $javacCommand += ".exe"
-}
+$buildClasspath = (Join-Path (Join-Path $repoRoot "target") "classes") + $pathSeparator + $mavenClasspath
+$javaCommand = Join-Path (Join-Path $env:JAVA_HOME "bin") $(if ($isWindowsHost) { "java.exe" } else { "java" })
+$javacCommand = Join-Path (Join-Path $env:JAVA_HOME "bin") $(if ($isWindowsHost) { "javac.exe" } else { "javac" })
 if (-not (Test-Path -LiteralPath $javaCommand -PathType Leaf) -or -not (Test-Path -LiteralPath $javacCommand -PathType Leaf)) {
     throw "JAVA_HOME does not contain both java and javac executables: $env:JAVA_HOME"
 }
@@ -57,7 +56,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Capture sources did not compile."
 }
 
-$runClasspath = $classes + ";" + $buildClasspath
+$runClasspath = $classes + $pathSeparator + $buildClasspath
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
 $startInfo.FileName = $javaCommand
 $startInfo.Arguments = '-cp "' + $runClasspath + '" Capture "' + $resolvedOutput + '"'

@@ -231,6 +231,106 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Executes the full suite on every supported OS/architecture instead of only
+  # the Windows smoke checks. macOS runners have no usable window server, so the
+  # display-dependent interaction harness is excluded there and covered by the
+  # linux-gui job instead.
+  cross-platform-suite:
+    name: Full suite (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: Linux x64
+          - os: windows-latest
+            platform: Windows x64
+          - os: macos-15
+            platform: macOS ARM64
+          - os: macos-15-intel
+            platform: macOS x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Run full test suite
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cmd.exe /c "mvnw.cmd -B test"
+          else
+            bash ./mvnw -B test
+          fi
+
+      # No display on hosted macOS runners: InteractionHarnessTest would only be
+      # skipped by its assumeTrue. The linux-gui job runs it for real under Xvfb.
+      - name: Run non-GUI test suite on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash ./mvnw -B test -Dtest='!InteractionHarnessTest'
+
+      - name: Upload surefire reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-reports-${{ matrix.os }}
+          path: target/surefire-reports/**
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Real JavaFX rendering on Linux: the capture script and the interaction
+  # harness both run against an Xvfb display, which macOS/Windows smoke jobs
+  # cannot provide for the Linux toolkit.
+  linux-gui:
+    name: Linux GUI (Xvfb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Install virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xvfb
+
+      - name: Compile application for desktop capture
+        run: bash ./mvnw -B -DskipTests compile
+
+      - name: Capture real JavaFX workspaces under Xvfb
+        run: xvfb-run -a pwsh -NoProfile -File ./scripts/screenshots/capture.ps1 -OutputDirectory target/ui-screenshots-linux
+
+      - name: Run JavaFX interaction harness under Xvfb
+        run: xvfb-run -a bash ./mvnw -B -Dtest=InteractionHarnessTest test
+
+      - name: Upload Linux captures and surefire reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-gui-artifacts
+          path: |
+            target/ui-screenshots-linux/**
+            target/surefire-reports/**
+          if-no-files-found: warn
+          retention-days: 14
+
   platform-runtime:
     strategy:
       fail-fast: false
