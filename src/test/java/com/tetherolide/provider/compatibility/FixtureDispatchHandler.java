@@ -15,6 +15,8 @@ final class FixtureDispatchHandler implements HttpHandler {
     private final ResponsesSseHandler responses = new ResponsesSseHandler();
     private final GeminiSseHandler gemini = new GeminiSseHandler();
     private final BedrockConverseHandler bedrock = new BedrockConverseHandler();
+    private final ReplicateFixtureHandler replicate = new ReplicateFixtureHandler();
+    private final WatsonxFixtureHandler watsonx = new WatsonxFixtureHandler();
     private volatile boolean failNextChat;
 
     public void handle(HttpExchange exchange) throws IOException {
@@ -44,6 +46,24 @@ final class FixtureDispatchHandler implements HttpHandler {
 
     private boolean dispatchModels(HttpExchange exchange, String method, String path)
             throws IOException {
+        if (path.indexOf("/v1/predictions") >= 0) {
+            if ("POST".equals(method) && consumeFailure()) {
+                FixtureResponses.drain(exchange);
+                FixtureResponses.send(exchange, 500, "{\"detail\":\"fixture failure\"}");
+            } else {
+                replicate.handle(exchange);
+            }
+            return true;
+        }
+        if (path.indexOf("/ml/v1/") >= 0 || path.endsWith("/identity/token")) {
+            if ("POST".equals(method) && path.endsWith("/text/chat") && consumeFailure()) {
+                FixtureResponses.drain(exchange);
+                FixtureResponses.send(exchange, 500, "{\"errors\":[{\"message\":\"fixture\"}]}");
+            } else {
+                watsonx.handle(exchange);
+            }
+            return true;
+        }
         // Bedrock discovery shares the /models suffix but uses its own summary shape.
         if ("GET".equals(method) && path.endsWith("/foundation-models")) {
             FixtureResponses.send(exchange, 200, "{\"modelSummaries\":[{\"modelId\":"

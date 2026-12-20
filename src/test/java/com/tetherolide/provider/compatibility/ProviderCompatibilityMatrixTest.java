@@ -79,7 +79,9 @@ class ProviderCompatibilityMatrixTest {
         local.setBaseUrl(baseUrl);
         local.setAuthType(profile.getAuthType());
         local.setModelsPath(profile.getModelsPath());
-        local.setMetadataJson(profile.getMetadataJson());
+        // Keep fixture runs local: no metadata URL may reach a real host.
+        local.setMetadataJson(profile.getMetadataJson().replace(
+            "https://iam.cloud.ibm.com", baseUrl));
         local.setBuiltIn(profile.isBuiltIn());
         return local;
     }
@@ -87,6 +89,8 @@ class ProviderCompatibilityMatrixTest {
     private static ProviderAccount account() {
         ProviderAccount account = new ProviderAccount();
         account.setCredentialRef("fixture-key");
+        // Some protocols need a deployment identifier; unknown keys are ignored elsewhere.
+        account.setMetadataJson("{\"projectId\":\"fixture-project\"}");
         account.setEndpoint("");
         return account;
     }
@@ -112,3 +116,4 @@ class ProviderCompatibilityMatrixTest {
         return description.toString();
     }
 }
+
