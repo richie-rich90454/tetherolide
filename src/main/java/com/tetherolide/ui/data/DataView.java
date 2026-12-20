@@ -337,6 +337,7 @@ public class DataView {
     private Path selectedBackupPath() {
         BackupRow row = historyTable.getSelectionModel().getSelectedItem();
         if (row == null) {
+            // why: nothing is selected yet, so there is no backup path to return.
             return null;
         }
         return Paths.get(row.getPath());
@@ -348,6 +349,7 @@ public class DataView {
         chooser.setInitialDirectory(state.getDataDirectory().toFile());
         File chosen = chooser.showOpenDialog(window());
         if (chosen == null) {
+            // why: the user cancelled the file chooser.
             return null;
         }
         // A manifest lives inside its backup folder; the service expects that folder.
@@ -601,6 +603,7 @@ public class DataView {
             if (answer.isPresent() && answer.get() == restoreType) {
                 return target;
             }
+            // why: the dialog was cancelled, so there is no target to restore into.
             return null;
         }
 
