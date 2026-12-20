@@ -1,16 +1,13 @@
 package com.tetherolide.ui.integrations;
 
-import com.tetherolide.app.AppState;
 import com.tetherolide.harness.CodexHarnessAdapter;
 import com.tetherolide.harness.HarnessDescriptor;
-import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
-import java.util.List;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
-/** Renders the configured execution adapters section of the Integrations view. */
+/** Renders built-in tools and one execution adapter in the Integrations view. */
 final class HarnessSection {
 
     private HarnessSection() {
@@ -26,18 +23,12 @@ final class HarnessSection {
         return box;
     }
 
-    static VBox render(AppState state) {
+    static VBox detail(HarnessDescriptor descriptor) {
         VBox box = new VBox(8);
-        List<HarnessDescriptor> descriptors = state.getHarnesses().descriptors();
-        if (descriptors.isEmpty()) {
-            box.getChildren().add(new EmptyState("integrations",
-                "No external harnesses configured",
-                "Set an executable path or server URL in Settings to register one."));
-            return box;
-        }
-        for (int index = 0; index < descriptors.size(); index++) {
-            box.getChildren().add(row(descriptors.get(index)));
-        }
+        box.getChildren().add(row(descriptor));
+        box.getChildren().add(Ui.muted("Capabilities: " + capabilityText(descriptor)));
+        box.getChildren().add(Ui.muted(
+            "Set the executable path or server URL in Settings to change this adapter."));
         return box;
     }
 
@@ -63,6 +54,32 @@ final class HarnessSection {
         VBox row = new VBox(6, new HBox(8, name, Ui.spacer(), badges), detail);
         row.getStyleClass().add("list-card");
         return row;
+    }
+
+    private static String capabilityText(HarnessDescriptor descriptor) {
+        StringBuilder text = new StringBuilder();
+        appendCapability(text, "streaming", descriptor.getStreaming());
+        appendCapability(text, "tools", descriptor.getTools());
+        appendCapability(text, "approvals", descriptor.getApprovals());
+        appendCapability(text, "artifacts", descriptor.getArtifacts());
+        appendCapability(text, "sessions", descriptor.getSessions());
+        appendCapability(text, "model selection", descriptor.getModelSelection());
+        appendCapability(text, "structured events", descriptor.getStructuredEvents());
+        return text.length() == 0 ? "none reported" : text.toString();
+    }
+
+    private static void appendCapability(StringBuilder text, String name, Boolean value) {
+        if (text.length() > 0) {
+            text.append(", ");
+        }
+        text.append(name).append(": ");
+        if (value == null) {
+            text.append("unknown");
+        } else if (value.booleanValue()) {
+            text.append("yes");
+        } else {
+            text.append("no");
+        }
     }
 
     // Only the Codex interface declares a pinned version in the current registry.

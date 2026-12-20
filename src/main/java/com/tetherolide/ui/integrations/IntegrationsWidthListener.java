@@ -18,14 +18,8 @@ final class IntegrationsWidthListener implements ChangeListener<Number> {
     }
 
     void apply(double width) {
-        if (view.toolsWorkspace != null) {
-            view.toolsWorkspace.apply(width);
-        }
-        if (view.mcpActions != null) {
-            view.mcpActions.apply(width);
-        }
-        if (view.mcpDetails != null) {
-            view.mcpDetails.apply(width);
+        if (view.masterDetailStack != null) {
+            view.masterDetailStack.apply(width);
         }
     }
 }

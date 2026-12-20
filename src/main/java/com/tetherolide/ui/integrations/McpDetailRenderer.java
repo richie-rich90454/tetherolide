@@ -24,38 +24,64 @@ final class McpDetailRenderer {
                 "Select a server to see what its last handshake reported."));
             return;
         }
-        Label title = new Label(config.getId() + " (" + config.getTransport() + ")");
-        title.getStyleClass().add("list-title");
-        detail.getChildren().add(title);
         if (current == null) {
-            detail.getChildren().add(Ui.muted(
-                "Configured only. No live connection has been attempted in this session."));
+            detail.getChildren().add(stateLine(
+                "Registered. No handshake has been attempted in this session.",
+                "label-muted"));
             return;
         }
-        if (current.isConnected()) {
-            detail.getChildren().add(Ui.muted("Verified: connected (protocol "
-                + emptyAs(current.getNegotiatedVersion(), "not reported") + ")."));
-        } else if (current.getLastError().length() > 0) {
-            detail.getChildren().add(Ui.muted(
-                "Not connected: " + truncate(current.getLastError(), 300)));
-        } else {
-            detail.getChildren().add(Ui.muted("Not connected."));
-        }
-        detail.getChildren().add(Ui.muted("Tools (" + current.getTools().size() + "): "
-            + toolNames(current.getTools())));
-        detail.getChildren().add(Ui.muted("Resources (" + current.getResources().size()
-            + "): " + resourceNames(current.getResources())));
-        detail.getChildren().add(Ui.muted("Resource templates ("
-            + current.getResourceTemplates().size() + "): "
-            + templateNames(current.getResourceTemplates())));
-        detail.getChildren().add(Ui.muted("Prompts (" + current.getPrompts().size()
-            + "): " + promptNames(current.getPrompts())));
+        detail.getChildren().add(stateLine(stateText(current), stateStyle(current)));
+        detail.getChildren().add(listSection("Tools", current.getTools().size(),
+            toolNames(current.getTools())));
+        detail.getChildren().add(listSection("Resources", current.getResources().size(),
+            resourceNames(current.getResources())));
+        detail.getChildren().add(listSection("Resource templates",
+            current.getResourceTemplates().size(),
+            templateNames(current.getResourceTemplates())));
+        detail.getChildren().add(listSection("Prompts", current.getPrompts().size(),
+            promptNames(current.getPrompts())));
         if (current.getLastNotification().length() > 0) {
             detail.getChildren().add(Ui.muted("Last server notification: "
                 + truncate(current.getLastNotification(), 300)));
         }
         detail.getChildren().add(Ui.muted(
             "Status reflects the last handshake; availability can change and is not a guarantee."));
+    }
+
+    private static String stateText(McpServerStatus current) {
+        if (current.isConnected()) {
+            return "Connected (protocol "
+                + emptyAs(current.getNegotiatedVersion(), "not reported") + ").";
+        }
+        if (current.getLastError() != null && current.getLastError().length() > 0) {
+            return "Connection failed: " + truncate(current.getLastError(), 300);
+        }
+        return "Not connected.";
+    }
+
+    private static String stateStyle(McpServerStatus current) {
+        if (current.isConnected()) {
+            return "status-success";
+        }
+        if (current.getLastError() != null && current.getLastError().length() > 0) {
+            return "status-error";
+        }
+        return "label-muted";
+    }
+
+    private static Label stateLine(String text, String style) {
+        Label label = new Label(text);
+        label.getStyleClass().add(style);
+        label.setWrapText(true);
+        return label;
+    }
+
+    private static VBox listSection(String title, int count, String names) {
+        VBox box = new VBox(2);
+        Label heading = new Label(title + " (" + count + ")");
+        heading.getStyleClass().add("section-label");
+        box.getChildren().addAll(heading, Ui.muted(names));
+        return box;
     }
 
     private static String toolNames(List<McpToolInfo> tools) {

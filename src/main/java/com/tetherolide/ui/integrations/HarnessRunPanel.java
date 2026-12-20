@@ -15,13 +15,11 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
-import javafx.geometry.Insets;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -38,7 +36,7 @@ public final class HarnessRunPanel {
     private final ArrayList<HarnessAdapter> adapters = new ArrayList<HarnessAdapter>();
     private final ObservableList<String> names = FXCollections.observableArrayList();
     private final ComboBox<String> harnessBox = new ComboBox<String>(names);
-    private final TextField promptField = new TextField();
+    private final TextArea promptField = new TextArea();
     private final Button runButton = Ui.button("Run on harness", "primary-button",
         new RunHandler());
     private final Button cancelButton = Ui.button("Cancel", "danger-button",
@@ -71,9 +69,16 @@ public final class HarnessRunPanel {
         }
         harnessBox.setPromptText("No external harness configured");
         promptField.setPromptText("Prompt for the external harness");
+        promptField.setWrapText(true);
+        promptField.setPrefRowCount(3);
         output.setEditable(false);
-        output.setPrefRowCount(6);
-        output.setWrapText(true);
+        output.setPrefRowCount(10);
+        output.setWrapText(false);
+        output.setId("harness-output");
+        output.getStyleClass().add("monospace");
+        FocusSupport.install(harnessBox, "External harness");
+        FocusSupport.install(promptField, "Prompt for the external harness");
+        FocusSupport.install(output, "Harness output, read only");
         cancelButton.setDisable(true);
         harnessBox.setDisable(adapters.size() == 0);
         promptField.setDisable(adapters.size() == 0);
@@ -87,17 +92,19 @@ public final class HarnessRunPanel {
     }
 
     public Parent root() {
-        HBox controls = new HBox(8, harnessBox, promptField, runButton, cancelButton);
-        HBox.setHgrow(promptField, Priority.ALWAYS);
         VBox box = new VBox(8);
         if (adapters.size() == 0) {
             box.getChildren().add(new EmptyState("integrations",
                 "No external harness configured", NO_HARNESS_MESSAGE));
         }
-        box.getChildren().add(controls);
-        box.getChildren().add(output);
-        box.getChildren().add(status);
-        box.setPadding(new Insets(8));
+        Label harnessLabel = new Label("Harness");
+        harnessLabel.setLabelFor(harnessBox);
+        HBox harnessRow = new HBox(8, harnessLabel, harnessBox);
+        HBox.setHgrow(harnessBox, Priority.ALWAYS);
+        Label promptLabel = new Label("Prompt");
+        promptLabel.setLabelFor(promptField);
+        HBox actions = new HBox(8, runButton, cancelButton, Ui.spacer(), status);
+        box.getChildren().addAll(harnessRow, promptLabel, promptField, actions, output);
         return box;
     }
 

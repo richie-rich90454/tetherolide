@@ -1,47 +1,32 @@
 package com.tetherolide.ui.integrations;
 
 import com.tetherolide.app.AppState;
-import com.tetherolide.harness.CodexHarnessAdapter;
 import com.tetherolide.harness.HarnessDescriptor;
 import com.tetherolide.mcp.McpManager;
-import com.tetherolide.mcp.McpPromptInfo;
-import com.tetherolide.mcp.McpResourceInfo;
-import com.tetherolide.mcp.McpResourceTemplateInfo;
 import com.tetherolide.mcp.McpServerConfig;
 import com.tetherolide.mcp.McpServerStatus;
-import com.tetherolide.mcp.McpToolInfo;
 import com.tetherolide.plugin.PluginDescriptor;
-import com.tetherolide.plugin.PluginManifest;
-import com.tetherolide.plugin.PluginTrustStatus;
-import com.tetherolide.plugin.PluginTrustStore;
-import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
-import javafx.beans.value.ChangeListener;
-import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.Parent;
-import javafx.scene.AccessibleRole;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
-import javafx.scene.control.Alert;
-import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.GridPane;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -49,56 +34,62 @@ import javafx.stage.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
-import java.io.IOException;
 
 /** Status and controls for optional harnesses, MCP servers and plugins. */
 public final class IntegrationsView {
 
-    private static final double COMPACT_WIDTH = 900;
+    static final double COMPACT_WIDTH = 900;
 
     final AppState state;
     private final McpManager mcp;
     private final McpDialogs dialogs = new McpDialogs(this);
-    private final ObservableList<String> mcpNames = FXCollections.observableArrayList();
-    private final ListView<String> mcpList = new ListView<String>(mcpNames);
+    private final ObservableList<IntegrationEntry> entries =
+        FXCollections.observableArrayList();
+    private final ListView<IntegrationEntry> entryList = new ListView<IntegrationEntry>(entries);
     private final ArrayList<McpServerConfig> mcpConfigs = new ArrayList<McpServerConfig>();
     private final ArrayList<McpServerStatus> mcpStatuses = new ArrayList<McpServerStatus>();
-    private final VBox mcpDetail = new VBox(6);
-    private final VBox pluginHost = new VBox(8);
-    private final ArrayList<Button> pluginButtons = new ArrayList<Button>();
+    private final EntryErrors entryErrors = new EntryErrors();
+    private final VBox detailHost = new VBox(10);
+    private final IntegrationDetailPane detailPane = new IntegrationDetailPane(this);
     private final Label status = Ui.status("");
     private final Button addMcpButton = Ui.button("Add MCP server", "primary-button",
         new AddMcpHandler());
-    private final Button testMcpButton = Ui.button("Test", "subtle-button", new TestMcpHandler());
-    private final Button removeMcpButton = Ui.button("Remove", "danger-button",
-        new RemoveMcpHandler());
-    private final Button reconnectMcpButton = Ui.button("Reconnect", "subtle-button",
-        new ReconnectMcpHandler());
-    private final Button readResourceButton = Ui.button("Read resource", "subtle-button",
-        new ReadResourceHandler());
-    private final Button runPromptButton = Ui.button("Run prompt", "subtle-button",
-        new RunPromptHandler());
-    private final Button refreshServersButton = Ui.button("Refresh servers", "subtle-button",
+    private final Button refreshServersButton = Ui.button("Refresh", "subtle-button",
         new RefreshServersHandler());
     private final Button rescanButton = Ui.button("Rescan plugins", "subtle-button",
         new RescanHandler());
-    private final Button trustedKeysButton = Ui.button("Trusted keys...", "subtle-button",
-        dialogs.trustedKeysHandler());
-    StackRow toolsWorkspace;
-    StackRow mcpActions;
-    StackRow mcpDetails;
+    private final MenuItem connectItem = new MenuItem("Connect");
+    private final MenuItem testItem = new MenuItem("Test connection");
+    private final MenuItem readResourceItem = new MenuItem("Read resource...");
+    private final MenuItem runPromptItem = new MenuItem("Run prompt...");
+    private final MenuItem removeItem = new MenuItem("Remove server...");
+    private final MenuItem trustedKeysItem = new MenuItem("Trusted keys...");
+    private final MenuButton moreMenu = new MenuButton("More");
+    final PluginActionPanel pluginPanel = new PluginActionPanel(this);
+    StackRow masterDetailStack;
     private boolean loadingFirst;
+    private boolean busy;
 
     public IntegrationsView(AppState stateValue) {
         this.state = stateValue;
         this.mcp = state.getMcp();
-        mcpList.setPrefHeight(160);
-        mcpList.setAccessibleText("Configured MCP servers");
-        mcpList.getSelectionModel().selectedItemProperty().addListener(new McpSelectionListener(this));
+        entryList.setAccessibleText("Integrations: MCP servers, plugins and harnesses");
+        entryList.setCellFactory(new IntegrationEntryCell.Factory());
+        entryList.getSelectionModel().selectedItemProperty()
+            .addListener(new McpSelectionListener(this));
         status.getStyleClass().add("footer-hint");
         status.setAccessibleRole(AccessibleRole.TEXT);
-        renderPlugins();
+        moreMenu.setAccessibleText("More integration actions");
+        moreMenu.getItems().addAll(connectItem, testItem, readResourceItem, runPromptItem,
+            new SeparatorMenuItem(), removeItem, new SeparatorMenuItem(), trustedKeysItem);
+        connectItem.setOnAction(new ReconnectMcpHandler());
+        testItem.setOnAction(new TestMcpHandler());
+        readResourceItem.setOnAction(new ReadResourceHandler());
+        runPromptItem.setOnAction(new RunPromptHandler());
+        removeItem.setOnAction(new RemoveMcpHandler());
+        trustedKeysItem.setOnAction(dialogs.trustedKeysHandler());
         loadingFirst = true;
+        refreshEntries();
         setBusy(true);
         submit(new LoadMcpTask());
     }
@@ -111,44 +102,40 @@ public final class IntegrationsView {
         VBox inner = new VBox();
         inner.getStyleClass().add("page-inner");
         inner.getChildren().add(new PageHeader("Tools & integrations",
-            "Use built-in tools, connect external services, and manage execution adapters.", null));
+            "Use built-in tools, connect external services, and manage execution adapters.",
+            null));
 
-        VBox executionColumn = new VBox(14);
-        executionColumn.getStyleClass().add("workspace-column");
-        executionColumn.getChildren().add(new SectionCard("Built-in tools",
-            "Available in the native Tetherolide harness without an external account.",
-            nativeContent()));
-        executionColumn.getChildren().add(new SectionCard("Execution adapters",
-            "Configured adapters can be selected for a run; configuration alone does not verify a live connection.",
-            HarnessSection.render(state)));
-
-        VBox servicesColumn = new VBox(14);
-        servicesColumn.getStyleClass().add("workspace-column");
-        servicesColumn.getChildren().add(new SectionCard("MCP servers",
-            "Manage local process and HTTP services, then test reachability.", mcpContent()));
-        VBox pluginControls = new VBox(8, new HBox(8, rescanButton, trustedKeysButton),
-            pluginHost);
-        servicesColumn.getChildren().add(new SectionCard("Plugins",
-            "Review discovered plugin manifests and control eligible processes.", pluginControls));
-
-        HBox.setHgrow(executionColumn, Priority.ALWAYS);
-        HBox.setHgrow(servicesColumn, Priority.ALWAYS);
-        toolsWorkspace = new StackRow(16, executionColumn, servicesColumn);
-        inner.getChildren().add(toolsWorkspace.node());
+        VBox workspace = new VBox(10);
+        workspace.setId("integrations-workspace");
+        HBox toolbar = new HBox(8, addMcpButton, refreshServersButton, rescanButton,
+            Ui.spacer(), moreMenu);
+        toolbar.getStyleClass().add("tool-bar");
+        entryList.setPrefHeight(340);
+        ScrollPane detailScroll = new ScrollPane(detailHost);
+        detailScroll.setId("integrations-detail");
+        detailScroll.getStyleClass().add("page");
+        detailScroll.setFitToWidth(true);
+        detailScroll.setPrefViewportHeight(340);
+        VBox listColumn = new VBox(8, entryList);
+        listColumn.getStyleClass().add("workspace-column");
+        VBox detailColumn = new VBox(8, detailScroll);
+        detailColumn.getStyleClass().add("workspace-column");
+        HBox.setHgrow(detailColumn, Priority.ALWAYS);
+        masterDetailStack = new StackRow(16, listColumn, detailColumn);
+        workspace.getChildren().addAll(toolbar, masterDetailStack.node());
+        inner.getChildren().add(workspace);
 
         VBox runColumn = new VBox(14);
         runColumn.getStyleClass().add("workspace-column");
         runColumn.getChildren().add(new SectionCard("Run with an external harness",
             "Send a prompt to a configured adapter and stream bounded results.",
             new HarnessRunPanel(state).root()));
-        runColumn.getChildren().add(new SectionCard("Protocols and trust",
-            "Review the execution and trust boundaries before enabling integrations.",
-            TrustContent.render()));
         inner.getChildren().add(runColumn);
+
         inner.getChildren().add(status);
-        Label workspace = new Label("Workspace: " + state.getWorkspace().toString());
-        workspace.getStyleClass().add("footer-hint");
-        inner.getChildren().add(workspace);
+        Label workspacePath = new Label("Workspace: " + state.getWorkspace().toString());
+        workspacePath.getStyleClass().add("footer-hint");
+        inner.getChildren().add(workspacePath);
 
         scroll.setContent(inner);
         IntegrationsWidthListener widthListener = new IntegrationsWidthListener(this);
@@ -157,29 +144,81 @@ public final class IntegrationsView {
         return scroll;
     }
 
-    private VBox nativeContent() {
-        return HarnessSection.nativeTools();
-    }
-
-
-    private VBox mcpContent() {
-        mcpList.setPlaceholder(new EmptyState("integrations", "No MCP servers",
-            "Add a server to connect an external tool service."));
-        mcpActions = new StackRow(8, addMcpButton, testMcpButton, removeMcpButton);
-        mcpDetails = new StackRow(8, reconnectMcpButton, readResourceButton,
-            runPromptButton, refreshServersButton);
-        mcpDetail.getChildren().setAll(Ui.muted(loadingFirst
-            ? "Loading MCP servers..."
-            : "Select a server to see what its last handshake reported."));
-        return new VBox(8, mcpList, mcpActions.node(), mcpDetails.node(), mcpDetail);
-    }
-
-    private void applyStatuses(List<McpServerStatus> statuses) {
-        mcpStatuses.clear();
-        if (statuses != null) {
-            mcpStatuses.addAll(statuses);
+    String emptyDetailText() {
+        if (loadingFirst) {
+            return "Loading MCP servers...";
         }
-        renderMcpDetail();
+        return "Select an item to see its configuration, capabilities and diagnostics.";
+    }
+
+    String entryError(IntegrationEntry entry) {
+        return entry == null ? "" : entryErrors.get(entry.getKey());
+    }
+
+    void renderDetail() {
+        IntegrationEntry entry = entryList.getSelectionModel().getSelectedItem();
+        boolean hasMcp = entry != null && entry.getMcpConfig() != null;
+        connectItem.setDisable(busy || !hasMcp);
+        testItem.setDisable(busy || !hasMcp);
+        readResourceItem.setDisable(busy || !hasMcp);
+        runPromptItem.setDisable(busy || !hasMcp);
+        removeItem.setDisable(busy || !hasMcp);
+        trustedKeysItem.setDisable(busy);
+        McpServerStatus current = selectedStatus();
+        connectItem.setText(current != null && current.isConnected()
+            ? "Reconnect" : "Connect");
+        detailPane.render(detailHost, entry);
+    }
+
+    void refreshEntries() {
+        String selectedKey = selectedKey();
+        entries.clear();
+        entries.add(IntegrationEntry.nativeTools());
+        for (int index = 0; index < mcpConfigs.size(); index++) {
+            McpServerConfig config = mcpConfigs.get(index);
+            entries.add(IntegrationEntry.mcp(config, statusFor(config.getId())));
+        }
+        List<PluginDescriptor> plugins = state.getPlugins().getDescriptors();
+        for (int index = 0; index < plugins.size(); index++) {
+            PluginDescriptor descriptor = plugins.get(index);
+            boolean running = state.getPlugins().isRunning(descriptor.getManifest().getId());
+            entries.add(IntegrationEntry.plugin(descriptor,
+                IntegrationEntry.pluginState(descriptor, running)));
+        }
+        List<HarnessDescriptor> harnesses = state.getHarnesses().descriptors();
+        for (int index = 0; index < harnesses.size(); index++) {
+            entries.add(IntegrationEntry.harness(harnesses.get(index)));
+        }
+        entries.add(IntegrationEntry.trust());
+        selectKey(selectedKey);
+        renderDetail();
+    }
+
+    private String selectedKey() {
+        IntegrationEntry entry = entryList.getSelectionModel().getSelectedItem();
+        return entry == null ? "" : entry.getKey();
+    }
+
+    private void selectKey(String key) {
+        for (int index = 0; index < entries.size(); index++) {
+            if (entries.get(index).getKey().equals(key)) {
+                entryList.getSelectionModel().select(index);
+                return;
+            }
+        }
+        if (!entries.isEmpty()) {
+            entryList.getSelectionModel().select(0);
+        }
+    }
+
+    private McpServerStatus statusFor(String id) {
+        for (int index = 0; index < mcpStatuses.size(); index++) {
+            if (id.equals(mcpStatuses.get(index).getId())) {
+                return mcpStatuses.get(index);
+            }
+        }
+        // why: no handshake has been recorded for this server in this session.
+        return null;
     }
 
     McpServerStatus selectedStatus() {
@@ -188,62 +227,36 @@ public final class IntegrationsView {
             // why: no MCP server is selected.
             return null;
         }
-        for (int index = 0; index < mcpStatuses.size(); index++) {
-            if (config.getId().equals(mcpStatuses.get(index).getId())) {
-                return mcpStatuses.get(index);
-            }
-        }
-        // why: the selected server has no status entry yet.
-        return null;
+        return statusFor(config.getId());
     }
 
-    void renderMcpDetail() {
-        McpDetailRenderer.render(mcpDetail, selectedMcp(), selectedStatus());
-    }
-
-
-    private void applyMcpConfigs(List<McpServerConfig> configs) {
-        mcpConfigs.clear();
-        mcpConfigs.addAll(configs);
-        mcpNames.clear();
-        for (int index = 0; index < mcpConfigs.size(); index++) {
-            McpServerConfig config = mcpConfigs.get(index);
-            String name = config.getName().length() > 0 ? config.getName() : config.getId();
-            mcpNames.add(name + " (" + config.getId() + ")");
-        }
-    }
-
-    private McpServerConfig selectedMcp() {
-        int index = mcpList.getSelectionModel().getSelectedIndex();
-        if (index < 0 || index >= mcpConfigs.size()) {
-            // why: nothing valid is selected in the list.
+    McpServerConfig selectedMcp() {
+        IntegrationEntry entry = entryList.getSelectionModel().getSelectedItem();
+        if (entry == null) {
+            // why: nothing is selected in the master list.
             return null;
         }
-        return mcpConfigs.get(index);
+        return entry.getMcpConfig();
     }
 
-    private void setBusy(boolean busy) {
-        addMcpButton.setDisable(busy);
-        testMcpButton.setDisable(busy);
-        removeMcpButton.setDisable(busy);
-        reconnectMcpButton.setDisable(busy);
-        readResourceButton.setDisable(busy);
-        runPromptButton.setDisable(busy);
-        refreshServersButton.setDisable(busy);
-        rescanButton.setDisable(busy);
-        trustedKeysButton.setDisable(busy);
-        for (int index = 0; index < pluginButtons.size(); index++) {
-            pluginButtons.get(index).setDisable(busy);
-        }
+    void setBusy(boolean busyValue) {
+        this.busy = busyValue;
+        addMcpButton.setDisable(busyValue);
+        refreshServersButton.setDisable(busyValue);
+        rescanButton.setDisable(busyValue);
+        moreMenu.setDisable(busyValue);
+        renderDetail();
     }
 
-    private static String failureText(Exception error) {
-        String message = error.getMessage();
-        return message == null || message.length() == 0
-            ? error.getClass().getSimpleName() : message;
+    boolean isBusy() {
+        return busy;
     }
 
-    private boolean submit(Runnable task) {
+    Label status() {
+        return status;
+    }
+
+    boolean submit(Runnable task) {
         try {
             state.getExecutor().submit(task);
             return true;
@@ -251,6 +264,43 @@ public final class IntegrationsView {
             Ui.setStatusError(status, "Too many pending tasks; try again shortly.");
             return false;
         }
+    }
+
+    /** Shows a completed plugin action and re-reads the plugin list. */
+    void reportSuccess(String message) {
+        clearSelectedError();
+        setBusy(false);
+        Ui.setStatusSuccess(status, message);
+        refreshEntries();
+    }
+
+    /** Keeps a plugin failure attached to the selected entry and re-reads the list. */
+    void reportFailure(String message) {
+        setSelectedError(message);
+        setBusy(false);
+        refreshEntries();
+    }
+
+    private void setSelectedError(String message) {
+        IntegrationEntry entry = entryList.getSelectionModel().getSelectedItem();
+        if (entry != null) {
+            entryErrors.put(entry.getKey(), message);
+        }
+        Ui.setStatusError(status, message);
+        renderDetail();
+    }
+
+    private void clearSelectedError() {
+        IntegrationEntry entry = entryList.getSelectionModel().getSelectedItem();
+        if (entry != null) {
+            entryErrors.clear(entry.getKey());
+        }
+    }
+
+    static String failureText(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.length() == 0
+            ? error.getClass().getSimpleName() : message;
     }
 
     Label fieldLabel(String text, Node control) {
@@ -261,7 +311,7 @@ public final class IntegrationsView {
 
     /** The window dialogs opened from this view belong to. */
     Window ownerWindow() {
-        return mcpList.getScene() == null ? null : mcpList.getScene().getWindow();
+        return entryList.getScene() == null ? null : entryList.getScene().getWindow();
     }
 
     /**
@@ -357,7 +407,6 @@ public final class IntegrationsView {
         return null;
     }
 
-
     /**
      * True when the page is narrow enough that fixed rows must stack vertically.
      * Package-private so it can be tested without starting JavaFX.
@@ -366,66 +415,21 @@ public final class IntegrationsView {
         return width > 0 && width < COMPACT_WIDTH;
     }
 
-
-
-
-    private void renderPlugins() {
-        List<PluginDescriptor> descriptors = state.getPlugins().getDescriptors();
-        ArrayList<Node> rows = new ArrayList<Node>();
-        pluginButtons.clear();
-        if (descriptors.isEmpty()) {
-            rows.add(new EmptyState("integrations", "No plugins discovered",
-                "Place a signed plugin manifest in the plugins directory to register one."));
-        } else {
-            for (int index = 0; index < descriptors.size(); index++) {
-                rows.add(pluginRow(descriptors.get(index)));
-            }
+    private void applyStatuses(List<McpServerStatus> statuses) {
+        mcpStatuses.clear();
+        if (statuses != null) {
+            mcpStatuses.addAll(statuses);
         }
-        pluginHost.getChildren().setAll(rows);
+        refreshEntries();
     }
 
-    private VBox pluginRow(PluginDescriptor descriptor) {
-        PluginManifest manifest = descriptor.getManifest();
-        Label name = new Label(manifest.getName());
-        name.getStyleClass().add("list-title");
-        HBox badges = new HBox(6, Ui.chip("v" + manifest.getVersion()),
-            Ui.chip("transport: " + manifest.getTransport()),
-            Ui.chip(TrustContent.status(descriptor,
-                state.getPlugins().isAllowUnsigned())));
-        String reason = descriptor.getReason();
-        String detailText = "Tools available: " + descriptor.getToolNames().size()
-            + ". Signed manifests are verified against trusted publisher keys.";
-        if (descriptor.getTrustWarning().length() > 0) {
-            detailText = detailText + " WARNING: " + descriptor.getTrustWarning();
+    private void applyMcpConfigs(List<McpServerConfig> configs) {
+        mcpConfigs.clear();
+        if (configs != null) {
+            mcpConfigs.addAll(configs);
         }
-        if (reason.length() > 0) {
-            detailText = detailText + " " + reason;
-        }
-        Label detail = Ui.muted(detailText);
-        detail.getStyleClass().add("list-subtitle");
-
-        HBox actions = new HBox(8);
-        boolean running = state.getPlugins().isRunning(manifest.getId());
-        boolean stdio = "stdio".equals(manifest.getTransport());
-        Button start = Ui.button("Start", "subtle-button",
-            new PluginStartHandler(manifest.getId()));
-        start.setDisable(!stdio || !descriptor.isRunnable() || running);
-        Button stop = Ui.button("Stop", "subtle-button",
-            new PluginStopHandler(manifest.getId()));
-        stop.setDisable(!running);
-        pluginButtons.add(start);
-        pluginButtons.add(stop);
-        actions.getChildren().addAll(start, stop);
-        if (!stdio) {
-            actions.getChildren().add(Ui.muted(
-                "Rescan plugins reloads manifests and tools; it does not start this transport."));
-        }
-
-        VBox row = new VBox(6, new HBox(8, name, Ui.spacer(), badges), detail, actions);
-        row.getStyleClass().add("list-card");
-        return row;
+        refreshEntries();
     }
-
 
     private class AddMcpHandler implements EventHandler<ActionEvent> {
 
@@ -464,6 +468,15 @@ public final class IntegrationsView {
             McpServerConfig config = selectedMcp();
             if (config == null) {
                 Ui.setStatus(status, "Select an MCP server first.");
+                return;
+            }
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Remove the configuration for " + config.getId() + "?",
+                ButtonType.OK, ButtonType.CANCEL);
+            confirm.initOwner(ownerWindow());
+            ThemeManager.install(confirm, state);
+            confirm.setHeaderText("Its tools become unavailable until it is added again.");
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
                 return;
             }
             setBusy(true);
@@ -556,41 +569,6 @@ public final class IntegrationsView {
         }
     }
 
-
-    private class PluginStartHandler implements EventHandler<ActionEvent> {
-
-        private final String id;
-
-        PluginStartHandler(String value) {
-            this.id = value;
-        }
-
-        public void handle(ActionEvent event) {
-            setBusy(true);
-            Ui.setStatus(status, "Starting plugin in the background...");
-            if (!submit(new PluginStartTask(this.id))) {
-                setBusy(false);
-            }
-        }
-    }
-
-    private class PluginStopHandler implements EventHandler<ActionEvent> {
-
-        private final String id;
-
-        PluginStopHandler(String value) {
-            this.id = value;
-        }
-
-        public void handle(ActionEvent event) {
-            setBusy(true);
-            Ui.setStatus(status, "Stopping plugin in the background...");
-            if (!submit(new PluginStopTask(this.id))) {
-                setBusy(false);
-            }
-        }
-    }
-
     private class LoadMcpTask implements Runnable {
 
         public void run() {
@@ -616,9 +594,8 @@ public final class IntegrationsView {
             boolean first = loadingFirst;
             loadingFirst = false;
             if (this.error != null) {
+                setSelectedError("Could not load MCP servers: " + this.error);
                 setBusy(false);
-                mcpDetail.getChildren().setAll(Ui.muted("Could not load MCP servers."));
-                Ui.setStatusError(status, "Could not load MCP servers: " + this.error);
                 return;
             }
             applyMcpConfigs(this.configs);
@@ -660,9 +637,8 @@ public final class IntegrationsView {
                 setBusy(false);
             }
             if (this.error != null) {
-                mcpDetail.getChildren().setAll(Ui.muted(
-                    "Could not load MCP status; the list above may be stale."));
-                Ui.setStatusError(status, "Could not load MCP status: " + this.error);
+                setSelectedError("Could not load MCP status; the list may be stale. "
+                    + this.error);
                 return;
             }
             applyStatuses(this.statuses);
@@ -700,11 +676,13 @@ public final class IntegrationsView {
         }
 
         public void run() {
-            setBusy(false);
             if (this.error != null) {
-                Ui.setStatusError(status, "MCP resource read failed: " + this.error);
+                setSelectedError("MCP resource read failed: " + this.error);
+                setBusy(false);
                 return;
             }
+            clearSelectedError();
+            setBusy(false);
             Ui.setStatusSuccess(status, "Resource read completed.");
             dialogs.showResultDialog("Resource content", this.content);
             submit(new LoadStatusTask(false));
@@ -744,11 +722,13 @@ public final class IntegrationsView {
         }
 
         public void run() {
-            setBusy(false);
             if (this.error != null) {
-                Ui.setStatusError(status, "MCP prompt failed: " + this.error);
+                setSelectedError("MCP prompt failed: " + this.error);
+                setBusy(false);
                 return;
             }
+            clearSelectedError();
+            setBusy(false);
             Ui.setStatusSuccess(status, "Prompt completed.");
             dialogs.showResultDialog("Prompt result", this.content);
             submit(new LoadStatusTask(false));
@@ -851,11 +831,13 @@ public final class IntegrationsView {
         }
 
         public void run() {
-            setBusy(false);
             if (this.error != null) {
-                Ui.setStatusError(status, "MCP action failed: " + this.error);
+                setSelectedError("MCP action failed: " + this.error);
+                setBusy(false);
                 return;
             }
+            clearSelectedError();
+            setBusy(false);
             Ui.setStatusSuccess(status, this.message);
             submit(new LoadMcpTask());
         }
@@ -864,78 +846,29 @@ public final class IntegrationsView {
     private class RescanTask implements Runnable {
 
         public void run() {
+            String errorText = null;
             try {
                 state.getPlugins().refresh(state.getTools());
-                Platform.runLater(new PluginActionPosted(
-                    "Plugin manifests and tools were refreshed.", null));
             } catch (Exception error) {
-                Platform.runLater(new PluginActionPosted(null, failureText(error)));
+                errorText = failureText(error);
             }
+            Platform.runLater(new RescanPosted(errorText));
         }
     }
 
-    private class PluginStartTask implements Runnable {
+    private class RescanPosted implements Runnable {
 
-        private final String id;
-
-        PluginStartTask(String value) {
-            this.id = value;
-        }
-
-        public void run() {
-            try {
-                state.getPlugins().start(this.id);
-                state.getPlugins().registerTools(state.getTools());
-                Platform.runLater(new PluginActionPosted("Plugin started; tools registered.", null));
-            } catch (Exception error) {
-                Platform.runLater(new PluginActionPosted(null, failureText(error)));
-            }
-        }
-    }
-
-    private class PluginStopTask implements Runnable {
-
-        private final String id;
-
-        PluginStopTask(String value) {
-            this.id = value;
-        }
-
-        public void run() {
-            boolean wasRunning = state.getPlugins().isRunning(this.id);
-            String message;
-            try {
-                state.getPlugins().stop(this.id);
-                if (wasRunning) {
-                    message = "Plugin stopped; the tools it registered were unregistered.";
-                } else {
-                    message = "Plugin was not running; no tools were unregistered.";
-                }
-            } catch (Exception error) {
-                Platform.runLater(new PluginActionPosted(null, failureText(error)));
-                return;
-            }
-            Platform.runLater(new PluginActionPosted(message, null));
-        }
-    }
-
-    private class PluginActionPosted implements Runnable {
-
-        private final String message;
         private final String error;
 
-        PluginActionPosted(String messageValue, String errorValue) {
-            this.message = messageValue;
+        RescanPosted(String errorValue) {
             this.error = errorValue;
         }
 
         public void run() {
-            setBusy(false);
-            renderPlugins();
-            if (this.error != null) {
-                Ui.setStatusError(status, "Plugin action failed: " + this.error);
+            if (this.error == null) {
+                reportSuccess("Plugin manifests and tools were refreshed.");
             } else {
-                Ui.setStatusSuccess(status, this.message);
+                reportFailure("Plugin action failed: " + this.error);
             }
         }
     }

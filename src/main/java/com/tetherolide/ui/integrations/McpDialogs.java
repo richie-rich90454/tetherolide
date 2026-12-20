@@ -7,12 +7,14 @@ import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.theme.ThemeManager;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -21,11 +23,13 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.GridPane;
+import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -63,33 +67,58 @@ final class McpDialogs {
         return fields.toConfig();
     }
 
-    private GridPane mcpForm(McpDialogFields fields) {
-        GridPane form = new GridPane();
-        form.setHgap(12);
-        form.setVgap(8);
-        ColumnConstraints labels = new ColumnConstraints();
-        labels.setHgrow(Priority.NEVER);
-        ColumnConstraints fieldsColumn = new ColumnConstraints();
-        fieldsColumn.setHgrow(Priority.ALWAYS);
-        form.getColumnConstraints().add(labels);
-        form.getColumnConstraints().add(fieldsColumn);
-        int row = addFormRow(form, 0, "Id", fields.idField);
-        row = addFormRow(form, row, "Name", fields.nameField);
-        row = addFormRow(form, row, "Transport", fields.transportBox);
-        row = addFormRow(form, row, "Command", fields.commandField);
-        row = addFormRow(form, row, "Arguments", fields.argumentsField);
-        row = addFormRow(form, row, "Endpoint", fields.endpointField);
-        row = addFormRow(form, row, "Token reference", fields.tokenField);
-        form.add(fields.trustBox, 1, row);
-        row++;
-        form.add(fields.errorLabel, 1, row);
-        return form;
+    private VBox mcpForm(McpDialogFields fields) {
+        VBox stdioFields = new VBox(8,
+            fieldRow("Command", fields.commandField),
+            fieldRow("Arguments", fields.argumentsField));
+        VBox remoteFields = new VBox(8,
+            fieldRow("Endpoint", fields.endpointField),
+            fieldRow("Token reference", fields.tokenField));
+        fields.transportBox.valueProperty().addListener(
+            new TransportChanged(stdioFields, remoteFields));
+        updateTransport(stdioFields, remoteFields,
+            fields.transportBox.getSelectionModel().getSelectedItem());
+        return new VBox(8,
+            fieldRow("Id", fields.idField),
+            fieldRow("Name", fields.nameField),
+            fieldRow("Transport", fields.transportBox),
+            stdioFields,
+            remoteFields,
+            fields.trustBox,
+            fields.errorLabel);
     }
 
-    private int addFormRow(GridPane form, int row, String label, Node control) {
-        form.add(view.fieldLabel(label, control), 0, row);
-        form.add(control, 1, row);
-        return row + 1;
+    private HBox fieldRow(String caption, Node control) {
+        Label label = view.fieldLabel(caption, control);
+        HBox row = new HBox(8, label, control);
+        row.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(control, Priority.ALWAYS);
+        return row;
+    }
+
+    private static void updateTransport(VBox stdioFields, VBox remoteFields,
+                                        String transport) {
+        boolean remote = "http".equals(transport) || "sse".equals(transport);
+        stdioFields.setVisible(!remote);
+        stdioFields.setManaged(!remote);
+        remoteFields.setVisible(remote);
+        remoteFields.setManaged(remote);
+    }
+
+    private static final class TransportChanged implements ChangeListener<String> {
+
+        private final VBox stdioFields;
+        private final VBox remoteFields;
+
+        TransportChanged(VBox stdioValue, VBox remoteValue) {
+            this.stdioFields = stdioValue;
+            this.remoteFields = remoteValue;
+        }
+
+        public void changed(ObservableValue<? extends String> observable,
+                String oldValue, String newValue) {
+            updateTransport(stdioFields, remoteFields, newValue);
+        }
     }
 
     private static final class McpDialogFields {
@@ -255,6 +284,7 @@ final class McpDialogs {
         area.setWrapText(true);
         area.setPrefRowCount(14);
         area.setPrefColumnCount(60);
+        area.getStyleClass().add("monospace");
         dialog.getDialogPane().setContent(area);
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
         dialog.showAndWait();
@@ -320,44 +350,70 @@ final class McpDialogs {
         }
     }
 
-    /** Lists, imports and removes trusted publisher keys, then rescans on close. */
+    /** Lists, imports and removes trusted publisher keys in a table, then rescans on close. */
     private final class TrustedKeysDialog {
 
         private final Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        private final ObservableList<String> entries = FXCollections.observableArrayList();
-        private final ListView<String> keyList = new ListView<String>(entries);
-        private final ArrayList<String> keyIds = new ArrayList<String>();
+        private final ObservableList<PluginTrustStore.TrustedKey> entries =
+            FXCollections.observableArrayList();
+        private final TableView<PluginTrustStore.TrustedKey> keyTable =
+            new TableView<PluginTrustStore.TrustedKey>(entries);
         private final TextArea keyInput = new TextArea();
         private final Label error = Ui.status("");
+        private final Label permission = Ui.muted("");
         private final Button importButton = Ui.button("Import key", "primary-button",
             new ImportKeyHandler());
-        private final Button removeKeyButton = Ui.button("Remove key", "danger-button",
-            new RemoveKeyHandler());
+        private final MenuButton manageMenu = new MenuButton("Manage");
+        private final MenuItem removeKeyItem = new MenuItem("Remove selected key...");
         private boolean changed;
 
         TrustedKeysDialog() {
             dialog.initOwner(view.ownerWindow());
-            ThemeManager.install(dialog, view.state);
-            dialog.setTitle("Trusted plugin keys");
+            ThemeManager.install(dialog, view.state);            dialog.setTitle("Trusted plugin keys");
             dialog.setHeaderText(
                 "A plugin runs only when its signature matches one of these Ed25519 keys.");
             dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
-            keyList.setPrefHeight(160);
-            keyList.setAccessibleText("Trusted plugin keys");
-            keyList.setPlaceholder(new EmptyState("integrations", "No trusted keys yet",
+            keyTable.getColumns().add(fingerprintColumn());
+            keyTable.getColumns().add(algorithmColumn());
+            keyTable.setPrefHeight(200);
+            keyTable.setAccessibleText("Trusted plugin keys, with fingerprint and algorithm");
+            keyTable.setPlaceholder(new EmptyState("integrations", "No trusted keys yet",
                 "Import a publisher key to trust its signed plugins."));
+            removeKeyItem.setOnAction(new RemoveKeyHandler());
+            manageMenu.getItems().add(removeKeyItem);
+            manageMenu.setAccessibleText("Manage trusted keys");
             keyInput.setPromptText("Paste a PEM or base64 Ed25519 public key");
             keyInput.setAccessibleText("Ed25519 public key to trust");
             keyInput.setPrefRowCount(4);
             keyInput.setWrapText(true);
             error.getStyleClass().add("status-error");
-            VBox content = new VBox(8, keyList, new HBox(8, importButton, removeKeyButton),
-                keyInput, error);
+            VBox content = new VBox(8, permission, keyTable,
+                new HBox(8, importButton, manageMenu), keyInput, error);
             dialog.getDialogPane().setContent(content);
+        }
+
+        private TableColumn<PluginTrustStore.TrustedKey, String> fingerprintColumn() {
+            TableColumn<PluginTrustStore.TrustedKey, String> column =
+                new TableColumn<PluginTrustStore.TrustedKey, String>(
+                    "Key id (SHA-256 fingerprint)");
+            column.setCellValueFactory(
+                new PropertyValueFactory<PluginTrustStore.TrustedKey, String>("keyId"));
+            column.setPrefWidth(360);
+            return column;
+        }
+
+        private TableColumn<PluginTrustStore.TrustedKey, String> algorithmColumn() {
+            TableColumn<PluginTrustStore.TrustedKey, String> column =
+                new TableColumn<PluginTrustStore.TrustedKey, String>("Algorithm");
+            column.setCellValueFactory(
+                new PropertyValueFactory<PluginTrustStore.TrustedKey, String>("algorithm"));
+            column.setPrefWidth(100);
+            return column;
         }
 
         void show() {
             refresh();
+            dialog.initOwner(view.ownerWindow());
             dialog.showAndWait();
             if (changed) {
                 view.rescanPlugins();
@@ -366,18 +422,16 @@ final class McpDialogs {
 
         private void refresh() {
             entries.clear();
-            keyIds.clear();
             PluginTrustStore store = view.state.getPlugins().getTrustStore();
             if (store == null) {
+                permission.setText("");
                 Ui.setStatusError(error, "No plugin trust store is configured.");
                 return;
             }
             List<PluginTrustStore.TrustedKey> keys = store.keys();
-            for (int index = 0; index < keys.size(); index++) {
-                PluginTrustStore.TrustedKey key = keys.get(index);
-                entries.add(key.getKeyId() + " (" + key.getAlgorithm() + ")");
-                keyIds.add(key.getKeyId());
-            }
+            entries.addAll(keys);
+            String warning = store.getPermissionWarning();
+            permission.setText(warning == null ? "" : warning);
         }
 
         private class ImportKeyHandler implements EventHandler<ActionEvent> {
@@ -404,18 +458,19 @@ final class McpDialogs {
 
             public void handle(ActionEvent event) {
                 PluginTrustStore store = view.state.getPlugins().getTrustStore();
-                int index = keyList.getSelectionModel().getSelectedIndex();
+                PluginTrustStore.TrustedKey selected =
+                    keyTable.getSelectionModel().getSelectedItem();
                 if (store == null) {
                     Ui.setStatusError(error, "No plugin trust store is configured.");
                     return;
                 }
-                if (index < 0 || index >= keyIds.size()) {
+                if (selected == null) {
                     Ui.setStatusError(error, "Select a key to remove first.");
                     return;
                 }
-                String keyId = keyIds.get(index);
                 Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                    "Stop trusting key " + keyId + "?", ButtonType.OK, ButtonType.CANCEL);
+                    "Stop trusting key " + selected.getKeyId() + "?",
+                    ButtonType.OK, ButtonType.CANCEL);
                 confirm.initOwner(view.ownerWindow());
                 ThemeManager.install(confirm, view.state);
                 confirm.setHeaderText("Plugins signed by this key will stop running.");
@@ -423,10 +478,10 @@ final class McpDialogs {
                     return;
                 }
                 try {
-                    store.remove(keyId);
+                    store.remove(selected.getKeyId());
                     changed = true;
                     refresh();
-                    Ui.setStatusSuccess(error, "Removed key " + keyId);
+                    Ui.setStatusSuccess(error, "Removed key " + selected.getKeyId());
                 } catch (IOException failure) {
                     Ui.setStatusError(error, failure.getMessage());
                 }

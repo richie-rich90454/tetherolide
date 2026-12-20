@@ -1,11 +1,12 @@
 package com.tetherolide.ui.integrations;
 
 import com.tetherolide.plugin.PluginDescriptor;
+import com.tetherolide.plugin.PluginManifest;
 import com.tetherolide.plugin.PluginTrustStatus;
 import com.tetherolide.ui.components.Ui;
 import javafx.scene.layout.VBox;
 
-/** Trust explanations and per-plugin trust labels for the Integrations view. */
+/** Trust explanations, tones and per-plugin trust labels for the Integrations view. */
 final class TrustContent {
 
     private TrustContent() {
@@ -28,6 +29,26 @@ final class TrustContent {
         return "Unsigned";
     }
 
+    /** Success only for a verified signature; unsigned is muted, everything else is an error. */
+    static String tone(PluginDescriptor descriptor, boolean allowUnsigned) {
+        PluginTrustStatus trust = descriptor.getTrustStatus();
+        if (trust == PluginTrustStatus.SIGNED_TRUSTED) {
+            return "status-success";
+        }
+        if (trust == PluginTrustStatus.UNSIGNED && allowUnsigned) {
+            return "label-muted";
+        }
+        return "status-error";
+    }
+
+    /** The publisher key fingerprint that signed the manifest, or an explicit absence. */
+    static String keyId(PluginManifest manifest) {
+        if (manifest == null || !manifest.isSigned()) {
+            return "No publisher signature; there is no key id.";
+        }
+        return "Signature key id: " + manifest.getSignatureKeyId();
+    }
+
     static VBox render() {
         VBox box = new VBox(8);
         box.getChildren().add(Ui.muted(
@@ -40,12 +61,15 @@ final class TrustContent {
             "Unsigned plugins run only when plugin.allowUnsigned is enabled, and are "
             + "marked with a visible warning."));
         box.getChildren().add(Ui.muted(
-            "Discovery never exposes tools from untrusted, unknown-key or invalid-signature plugins."));
+            "Discovery never exposes tools from untrusted, unknown-key or invalid-signature "
+            + "plugins."));
         box.getChildren().add(Ui.muted(
             "Codex App Server is experimental and pinned to a specific interface version."));
         box.getChildren().add(Ui.muted(
             "A configured adapter is not a verified live integration; configuration "
             + "and availability are separate facts."));
+        box.getChildren().add(Ui.muted(
+            "Trusted publisher keys are managed from More > Trusted keys... in the toolbar."));
         return box;
     }
 }

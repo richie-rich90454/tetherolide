@@ -1,0 +1,96 @@
+/*
+ * Integrations workspace.
+ *
+ * Loaded by ThemeManager for every scene, so every rule is scoped to the ids
+ * this workspace owns. Colors come only from the semantic tokens in app.css,
+ * which light.css re-maps; nothing here needs a per-theme override.
+ */
+
+#integrations-workspace {
+    -fx-spacing: 10;
+}
+
+#integrations-workspace .tool-bar {
+    -fx-background-color: -t-chrome;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-padding: 6 8 6 8;
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+}
+
+#integrations-workspace .menu-button {
+    -fx-min-height: 28;
+    -fx-padding: 3 10 3 10;
+}
+
+#integrations-workspace .list-view {
+    -fx-background-color: -t-panel;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-padding: 0;
+}
+
+#integrations-workspace .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 6 8 6 8;
+}
+
+#integrations-workspace .list-cell:hover {
+    -fx-background-color: -t-hover;
+}
+
+#integrations-workspace .list-cell:selected {
+    -fx-background-color: -t-accent-soft;
+}
+
+#integrations-workspace .list-cell:selected .list-title {
+    -fx-text-fill: -t-text;
+}
+
+#integrations-workspace .chip {
+    -fx-background-radius: 3;
+    -fx-padding: 1 6 1 6;
+    -fx-font-size: 10px;
+}
+
+#integrations-workspace .list-card {
+    -fx-background-color: -t-surface;
+    -fx-border-color: -t-separator;
+}
+
+#integrations-workspace .section-heading {
+    -fx-padding: 6 0 0 0;
+}
+
+#integrations-detail {
+    -fx-background-color: transparent;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-padding: 10;
+}
+
+#integrations-detail .viewport {
+    -fx-background-color: transparent;
+}
+
+#integrations-detail .monospace {
+    -fx-text-fill: -t-text-secondary;
+}
+
+#integrations-detail .status-error {
+    -fx-text-fill: -t-error;
+}
+
+#integrations-detail .status-success {
+    -fx-text-fill: -t-success;
+}
+
+#harness-output {
+    -fx-control-inner-background: -t-input-bg;
+    -fx-text-fill: -t-text;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-font-family: "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-font-size: 12px;
+}
