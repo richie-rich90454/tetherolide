@@ -1,0 +1,152 @@
+/*
+ * Library workspace refinements layered over app.css.
+ *
+ * Every color is a semantic token from the theme; no literal values live here.
+ * Selectors only target class names that app.css already defines, so the
+ * workspace stylesheet can deepen the design without growing the shared sheet.
+ */
+
+/* Compact workspace header: a control row, not a hero. */
+.library-header {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+    -fx-padding: 0 0 6 0;
+}
+
+/* Sidebar: one flat surface, grouped sections, restrained selection. */
+.library-sidebar .titled-pane > .title {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 4 6 4 6;
+}
+
+.library-sidebar .titled-pane > .title > .text {
+    -fx-fill: -t-muted;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+}
+
+.library-sidebar .titled-pane > .title > .arrow-button .arrow {
+    -fx-background-color: -t-muted;
+}
+
+.library-sidebar .titled-pane > .content {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 2 0 2 0;
+}
+
+.library-sidebar .library-nav-item {
+    -fx-padding: 5 8 5 10;
+    -fx-min-height: 30;
+    -fx-background-radius: 3;
+}
+
+.library-sidebar .library-nav-item:hover {
+    -fx-background-color: -t-surface;
+}
+
+.library-sidebar .library-nav-item.active {
+    -fx-background-color: -t-accent-soft;
+    -fx-text-fill: -t-text;
+    -fx-font-weight: 600;
+}
+
+.library-sidebar .library-nav-item.active .icon .icon-stroke {
+    -fx-stroke: -t-accent;
+}
+
+.library-sidebar .library-nav-item .badge {
+    -fx-background-color: transparent;
+    -fx-text-fill: -t-muted;
+    -fx-padding: 0 2 0 0;
+}
+
+.library-sidebar .library-nav-item.active .badge {
+    -fx-text-fill: -t-text;
+}
+
+/* Table is the centerpiece: flat header, no left accent bar on rows. */
+.library-root .table-view {
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+}
+
+.library-root .table-view .column-header-background {
+    -fx-background-color: -t-surface;
+    -fx-background-radius: 0;
+}
+
+.library-root .table-view .column-header {
+    -fx-border-color: transparent -t-separator -t-separator transparent;
+}
+
+.library-root .table-view .column-header:hover {
+    -fx-background-color: -t-elevated;
+}
+
+.library-root .table-row-cell:focused {
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+}
+
+.library-root .table-row-cell:selected,
+.library-root .table-row-cell:selected:focused {
+    -fx-background-color: -t-accent-soft;
+}
+
+.library-root .table-cell {
+    -fx-padding: 5 10 5 10;
+}
+
+/* Compact statistics and status line under the table. */
+.library-root .library-status {
+    -fx-padding: 4 2 4 2;
+}
+
+.library-root .library-statistics {
+    -fx-min-height: 0;
+    -fx-spacing: 14;
+}
+
+.library-root .library-stat {
+    -fx-padding: 0;
+}
+
+.library-root .library-stat-value {
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -t-text;
+}
+
+.library-root .library-stat-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: -t-muted;
+}
+
+/* Editor inspector: a panel opened on demand, not a permanent form. */
+.library-root .library-rail-card {
+    -fx-padding: 12;
+}
+
+.library-root .library-rail-card .library-field-label {
+    -fx-padding: 0;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -t-muted;
+}
+
+.library-root .library-rail-card .text-field,
+.library-root .library-rail-card .combo-box {
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+}
+
+/* Search and sort controls share the header row without dominating it. */
+.library-root .library-search-control {
+    -fx-max-width: 360;
+}
+
+.library-root .library-sort-choice {
+    -fx-min-width: 64;
+}

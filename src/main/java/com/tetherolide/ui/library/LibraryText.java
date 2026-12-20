@@ -48,6 +48,31 @@ final class LibraryText {
         return format.format(new Date(timestamp));
     }
 
+    /** True when two field values mean the same text, ignoring surrounding space. */
+    static boolean sameText(String first, String second) {
+        String left = first == null ? "" : first.trim();
+        String right = second == null ? "" : second.trim();
+        return left.equals(right);
+    }
+
+    /** Range label for one result page, e.g. "26–50 of 120". */
+    static String pageSummary(int offset, int pageItems, int count) {
+        if (count == 0) {
+            return "No entries";
+        }
+        int first = offset + 1;
+        int last = Math.min(offset + pageItems, count);
+        return first + "–" + last + " of " + count;
+    }
+
+    /** Arrow shown in a table header when that column is the active sort. */
+    static String sortIndicator(String columnKey, String activeSort, boolean ascending) {
+        if (columnKey == null || !columnKey.equals(activeSort)) {
+            return "";
+        }
+        return ascending ? "▲" : "▼";
+    }
+
     static String makeTitle(String text, String role) {
         if (text == null || text.trim().length() == 0) {
             return role == null || role.length() == 0 ? "Conversation message" : role + " message";
