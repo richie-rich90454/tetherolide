@@ -68,11 +68,36 @@ public final class ThemeManager {
         setTheme(scene, state, light ? "dark" : "light");
     }
 
+    // Each workspace owns one stylesheet so redesigns never contend for app.css.
+    private static final String[] WORKSPACE_STYLES = {
+        "/styles/workspace-shell.css", "/styles/workspace-chat.css",
+        "/styles/workspace-library.css", "/styles/workspace-edit.css",
+        "/styles/workspace-providers.css", "/styles/workspace-integrations.css",
+        "/styles/workspace-settings.css", "/styles/workspace-data.css",
+        "/styles/workspace-diagnostics.css", "/styles/workspace-models.css",
+        "/styles/workspace-usage.css", "/styles/workspace-agents.css"
+    };
+
     private static void applyStylesheets(Scene scene, String theme) {
-        scene.getStylesheets().setAll(BASE);
+        ArrayList<String> sheets = new ArrayList<String>();
+        sheets.add(BASE);
         if ("light".equals(theme)) {
-            scene.getStylesheets().add(LIGHT);
+            sheets.add(LIGHT);
         }
+        sheets.addAll(workspaceStyles());
+        scene.getStylesheets().setAll(sheets);
+    }
+
+    /** Existing workspace stylesheets, in a fixed order; missing ones are skipped. */
+    static ArrayList<String> workspaceStyles() {
+        ArrayList<String> sheets = new ArrayList<String>();
+        for (int index = 0; index < WORKSPACE_STYLES.length; index++) {
+            java.net.URL url = ThemeManager.class.getResource(WORKSPACE_STYLES[index]);
+            if (url != null) {
+                sheets.add(url.toExternalForm());
+            }
+        }
+        return sheets;
     }
 
     public static void bind(CheckBox control, AppState state) {
@@ -183,6 +208,7 @@ public final class ThemeManager {
         if ("light".equals(effectiveTheme(state))) {
             pane.getStylesheets().add(LIGHT);
         }
+        pane.getStylesheets().addAll(workspaceStyles());
     }
 
     public static void install(Dialog<?> dialog) {
