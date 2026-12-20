@@ -2,7 +2,18 @@ name: CI
 
 on:
   push:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'licenses/**'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'licenses/**'
+  # The heavy matrices also run nightly, on tags, or on demand.
+  schedule:
+    - cron: '0 3 * * *'
   workflow_dispatch:
 
 # A newer push supersedes an older run, so rapid commits do not queue hours of work.
@@ -19,6 +30,7 @@ permissions:
 
 jobs:
   build:
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -49,7 +61,9 @@ jobs:
         run: bash ./mvnw -B test
 
       # Runs the controlled 100k-message memory budget and million-message history workload.
+      # It is long, so it runs nightly, on tags, on demand, or with the full-ci label.
       - name: Run benchmark, memory-budget, and history-scale checks
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'full-ci')
         run: pwsh -NoProfile -File ./scripts/development/ci-benchmarks.ps1
 
       # javap-based check; no pom changes and no relaxed syntax rules.
@@ -203,6 +217,8 @@ jobs:
           format: table
 
   ui-theme:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    timeout-minutes: 30
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -246,8 +262,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            platform: Linux x64
+          # Ubuntu is covered by the build job, so it is not repeated here.
           - os: windows-latest
             platform: Windows x64
           - os: macos-15
@@ -337,6 +352,8 @@ jobs:
           retention-days: 14
 
   platform-runtime:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -418,6 +435,8 @@ jobs:
           retention-days: 7
 
   platform-package:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
