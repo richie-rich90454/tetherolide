@@ -89,9 +89,16 @@ if ($RuntimeProfile -eq "25") {
 $savedJavaHome = $env:JAVA_HOME
 $env:JAVA_HOME = Split-Path -Parent $jdkBin
 try {
-    & $maven -q -f $pom @profileArguments `
-        org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies `
-        "-DincludeScope=runtime" "-DoutputDirectory=$stage"
+    if ($IsWindows) {
+        & $maven -q -f $pom @profileArguments `
+            org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies `
+            "-DincludeScope=runtime" "-DoutputDirectory=$stage"
+    } else {
+        # mvnw is checked in without the executable bit, so bash runs it on Unix.
+        & bash $maven -q -f $pom @profileArguments `
+            org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies `
+            "-DincludeScope=runtime" "-DoutputDirectory=$stage"
+    }
     $mavenExitCode = $LASTEXITCODE
 } finally {
     $env:JAVA_HOME = $savedJavaHome
