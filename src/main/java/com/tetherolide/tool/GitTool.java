@@ -215,7 +215,7 @@ public final class GitTool extends ToolBase {
                 truncated = true;
                 continue;
             }
-            String file = relative(resolved);
+            String file = repositoryPath(resolved);
             CommandOutput stageOutput = CommandRunner.run(this.workspace, stageArgv(file), timeout);
             if (stageOutput.getError().length() > 0 || stageOutput.isTimedOut()
                     || stageOutput.getExitCode() != 0) {
@@ -328,7 +328,7 @@ public final class GitTool extends ToolBase {
         if (resolved == null) {
             return null; // why: the path is outside the workspace
         }
-        return relative(resolved);
+        return repositoryPath(resolved);
     }
 
     private String refArgument(Arguments arguments) {
@@ -395,10 +395,20 @@ public final class GitTool extends ToolBase {
                 if (resolved == null) {
                     return new ArrayList<String>();
                 }
-                result.add(relative(resolved));
+                result.add(repositoryPath(resolved));
             }
         }
         return result;
+    }
+
+    /** git compares path prefixes textually, so paths must be relative to the real workspace. */
+    private String repositoryPath(Path resolved) {
+        try {
+            return this.workspace.toRealPath().relativize(resolved).toString()
+                .replace('\\', '/');
+        } catch (IOException error) {
+            return relative(resolved);
+        }
     }
 
     private void appendPath(List<String> argv, String pathArgument) {
@@ -427,3 +437,4 @@ public final class GitTool extends ToolBase {
         return success;
     }
 }
+
