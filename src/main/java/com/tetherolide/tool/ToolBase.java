@@ -35,7 +35,17 @@ public abstract class ToolBase implements Tool {
 
     protected String relative(Path target) {
         try {
-            return this.workspace.relativize(target).toString().replace('\\', '/');
+            // why: resolved targets are real paths, so the base must be real too
+            // (macOS /var vs /private/var, Windows short names).
+            Path base = this.workspace.toRealPath();
+            Path real = target.toRealPath();
+            return base.relativize(real).toString().replace('\\', '/');
+        } catch (java.io.IOException error) {
+            try {
+                return this.workspace.relativize(target).toString().replace('\\', '/');
+            } catch (IllegalArgumentException mismatch) {
+                return target.toString().replace('\\', '/');
+            }
         } catch (IllegalArgumentException error) {
             return target.toString().replace('\\', '/');
         }
