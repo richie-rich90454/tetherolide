@@ -22,7 +22,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <maven.compiler.release>17</maven.compiler.release>
-    <javafx.version>21.0.13.1</javafx.version>
+    <javafx.version>27.0.1.1</javafx.version>
     <javafx.platform>win</javafx.platform>
     <h2.version>2.5.252</h2.version>
     <jackson.version>2.23.0</jackson.version>
