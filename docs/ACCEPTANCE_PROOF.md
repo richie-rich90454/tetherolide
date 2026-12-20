@@ -9,13 +9,13 @@ This document records evidence for `FULL_PLAN.md` section 26 and the repository'
 The merged tree passed the full suite with **1425 tests, 0 failures, 0 errors, and 13 assumption skips** (`BUILD SUCCESS`), then the nine-step proof:
 
 ```text
-[prove] PASS tests exit=0 151s
+[prove] PASS tests exit=0 164s
 [prove] PASS classpath exit=0 3s
-[prove] PASS lint exit=0 12s
-[prove] PASS benchmarks exit=0 887s
+[prove] PASS lint exit=0 19s
+[prove] PASS benchmarks exit=0 742s
 [prove] PASS screenshots exit=0 87s
-[prove] PASS jar exit=0 6s
-[prove] PASS package-windows exit=0 13s
+[prove] PASS jar exit=0 11s
+[prove] PASS package-windows exit=0 12s
 [prove] PASS copy-notices exit=0 1s
 [prove] PASS verify-parity exit=0 1s
 [prove] RESULT: PASS - 9 steps
