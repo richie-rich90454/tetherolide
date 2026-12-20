@@ -7,7 +7,7 @@ Repository: `C:\Users\rjian\Desktop\tetherolide` on Windows, PowerShell, JDK 25
 
 Verified on the merged tree (2026-12-19):
 
-- `mvn -B clean test`: **1425 tests, 0 failures, 0 errors, 10 skips, BUILD SUCCESS**.
+- `mvn -B clean test`: **1427 tests, 0 failures, 0 errors, 10 skips, BUILD SUCCESS**.
 - `scripts/verification/prove.ps1 -TimeoutSeconds 1800`: **RESULT: PASS - 9 steps**
   (tests 107 s, classpath 2 s, lint 7 s, benchmarks 618 s, screenshots 83 s, jar 6 s,
   package-windows 15 s, copy-notices 4 s, parity 2 s), including `PARITY OK`.
