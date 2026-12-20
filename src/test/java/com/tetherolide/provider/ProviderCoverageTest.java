@@ -14,7 +14,7 @@ public final class ProviderCoverageTest {
     /** Every protocol the ProviderRouter can dispatch, i.e. the compatibility matrix set. */
     private static final Set<String> ROUTABLE_PROTOCOLS = Set.of(
             "openai-compatible", "anthropic", "gemini", "openai-responses",
-            "generic-http", "bedrock", "ollama");
+            "generic-http", "bedrock", "ollama", "replicate", "watsonx");
 
     @Test
     public void everyProfileHasAUniqueIdNameProtocolAndEndpoint() throws IOException {

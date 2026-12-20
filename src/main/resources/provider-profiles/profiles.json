@@ -500,5 +500,25 @@
     "modelsPath": "/models",
     "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://{workspace}.cloud.databricks.com/serving-endpoints\",\"chatPath\":\"/chat/completions\",\"authHeader\":\"Authorization: Bearer {databricks-pat}\",\"documented\":\"https://docs.databricks.com/aws/en/machine-learning/foundation-models/external-models-tutorial\",\"placeholder\":true,\"note\":\"No shared public host; the model id is the serving endpoint name\"}",
     "builtIn": true
+  },
+  {
+    "id": "replicate",
+    "displayName": "Replicate",
+    "protocol": "replicate",
+    "baseUrl": "https://api.replicate.com",
+    "authType": "api-key",
+    "modelsPath": "/v1/models",
+    "metadataJson": "{\"predictionsPath\":\"/v1/predictions\",\"documented\":\"https://replicate.com/docs/reference/http\",\"note\":\"Documented endpoint, not a verified integration. Model input schemas are arbitrary; only a prompt input is sent.\"}",
+    "builtIn": true
+  },
+  {
+    "id": "ibm-watsonx",
+    "displayName": "IBM watsonx.ai",
+    "protocol": "watsonx",
+    "baseUrl": "",
+    "authType": "api-key",
+    "modelsPath": "/ml/v1/foundation_model_specs",
+    "metadataJson": "{\"requiresEndpoint\":true,\"endpointHint\":\"https://{region}.ml.cloud.ibm.com\",\"chatPath\":\"/ml/v1/text/chat\",\"version\":\"2024-10-01\",\"iamTokenUrl\":\"https://iam.cloud.ibm.com/identity/token\",\"documented\":\"https://cloud.ibm.com/apidocs/watsonx-ai\",\"documentedEndpoint\":true,\"note\":\"Set projectId or spaceId in the account metadata; the credential is an IAM API key.\"}",
+    "builtIn": true
   }
 ]
