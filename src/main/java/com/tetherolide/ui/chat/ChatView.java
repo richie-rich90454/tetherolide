@@ -119,6 +119,7 @@ public class ChatView extends ChatStreaming {
         this.shortcuts = new ChatShortcuts(this);
         configureSearchAndFilters();
         shortcuts.configureComposer();
+        composer.textProperty().addListener(new ComposerTextListener());
         configureTagAndThreadSearch();
         configureButtons();
         configureMenuActions();
@@ -164,7 +165,7 @@ public class ChatView extends ChatStreaming {
     }
 
     private void configureTagAndThreadSearch() {
-        tagFilterField.getStyleClass().add("search-field");
+        tagFilterField.getStyleClass().addAll("search-field", "chat-tag-filter");
         tagFilterField.setPromptText("Filter by tag");
         tagFilterField.setAccessibleText("Filter conversations by tag");
         tagFilterField.textProperty().addListener(new TagFilterListener());
@@ -172,17 +173,18 @@ public class ChatView extends ChatStreaming {
         threadSearchField.setPromptText("Search this conversation");
         threadSearchField.setAccessibleText("Search this conversation");
         threadSearchField.textProperty().addListener(new ThreadSearchListener());
-        previousMatchButton.getStyleClass().add("ghost-button");
+        previousMatchButton.getStyleClass().addAll("ghost-button", "match-nav-button");
         previousMatchButton.setOnAction(new PreviousMatchHandler());
         FocusSupport.install(previousMatchButton, "Previous search match");
-        nextMatchButton.getStyleClass().add("ghost-button");
+        nextMatchButton.getStyleClass().addAll("ghost-button", "match-nav-button");
         nextMatchButton.setOnAction(new NextMatchHandler());
         FocusSupport.install(nextMatchButton, "Next search match");
         matchCountLabel.getStyleClass().add("label-muted");
     }
 
     private void configureButtons() {
-        conversationsButton.getStyleClass().add("ghost-button");
+        conversationsButton.getStyleClass().addAll("ghost-button", "chat-header-button");
+        conversationsButton.setTooltip(new Tooltip("Show or hide the conversation list"));
         conversationsButton.setOnAction(new ToggleSidebarHandler());
         conversationsButton.setVisible(false);
         conversationsButton.setManaged(false);
@@ -194,7 +196,7 @@ public class ChatView extends ChatStreaming {
         sendButton.getStyleClass().add("send-button");
         sendButton.setTooltip(new Tooltip("Send (Ctrl+Enter)"));
         sendButton.setOnAction(new SendHandler());
-        moreButton.getStyleClass().add("ghost-button");
+        moreButton.getStyleClass().addAll("ghost-button", "chat-header-button");
         moreButton.setTooltip(new Tooltip("Conversation actions"));
         moreButton.setOnShowing(new MoreMenuOpening());
     }
@@ -244,20 +246,28 @@ public class ChatView extends ChatStreaming {
     }
 
     private VBox buildSidebar() {
-        VBox box = new VBox(10);
-        box.setPadding(new Insets(14, 12, 12, 12));
+        VBox box = new VBox(8);
+        box.getStyleClass().add("chat-sidebar");
         Label heading = new Label("Conversations");
         heading.getStyleClass().add("section-label");
         Button newChat = new Button("New chat", AppIcons.create("plus"));
         newChat.getStyleClass().add("primary-button");
+        newChat.setMaxWidth(Double.MAX_VALUE);
         newChat.setOnAction(new NewConversationHandler());
         FocusSupport.install(newChat, "New chat");
+
+        HBox filterRow = new HBox(6, conversationFilter, collectionFilter);
+        filterRow.getStyleClass().add("chat-filter-row");
+        HBox.setHgrow(conversationFilter, Priority.ALWAYS);
+        HBox.setHgrow(collectionFilter, Priority.ALWAYS);
+        conversationFilter.setMaxWidth(Double.MAX_VALUE);
+        collectionFilter.setMaxWidth(Double.MAX_VALUE);
+
         box.getChildren().add(heading);
-        box.getChildren().add(searchField);
-        box.getChildren().add(conversationFilter);
-        box.getChildren().add(collectionFilter);
-        box.getChildren().add(tagFilterField);
         box.getChildren().add(newChat);
+        box.getChildren().add(searchField);
+        box.getChildren().add(filterRow);
+        box.getChildren().add(tagFilterField);
         box.getChildren().add(conversationList);
         box.getChildren().add(loadMoreButton);
         VBox.setVgrow(conversationList, Priority.ALWAYS);
@@ -268,7 +278,7 @@ public class ChatView extends ChatStreaming {
         configureThreadScroll();
         HBox threadSearchBar = buildThreadSearchBar();
         HBox header = buildHeader();
-        HBox bar = buildComposerBar();
+        VBox bar = buildComposerBar();
         HBox composerWrapper = buildComposerWrapper(bar);
 
         VBox center = new VBox(header, threadSearchBar, contextPanel, instructionPanel,
@@ -293,8 +303,11 @@ public class ChatView extends ChatStreaming {
         return header;
     }
 
-    private HBox buildComposerWrapper(HBox bar) {
-        VBox composerBox = new VBox(4, composer, statusLine, bar);
+    private HBox buildComposerWrapper(VBox bar) {
+        composerAttachments.getStyleClass().add("composer-attachments");
+        composerAttachments.setVisible(false);
+        composerAttachments.setManaged(false);
+        VBox composerBox = new VBox(6, composer, composerAttachments, statusLine, bar);
         composerBox.getStyleClass().add("composer");
         composerBox.setMaxWidth(COMPOSER_WIDTH);
         composerBox.setMinWidth(0);
@@ -303,6 +316,7 @@ public class ChatView extends ChatStreaming {
         composerBox.setOnDragOver(new ComposerDragOverHandler());
         composerBox.setOnDragDropped(new ComposerDropHandler());
         HBox composerWrapper = new HBox(composerBox);
+        composerWrapper.getStyleClass().add("composer-wrapper");
         composerWrapper.setAlignment(Pos.CENTER);
         return composerWrapper;
     }
@@ -552,9 +566,10 @@ public class ChatView extends ChatStreaming {
         }
         if (hasEarlierMessages) {
             HBox earlierRow = new HBox();
+            earlierRow.getStyleClass().add("load-earlier-row");
             earlierRow.setAlignment(Pos.CENTER);
             Button earlier = new Button("Load earlier");
-            earlier.getStyleClass().add("ghost-button");
+            earlier.getStyleClass().addAll("ghost-button", "load-earlier");
             earlier.setOnAction(new LoadEarlierHandler());
             earlierRow.getChildren().add(earlier);
             messages.getChildren().add(earlierRow);

@@ -87,6 +87,7 @@ import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.TransferMode;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
@@ -114,16 +115,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 abstract class ChatPanels extends ChatAttachments {
 
     void configureContextPanels() {
-        contextButton.getStyleClass().add("ghost-button");
+        contextButton.getStyleClass().addAll("ghost-button", "chat-header-button");
         contextButton.setOnAction(new ToggleContextHandler());
         FocusSupport.install(contextButton, "Show the last context snapshot");
-        instructionButton.getStyleClass().add("ghost-button");
+        instructionButton.getStyleClass().addAll("ghost-button", "chat-header-button");
         instructionButton.setOnAction(new ToggleInstructionHandler());
         FocusSupport.install(instructionButton, "Edit the system instruction");
-        contextPanel.setPadding(new Insets(10, 14, 10, 14));
+        contextPanel.getStyleClass().add("context-panel");
         contextPanel.setVisible(false);
         contextPanel.setManaged(false);
-        instructionPanel.setPadding(new Insets(10, 14, 10, 14));
+        instructionPanel.getStyleClass().add("instruction-panel");
         instructionPanel.setVisible(false);
         instructionPanel.setManaged(false);
         systemInstructionField.setWrapText(true);
@@ -135,8 +136,10 @@ abstract class ChatPanels extends ChatAttachments {
         saveInstructionButton.setOnAction(new SaveInstructionHandler());
         FocusSupport.install(saveInstructionButton, "Save the system instruction");
         HBox instructionActions = new HBox(8, saveInstructionButton, instructionStatus);
+        instructionActions.getStyleClass().add("instruction-actions");
         instructionActions.setAlignment(Pos.CENTER_LEFT);
         Label instructionLabel = new Label("System instruction");
+        instructionLabel.getStyleClass().add("chat-field-label");
         instructionLabel.setLabelFor(systemInstructionField);
         instructionPanel.getChildren().add(instructionLabel);
         instructionPanel.getChildren().add(systemInstructionField);
@@ -534,41 +537,112 @@ abstract class ChatPanels extends ChatAttachments {
     }
 
 
-    HBox buildComposerBar() {
+    VBox buildComposerBar() {
         Button attach = new Button("", AppIcons.create("attach"));
-        attach.getStyleClass().add("ghost-button");
+        attach.getStyleClass().addAll("ghost-button", "composer-icon-button");
+        attach.setTooltip(new Tooltip("Attach a file"));
         attach.setOnAction(new AttachHandler());
         FocusSupport.install(attach, "Attach a file");
-        HBox bar = new HBox(8);
+
+        accountBox.getStyleClass().add("composer-select");
+        accountBox.setTooltip(new Tooltip("Provider account for this message"));
+        modelBox.getStyleClass().add("composer-select");
+        modelBox.setTooltip(new Tooltip("Model for this message"));
+
+        HBox primary = new HBox(8);
+        primary.getStyleClass().add("composer-primary");
+        primary.setAlignment(Pos.CENTER_LEFT);
+        primary.getChildren().add(accountBox);
+        primary.getChildren().add(modelBox);
+        primary.getChildren().add(workspaceTools);
+        primary.getChildren().add(Ui.spacer());
+        streamingLabel.getStyleClass().add("composer-streaming");
+        primary.getChildren().add(streamingLabel);
+        primary.getChildren().add(usageLabel);
+        primary.getChildren().add(stopButton);
+        primary.getChildren().add(sendButton);
+
+        presetBox.getStyleClass().add("composer-select");
+        presetBox.setTooltip(new Tooltip("Apply a saved prompt preset"));
+        templateBox.getStyleClass().add("composer-select");
+        templateBox.setTooltip(new Tooltip("Apply an instruction and prompt template"));
+        configureComposerOption(savePresetButton, "Save prompt preset",
+            new SavePresetHandler());
+        configureComposerOption(deletePresetButton, "Delete prompt preset",
+            new DeletePresetHandler());
+        configureComposerOption(saveTemplateButton, "Save prompt template",
+            new SaveTemplateHandler());
+        configureComposerOption(deleteTemplateButton, "Delete prompt template",
+            new DeleteTemplateHandler());
+
+        FlowPane toolbar = new FlowPane(6, 4);
+        toolbar.getStyleClass().add("composer-toolbar");
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+        toolbar.getChildren().add(attach);
+        toolbar.getChildren().add(presetBox);
+        toolbar.getChildren().add(savePresetButton);
+        toolbar.getChildren().add(deletePresetButton);
+        toolbar.getChildren().add(templateBox);
+        toolbar.getChildren().add(saveTemplateButton);
+        toolbar.getChildren().add(deleteTemplateButton);
+
+        VBox bar = new VBox(6, primary, toolbar);
         bar.getStyleClass().add("composer-bar");
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.getChildren().add(accountBox);
-        bar.getChildren().add(modelBox);
-        bar.getChildren().add(workspaceTools);
-        bar.getChildren().add(presetBox);
-        savePresetButton.getStyleClass().add("ghost-button");
-        savePresetButton.setOnAction(new SavePresetHandler());
-        FocusSupport.install(savePresetButton, "Save prompt preset");
-        deletePresetButton.getStyleClass().add("ghost-button");
-        deletePresetButton.setOnAction(new DeletePresetHandler());
-        FocusSupport.install(deletePresetButton, "Delete prompt preset");
-        bar.getChildren().add(savePresetButton);
-        bar.getChildren().add(deletePresetButton);
-        bar.getChildren().add(templateBox);
-        saveTemplateButton.getStyleClass().add("ghost-button");
-        saveTemplateButton.setOnAction(new SaveTemplateHandler());
-        FocusSupport.install(saveTemplateButton, "Save prompt template");
-        deleteTemplateButton.getStyleClass().add("ghost-button");
-        deleteTemplateButton.setOnAction(new DeleteTemplateHandler());
-        FocusSupport.install(deleteTemplateButton, "Delete prompt template");
-        bar.getChildren().add(saveTemplateButton);
-        bar.getChildren().add(deleteTemplateButton);
-        bar.getChildren().add(attach);
-        bar.getChildren().add(Ui.spacer());
-        bar.getChildren().add(streamingLabel);
-        bar.getChildren().add(usageLabel);
-        bar.getChildren().add(stopButton);
-        bar.getChildren().add(sendButton);
         return bar;
+    }
+
+    void configureComposerOption(Button button, String description,
+                                 EventHandler<ActionEvent> handler) {
+        button.getStyleClass().addAll("ghost-button", "composer-option-button");
+        button.setTooltip(new Tooltip(description));
+        button.setOnAction(handler);
+        FocusSupport.install(button, description);
+    }
+
+    /** Rebuilds the composer chip row from the markers in the draft text. */
+    void rebuildAttachmentChips() {
+        composerAttachments.getChildren().clear();
+        ArrayList<String> names = attachmentMarkerNames(composer.getText());
+        for (int index = 0; index < names.size(); index++) {
+            composerAttachments.getChildren().add(composerAttachmentChip(names.get(index)));
+        }
+        boolean any = names.size() > 0;
+        composerAttachments.setVisible(any);
+        composerAttachments.setManaged(any);
+    }
+
+    Node composerAttachmentChip(String name) {
+        HBox chip = new HBox(4);
+        chip.getStyleClass().add("composer-attachment");
+        Label label = new Label(name);
+        label.getStyleClass().add("composer-attachment-name");
+        Button remove = new Button("x");
+        remove.getStyleClass().add("composer-attachment-remove");
+        remove.setTooltip(new Tooltip("Remove " + name));
+        remove.setOnAction(new RemoveAttachmentHandler(name));
+        FocusSupport.install(remove, "Remove attachment " + name);
+        chip.getChildren().add(label);
+        chip.getChildren().add(remove);
+        return chip;
+    }
+
+    class RemoveAttachmentHandler implements EventHandler<ActionEvent> {
+        final String name;
+
+        RemoveAttachmentHandler(String value) {
+            this.name = value;
+        }
+
+        public void handle(ActionEvent event) {
+            composer.setText(removeAttachmentMarker(composer.getText(), this.name));
+            composer.requestFocus();
+        }
+    }
+
+    class ComposerTextListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            rebuildAttachmentChips();
+        }
     }
 }

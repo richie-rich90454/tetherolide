@@ -135,12 +135,13 @@ abstract class ChatSidebar extends ChatCore {
         collectionFilter.getStyleClass().add("combo-box");
         collectionFilter.getSelectionModel().selectedIndexProperty()
             .addListener(new CollectionFilterListener());
-        loadMoreButton.getStyleClass().add("ghost-button");
+        loadMoreButton.getStyleClass().addAll("ghost-button", "load-more-button");
         loadMoreButton.setOnAction(new LoadMoreHandler());
         loadMoreButton.setAccessibleText("Load more conversations");
         loadMoreButton.setVisible(false);
         loadMoreButton.setManaged(false);
         conversationList.getStyleClass().add("conversation-list");
+        conversationList.setPlaceholder(Ui.muted("No conversations yet."));
         conversationList.setCellFactory(new ConversationCellFactory());
         conversationList.getSelectionModel().selectedIndexProperty()
             .addListener(new ConversationSelectionListener());
@@ -548,6 +549,8 @@ abstract class ChatSidebar extends ChatCore {
             presetBox.setManaged(!compact);
             savePresetButton.setVisible(!compact);
             savePresetButton.setManaged(!compact);
+            deletePresetButton.setVisible(!compact);
+            deletePresetButton.setManaged(!compact);
             templateBox.setVisible(!compact);
             templateBox.setManaged(!compact);
             saveTemplateButton.setVisible(!compact);
@@ -613,13 +616,30 @@ abstract class ChatSidebar extends ChatCore {
 
     class ConversationCell extends ListCell<String> {
         final Label titleLabel = new Label();
-        final Label badge = new Label();
-        final HBox row = new HBox(6, titleLabel, badge);
+        final Label metaLabel = new Label();
+        final Label unreadDot = new Label("\u2022");
+        final Label pinFlag = new Label("Pinned");
+        final Label archiveFlag = new Label("Archived");
+        final HBox titleRow = new HBox(6, unreadDot, titleLabel);
+        final HBox metaRow = new HBox(6, metaLabel, pinFlag, archiveFlag);
+        final VBox row = new VBox(3, titleRow, metaRow);
+        final Tooltip tooltip = new Tooltip();
 
         ConversationCell() {
             getStyleClass().add("conversation-row");
-            this.row.setAlignment(Pos.CENTER_LEFT);
-            this.badge.getStyleClass().add("chip");
+            this.titleRow.setAlignment(Pos.CENTER_LEFT);
+            this.titleRow.getStyleClass().add("conversation-title-row");
+            this.titleLabel.getStyleClass().add("conversation-title");
+            this.titleLabel.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(this.titleLabel, Priority.ALWAYS);
+            this.metaRow.setAlignment(Pos.CENTER_LEFT);
+            this.metaLabel.getStyleClass().add("conversation-meta");
+            this.unreadDot.getStyleClass().add("conversation-unread-dot");
+            this.pinFlag.getStyleClass().addAll("conversation-flag", "conversation-flag-pinned");
+            this.archiveFlag.getStyleClass().addAll("conversation-flag",
+                "conversation-flag-archived");
+            this.row.getStyleClass().add("conversation-row-content");
+            setText(null);
         }
 
         public void updateItem(String item, boolean empty) {
@@ -627,25 +647,27 @@ abstract class ChatSidebar extends ChatCore {
             if (empty || item == null) {
                 setText(null);
                 setGraphic(null);
+                setTooltip(null);
+                setAccessibleText(null);
                 return;
             }
-            this.titleLabel.setText(item);
             Conversation conversation = conversationAt(getIndex());
-            String badgeText = "";
-            if (conversation != null) {
-                if (isUnreadConversation(getIndex())) {
-                    badgeText = "unread";
-                }
-                if (conversation.isPinned()) {
-                    badgeText = appendBadge(badgeText, "pinned");
-                }
-                if (conversation.isArchived()) {
-                    badgeText = appendBadge(badgeText, "archived");
-                }
-            }
-            this.badge.setText(badgeText);
-            this.badge.setVisible(badgeText.length() > 0);
-            this.badge.setManaged(badgeText.length() > 0);
+            boolean unread = isUnreadConversation(getIndex());
+            boolean pinned = conversation != null && conversation.isPinned();
+            boolean archived = conversation != null && conversation.isArchived();
+            this.titleLabel.setText(item);
+            this.unreadDot.setVisible(unread);
+            this.unreadDot.setManaged(unread);
+            this.pinFlag.setVisible(pinned);
+            this.pinFlag.setManaged(pinned);
+            this.archiveFlag.setVisible(archived);
+            this.archiveFlag.setManaged(archived);
+            this.metaLabel.setText(conversation == null
+                ? "" : relativeTime(System.currentTimeMillis(),
+                    conversation.getUpdatedAt()));
+            this.tooltip.setText(item);
+            setTooltip(this.tooltip);
+            setAccessibleText(conversationAccessibleText(item, unread, pinned, archived));
             setText(null);
             setGraphic(this.row);
         }

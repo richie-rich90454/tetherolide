@@ -1,0 +1,467 @@
+/*
+ * Chat workspace.
+ *
+ * Loaded after app.css, so these rules refine the chat composition without
+ * touching the shared design system. Every color is a semantic token from
+ * .root; the light theme needs no extra rules here.
+ */
+
+/* -------------------------------------------------------------------------
+ * Sidebar: one column, grouped controls, flat conversation rows
+ * ---------------------------------------------------------------------- */
+.chat-sidebar {
+    -fx-background-color: -t-chrome;
+    -fx-border-color: transparent -t-border transparent transparent;
+    -fx-border-width: 0 1 0 0;
+    -fx-padding: 12 10 10 10;
+    -fx-spacing: 8;
+}
+
+.chat-sidebar .section-label {
+    -fx-padding: 2 2 0 2;
+}
+
+.chat-sidebar .primary-button {
+    -fx-min-height: 32;
+    -fx-pref-height: 32;
+}
+
+.chat-filter-row {
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+}
+
+.chat-filter-row .combo-box {
+    -fx-min-width: 0;
+    -fx-pref-width: 120;
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-font-size: 12px;
+}
+
+.chat-tag-filter {
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-font-size: 12px;
+}
+
+.conversation-list {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 2 0 2 0;
+}
+
+.conversation-row {
+    -fx-padding: 8 8 8 10;
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent transparent -t-separator transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.conversation-row:filled:hover {
+    -fx-background-color: -t-surface;
+}
+
+.conversation-row:filled:selected {
+    -fx-background-color: -t-accent-soft;
+    -fx-border-color: transparent transparent -t-separator transparent;
+}
+
+.conversation-row:filled:focused {
+    -fx-border-color: transparent transparent -t-separator -t-focus;
+    -fx-border-width: 0 0 1 2;
+}
+
+.conversation-title-row {
+    -fx-alignment: center-left;
+}
+
+.conversation-row-content {
+    -fx-spacing: 3;
+}
+
+.conversation-title {
+    -fx-text-fill: -t-text;
+    -fx-font-size: 13px;
+}
+
+.conversation-row:filled:selected .conversation-title {
+    -fx-text-fill: -t-text;
+    -fx-font-weight: 600;
+}
+
+.conversation-meta {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
+.conversation-unread-dot {
+    -fx-text-fill: -t-accent;
+    -fx-font-size: 15px;
+    -fx-padding: 0 0 2 0;
+}
+
+.conversation-flag {
+    -fx-font-size: 10px;
+    -fx-padding: 0 0 0 2;
+}
+
+.conversation-flag-pinned {
+    -fx-text-fill: -t-accent-strong;
+}
+
+.conversation-flag-archived {
+    -fx-text-fill: -t-muted;
+}
+
+.load-more-button {
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-font-size: 12px;
+}
+
+/* -------------------------------------------------------------------------
+ * Header and thread search
+ * ---------------------------------------------------------------------- */
+.chat-header {
+    -fx-background-color: -t-chrome;
+    -fx-border-color: transparent transparent -t-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 8 14 8 14;
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.chat-title {
+    -fx-text-fill: -t-text;
+    -fx-font-size: 13px;
+    -fx-font-weight: 600;
+}
+
+.chat-header .chip {
+    -fx-background-color: transparent;
+    -fx-text-fill: -t-muted;
+    -fx-padding: 0 2 0 2;
+    -fx-font-size: 11px;
+}
+
+.chat-header-button {
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-padding: 3 8 3 8;
+    -fx-font-size: 12px;
+}
+
+.thread-search-bar {
+    -fx-padding: 6 14 6 14;
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+    -fx-border-color: transparent transparent -t-separator transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.thread-search-bar .text-field {
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-font-size: 12px;
+}
+
+.match-nav-button {
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-padding: 3 8 3 8;
+    -fx-font-size: 11px;
+}
+
+/* -------------------------------------------------------------------------
+ * Thread: readable measure, calm hierarchy
+ * ---------------------------------------------------------------------- */
+.thread {
+    -fx-padding: 22 36 26 36;
+    -fx-spacing: 16;
+}
+
+.message-card {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 2 0 4 0;
+}
+
+.message-assistant {
+    -fx-background-color: transparent;
+}
+
+.message-user {
+    -fx-background-color: -t-elevated;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-padding: 8 12 8 12;
+}
+
+.message-role {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 10px;
+    -fx-font-weight: 600;
+}
+
+.message-assistant .message-role {
+    -fx-text-fill: -t-accent-strong;
+}
+
+.message-text {
+    -fx-text-fill: -t-text;
+    -fx-font-size: 13px;
+    -fx-line-spacing: 3;
+}
+
+.message-actions {
+    -fx-spacing: 4;
+    -fx-alignment: center-right;
+    -fx-padding: 2 0 0 0;
+}
+
+.message-actions .button,
+.message-details-toggle {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -t-muted;
+    -fx-min-height: 24;
+    -fx-pref-height: 24;
+    -fx-padding: 1 6 1 6;
+    -fx-font-size: 11px;
+}
+
+.message-actions .button:hover,
+.message-details-toggle:hover {
+    -fx-background-color: -t-surface;
+    -fx-text-fill: -t-text;
+}
+
+.message-metadata-row {
+    -fx-padding: 0;
+}
+
+.message-metadata {
+    -fx-padding: 2 0 0 0;
+}
+
+.streaming-card {
+    -fx-border-color: transparent transparent transparent -t-accent;
+    -fx-border-width: 0 0 0 2;
+    -fx-padding: 4 0 4 10;
+}
+
+.thread-search-hit {
+    -fx-background-color: -t-accent-soft;
+    -fx-border-color: transparent transparent transparent -t-accent;
+    -fx-border-width: 0 0 0 2;
+}
+
+.load-earlier-row {
+    -fx-padding: 0 0 4 0;
+}
+
+.load-earlier {
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-font-size: 12px;
+}
+
+.md-code-block {
+    -fx-background-color: -t-surface;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-padding: 8 10 8 10;
+    -fx-font-family: "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-font-size: 12px;
+}
+
+.md-code-lang {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 10px;
+}
+
+.md-inline-code {
+    -fx-background-color: -t-surface;
+    -fx-background-radius: 3;
+    -fx-padding: 0 3 0 3;
+}
+
+/* -------------------------------------------------------------------------
+ * Composer: prompt first, then a quiet option toolbar
+ * ---------------------------------------------------------------------- */
+.composer-wrapper {
+    -fx-padding: 0;
+    -fx-background-color: -t-bg;
+}
+
+.composer {
+    -fx-background-color: -t-chrome;
+    -fx-border-color: -t-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 10 20 12 20;
+    -fx-spacing: 6;
+}
+
+.composer-input {
+    -fx-background-color: -t-input-bg;
+    -fx-control-inner-background: -t-input-bg;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-font-size: 13px;
+    -fx-padding: 6 8 6 8;
+}
+
+.composer-input:focused {
+    -fx-border-color: -t-focus;
+}
+
+.composer-attachments {
+    -fx-spacing: 6;
+    -fx-padding: 2 0 0 0;
+}
+
+.composer-attachment {
+    -fx-background-color: -t-elevated;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-padding: 2 4 2 8;
+    -fx-spacing: 4;
+    -fx-alignment: center-left;
+}
+
+.composer-attachment-name {
+    -fx-text-fill: -t-text-secondary;
+    -fx-font-size: 11px;
+}
+
+.composer-attachment-remove {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -t-muted;
+    -fx-min-height: 18;
+    -fx-pref-height: 18;
+    -fx-padding: 0 4 0 4;
+    -fx-font-size: 11px;
+}
+
+.composer-attachment-remove:hover {
+    -fx-text-fill: -t-error;
+    -fx-background-color: transparent;
+}
+
+.composer-bar {
+    -fx-spacing: 6;
+    -fx-padding: 4 0 0 0;
+}
+
+.composer-primary {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.composer-toolbar {
+    -fx-hgap: 6;
+    -fx-vgap: 4;
+    -fx-alignment: center-left;
+}
+
+.composer-select {
+    -fx-min-width: 110;
+    -fx-pref-width: 140;
+    -fx-max-width: 220;
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-font-size: 12px;
+}
+
+.composer-option-button {
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-padding: 3 8 3 8;
+    -fx-font-size: 11px;
+}
+
+.composer-icon-button {
+    -fx-min-width: 28;
+    -fx-pref-width: 28;
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-padding: 2;
+}
+
+.composer-primary .send-button,
+.composer-primary .stop-button {
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-padding: 3 10 3 10;
+}
+
+.composer-streaming {
+    -fx-text-fill: -t-accent;
+    -fx-font-size: 11px;
+}
+
+/* -------------------------------------------------------------------------
+ * Panels and empty state
+ * ---------------------------------------------------------------------- */
+.context-panel,
+.instruction-panel {
+    -fx-padding: 10 14 10 14;
+    -fx-spacing: 6;
+    -fx-background-color: -t-surface;
+    -fx-border-color: transparent transparent -t-separator transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.instruction-actions {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.chat-field-label {
+    -fx-text-fill: -t-text-secondary;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+}
+
+.empty-state {
+    -fx-padding: 48 24 48 24;
+    -fx-spacing: 10;
+}
+
+.empty-actions {
+    -fx-spacing: 2;
+    -fx-padding: 8 0 0 0;
+    -fx-min-width: 260;
+    -fx-max-width: 320;
+}
+
+.empty-action {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -t-text-secondary;
+    -fx-font-size: 12px;
+    -fx-padding: 5 8 5 8;
+    -fx-alignment: center-left;
+    -fx-cursor: hand;
+}
+
+.empty-action:hover {
+    -fx-background-color: -t-surface;
+    -fx-text-fill: -t-text;
+}
+
+.empty-action:focused {
+    -fx-border-color: -t-focus;
+}

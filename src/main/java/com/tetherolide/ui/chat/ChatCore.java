@@ -173,6 +173,7 @@ abstract class ChatCore {
     final HashSet<UUID> unreadConversationIds = new HashSet<UUID>();
     volatile UUID activeAnswerConversationId;
     final TextArea composer = new TextArea();
+    final HBox composerAttachments = new HBox(6);
     final ComboBox<String> accountBox = new ComboBox<String>();
     final ComboBox<String> modelBox = new ComboBox<String>();
     final ComboBox<String> presetBox = new ComboBox<String>();
@@ -286,6 +287,106 @@ abstract class ChatCore {
             return (bytes / 1024L) + " KB";
         }
         return String.format(Locale.ROOT, "%.1f MB", Double.valueOf(bytes / (1024.0 * 1024.0)));
+    }
+
+    /** Short, stable age for a conversation row: minutes, hours, days, then a date. */
+    static String relativeTime(long now, long then) {
+        long delta = now - then;
+        if (delta < 0L) {
+            delta = 0L;
+        }
+        long minutes = delta / 60000L;
+        if (minutes < 1L) {
+            return "Just now";
+        }
+        if (minutes < 60L) {
+            return minutes + "m ago";
+        }
+        long hours = minutes / 60L;
+        if (hours < 24L) {
+            return hours + "h ago";
+        }
+        long days = hours / 24L;
+        if (days < 7L) {
+            return days + "d ago";
+        }
+        java.time.ZonedDateTime date = java.time.Instant.ofEpochMilli(then)
+            .atZone(java.time.ZoneId.systemDefault());
+        return date.getDayOfMonth() + " " + monthShort(date.getMonthValue())
+            + " " + date.getYear();
+    }
+
+    static String monthShort(int month) {
+        String[] names = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+        if (month < 1 || month > 12) {
+            return "";
+        }
+        return names[month - 1];
+    }
+
+    /** One spoken summary for a conversation row, so status is not color-only. */
+    static String conversationAccessibleText(String title, boolean unread,
+                                             boolean pinned, boolean archived) {
+        StringBuilder text = new StringBuilder(
+            title == null || title.length() == 0 ? "Conversation" : title);
+        if (unread) {
+            text.append(", unread");
+        }
+        if (pinned) {
+            text.append(", pinned");
+        }
+        if (archived) {
+            text.append(", archived");
+        }
+        return text.toString();
+    }
+
+    /** Names carried by {@code [attached: name]} markers, in order. */
+    static ArrayList<String> attachmentMarkerNames(String text) {
+        ArrayList<String> names = new ArrayList<String>();
+        if (text == null) {
+            return names;
+        }
+        String marker = "[attached: ";
+        int from = 0;
+        while (true) {
+            int start = text.indexOf(marker, from);
+            if (start < 0) {
+                break;
+            }
+            int end = text.indexOf(']', start + marker.length());
+            if (end < 0) {
+                break;
+            }
+            names.add(text.substring(start + marker.length(), end).trim());
+            from = end + 1;
+        }
+        return names;
+    }
+
+    /** Removes the first marker for {@code name}, keeping the rest of the draft intact. */
+    static String removeAttachmentMarker(String text, String name) {
+        if (text == null) {
+            return "";
+        }
+        if (name == null) {
+            return text;
+        }
+        String marker = "[attached: " + name + "]";
+        int start = text.indexOf(marker);
+        if (start < 0) {
+            return text;
+        }
+        int end = start + marker.length();
+        String before = text.substring(0, start);
+        String after = text.substring(end);
+        if (after.startsWith(" ")) {
+            after = after.substring(1);
+        } else if (before.endsWith(" ")) {
+            before = before.substring(0, before.length() - 1);
+        }
+        return before + after;
     }
 
     /**

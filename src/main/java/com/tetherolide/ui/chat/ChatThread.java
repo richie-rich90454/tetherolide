@@ -129,8 +129,8 @@ abstract class ChatThread extends ChatActions {
 
     HBox buildThreadSearchBar() {
         HBox threadSearchBar = new HBox(6);
+        threadSearchBar.getStyleClass().add("thread-search-bar");
         threadSearchBar.setAlignment(Pos.CENTER_LEFT);
-        threadSearchBar.setPadding(new Insets(0, 14, 0, 14));
         threadSearchField.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(threadSearchField, Priority.ALWAYS);
         threadSearchBar.getChildren().add(threadSearchField);
@@ -143,18 +143,23 @@ abstract class ChatThread extends ChatActions {
 
     void showEmptyState() {
         EmptyState empty = new EmptyState("chat", "Start a conversation",
-            "Ask a question, or try one of these suggestions.");
+            "Ask a question, or pick a starting point.");
         String[] suggestions = new String[] {
             "Summarize a document",
             "Write a small Java function",
             "Explain a concept simply"
         };
+        VBox actions = new VBox(2);
+        actions.getStyleClass().add("empty-actions");
         for (int index = 0; index < suggestions.length; index++) {
-            Button chip = new Button(suggestions[index]);
-            chip.getStyleClass().add("chip");
-            chip.setOnAction(new SuggestionHandler(suggestions[index]));
-            empty.getChildren().add(chip);
+            Button action = new Button(suggestions[index]);
+            action.getStyleClass().add("empty-action");
+            action.setMaxWidth(Double.MAX_VALUE);
+            action.setOnAction(new SuggestionHandler(suggestions[index]));
+            FocusSupport.install(action, "Use suggestion: " + suggestions[index]);
+            actions.getChildren().add(action);
         }
+        empty.getChildren().add(actions);
         messages.getChildren().setAll(empty);
     }
 
@@ -217,30 +222,13 @@ abstract class ChatThread extends ChatActions {
         FocusSupport.install(more, "Message actions");
         more.setOnAction(new ShowMessageMenuHandler(menu, more));
         HBox actions = new HBox(more);
+        actions.getStyleClass().add("message-actions");
         actions.setAlignment(Pos.CENTER_RIGHT);
         card.getChildren().add(actions);
     }
 
     ArrayList<String> extractAttachmentNames(String text) {
-        ArrayList<String> names = new ArrayList<String>();
-        if (text == null) {
-            return names;
-        }
-        String marker = "[attached: ";
-        int from = 0;
-        while (true) {
-            int start = text.indexOf(marker, from);
-            if (start < 0) {
-                break;
-            }
-            int end = text.indexOf("]", start + marker.length());
-            if (end < 0) {
-                break;
-            }
-            names.add(text.substring(start + marker.length(), end).trim());
-            from = end + 1;
-        }
-        return names;
+        return attachmentMarkerNames(text);
     }
 
     String stripAttachmentMarkers(String text) {
@@ -384,7 +372,8 @@ abstract class ChatThread extends ChatActions {
         Label roleLabel = new Label("Tetherolide");
         roleLabel.getStyleClass().add("message-role");
         VBox card = new VBox(6, roleLabel, flow);
-        card.getStyleClass().addAll("card", "message-card", "message-assistant");
+        card.getStyleClass().addAll("card", "message-card", "message-assistant",
+            "streaming-card");
         card.setMaxWidth(Double.MAX_VALUE);
         card.setFocusTraversable(true);
         card.setAccessibleText("Tetherolide: streaming response");
@@ -469,13 +458,15 @@ abstract class ChatThread extends ChatActions {
             return;
         }
         Label detail = Ui.muted(text);
+        detail.getStyleClass().add("message-metadata");
         detail.setVisible(false);
         detail.setManaged(false);
         Button toggle = new Button("Details");
-        toggle.getStyleClass().add("ghost-button");
+        toggle.getStyleClass().addAll("ghost-button", "message-details-toggle");
         toggle.setOnAction(new MetadataToggleHandler(toggle, detail));
         FocusSupport.install(toggle, "Show message metadata");
         HBox row = new HBox(toggle);
+        row.getStyleClass().add("message-metadata-row");
         row.setAlignment(Pos.CENTER_RIGHT);
         card.getChildren().add(row);
         card.getChildren().add(detail);
@@ -824,6 +815,11 @@ abstract class ChatThread extends ChatActions {
     }
 
     void refreshThreadSearch() {
+        for (int index = 0; index < searchMatchNodes.size(); index++) {
+            Node node = searchMatchNodes.get(index);
+            node.getStyleClass().remove("focus-visible");
+            node.getStyleClass().remove("thread-search-hit");
+        }
         searchMatchNodes.clear();
         searchMatchIndex = 0;
         String query = threadSearchField.getText();
@@ -864,10 +860,12 @@ abstract class ChatThread extends ChatActions {
         searchMatchIndex = wrapIndex(searchMatchIndex, searchMatchNodes.size());
         for (int index = 0; index < searchMatchNodes.size(); index++) {
             Node node = searchMatchNodes.get(index);
+            node.getStyleClass().remove("thread-search-hit");
             if (index == searchMatchIndex) {
                 if (!node.getStyleClass().contains("focus-visible")) {
                     node.getStyleClass().add("focus-visible");
                 }
+                node.getStyleClass().add("thread-search-hit");
             } else {
                 node.getStyleClass().remove("focus-visible");
             }
