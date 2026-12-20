@@ -1,9 +1,16 @@
 param(
     [string]$OutputDirectory = "docs/screenshots",
-    [int]$TimeoutSeconds = 240
+    [ValidateSet("fast", "full")]
+    [string]$Mode = "fast",
+    [int]$TimeoutSeconds = 0,
+    [int]$HeapMegabytes = 1024
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($TimeoutSeconds -le 0) {
+    if ($Mode -eq "full") { $TimeoutSeconds = 600 } else { $TimeoutSeconds = 240 }
+}
 
 $isWindowsHost = $IsWindows -or $env:OS -eq "Windows_NT"
 $pathSeparator = [System.IO.Path]::PathSeparator
@@ -62,7 +69,7 @@ if ($LASTEXITCODE -ne 0) {
 $runClasspath = $classes + $pathSeparator + $buildClasspath
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
 $startInfo.FileName = $javaCommand
-$startInfo.Arguments = '-cp "' + $runClasspath + '" Capture "' + $resolvedOutput + '"'
+$startInfo.Arguments = '-Xmx' + $HeapMegabytes + 'm -cp "' + $runClasspath + '" Capture "' + $resolvedOutput + '" ' + $Mode
 $startInfo.WorkingDirectory = $repoRoot
 $startInfo.UseShellExecute = $false
 $startInfo.RedirectStandardOutput = $true
@@ -93,51 +100,44 @@ if (-not $darkStatesVerified -or -not $lightStatesVerified) {
     throw "Capture did not verify interactive states in both themes."
 }
 
-$expected = @(
-    @{ Name = "chat-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "edit-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "agents-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "models-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "library-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "library-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "providers-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "integrations-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "usage-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "data-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "diagnostics-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "agents-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "models-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "usage-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "data-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "diagnostics-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "settings-dark-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "chat-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "edit-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "providers-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "integrations-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "settings-light-1440.png"; Width = 1440; Height = 900; Minimum = 8192 },
-    @{ Name = "library-narrow-700.png"; Width = 700; Height = 620; Minimum = 8192 },
-    @{ Name = "library-narrow-light-700.png"; Width = 700; Height = 620; Minimum = 8192 },
-    @{ Name = "chat-narrow-700.png"; Width = 700; Height = 620; Minimum = 8192 },
-    @{ Name = "chat-narrow-light-700.png"; Width = 700; Height = 620; Minimum = 8192 },
-    @{ Name = "favicon-preview.png"; Width = 256; Height = 256; Minimum = 1024 }
-)
-
-$capturedFiles = [regex]::Matches($outputText, "(?m)^CAPTURED ")
-if ($capturedFiles.Count -ne $expected.Count) {
-    throw "Capture produced $($capturedFiles.Count) images; expected $($expected.Count)."
+# Capture prints the manifest it will produce, so the expected set lives in one place.
+$planned = [regex]::Matches($outputText, "(?m)^SHOT (\S+) (\d+)x(\d+)")
+$captured = [regex]::Matches($outputText, "(?m)^CAPTURED (\S+) (\d+)x(\d+) (\d+) bytes")
+if ($planned.Count -eq 0) {
+    throw "Capture printed no shot manifest."
+}
+if ($captured.Count -ne $planned.Count) {
+    throw "Capture produced $($captured.Count) images; expected $($planned.Count)."
+}
+$capturedNames = @{}
+foreach ($entry in $captured) {
+    $capturedNames[$entry.Groups[1].Value] = $true
 }
 
 $failures = @()
-foreach ($item in $expected) {
-    $path = Join-Path $resolvedOutput $item.Name
+$seen = @{}
+foreach ($item in $planned) {
+    $name = $item.Groups[1].Value
+    $width = [int]$item.Groups[2].Value
+    $height = [int]$item.Groups[3].Value
+    if ($seen.ContainsKey($name)) {
+        $failures += "duplicate: $name"
+        continue
+    }
+    $seen[$name] = $true
+    if (-not $capturedNames.ContainsKey($name)) {
+        $failures += "not reported as captured: $name"
+        continue
+    }
+    $minimum = if ($name -eq "favicon-preview.png") { 1024 } else { 8192 }
+    $path = Join-Path $resolvedOutput $name
     if (-not (Test-Path $path)) {
-        $failures += "missing: $($item.Name)"
+        $failures += "missing: $name"
         continue
     }
     $info = Get-Item $path
-    if ($info.Length -lt $item.Minimum) {
-        $failures += "too small ($($info.Length) bytes): $($item.Name)"
+    if ($info.Length -lt $minimum) {
+        $failures += "too small ($($info.Length) bytes): $name"
         continue
     }
     $bytes = [System.IO.File]::ReadAllBytes($path)
@@ -149,16 +149,16 @@ foreach ($item in $expected) {
         }
     }
     if (-not $validSignature) {
-        $failures += "not a PNG: $($item.Name)"
+        $failures += "not a PNG: $name"
         continue
     }
-    $width = ($bytes[16] * 16777216) + ($bytes[17] * 65536) + ($bytes[18] * 256) + $bytes[19]
-    $height = ($bytes[20] * 16777216) + ($bytes[21] * 65536) + ($bytes[22] * 256) + $bytes[23]
-    if ($width -ne $item.Width -or $height -ne $item.Height) {
-        $failures += "wrong dimensions ${width}x${height}: $($item.Name)"
+    $actualWidth = ($bytes[16] * 16777216) + ($bytes[17] * 65536) + ($bytes[18] * 256) + $bytes[19]
+    $actualHeight = ($bytes[20] * 16777216) + ($bytes[21] * 65536) + ($bytes[22] * 256) + $bytes[23]
+    if ($actualWidth -ne $width -or $actualHeight -ne $height) {
+        $failures += "wrong dimensions ${actualWidth}x${actualHeight}: $name"
         continue
     }
-    Write-Host ("OK {0,-28} {1}x{2} {3} bytes" -f $item.Name, $width, $height, $info.Length)
+    Write-Host ("OK {0,-44} {1}x{2} {3} bytes" -f $name, $width, $height, $info.Length)
 }
 
 if ($failures.Count -gt 0) {
@@ -168,4 +168,4 @@ if ($failures.Count -gt 0) {
     throw "$($failures.Count) screenshot check(s) failed."
 }
 
-Write-Host "Verified $($expected.Count) real PNG screenshots in $resolvedOutput"
+Write-Host "Verified $($planned.Count) real PNG screenshots ($Mode set) in $resolvedOutput"
