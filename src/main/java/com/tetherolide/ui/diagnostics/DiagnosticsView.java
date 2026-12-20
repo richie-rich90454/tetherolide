@@ -10,40 +10,43 @@ import com.tetherolide.diagnostics.SelfTestStatus;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.PageHeader;
-import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
+import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
-import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.GridPane;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.util.Callback;
 import javafx.util.Duration;
 
 /** Live JVM, provider, storage and error health snapshot. */
 public class DiagnosticsView {
 
-    private static final String[] STAT_NAMES = {
-        "Heap used / maximum", "Process RSS", "Native memory", "Threads", "Active agents",
-        "Database health", "Cache hit rate", "Uptime"
-    };
-
-    private static final String[] PROVIDER_NAMES = {
-        "Provider accounts", "Discovered models", "Active streams", "Registered tools"
-    };
+    private static final int MAX_PROVIDER_LINES = 6;
+    private static final int MAX_ERRORS = 10;
 
     private final AppState state;
     private final ScrollPane root = new ScrollPane();
@@ -55,15 +58,10 @@ public class DiagnosticsView {
     private final Label databaseValue = new Label("—");
     private final Label cacheValue = new Label("—");
     private final Label uptimeValue = new Label("—");
-    private final Label[] statValues = {
-        heapValue, rssValue, nativeMemoryValue, threadValue, agentValue, databaseValue,
-        cacheValue, uptimeValue
-    };
     private final Label providerValue = new Label("—");
     private final Label modelValue = new Label("—");
     private final Label streamValue = new Label("—");
     private final Label toolValue = new Label("—");
-    private final Label[] providerValues = { providerValue, modelValue, streamValue, toolValue };
     private final Label storageValue = new Label("—");
     private final Label pluginValue = new Label("—");
     private final Label schemaValue = new Label("—");
@@ -74,17 +72,20 @@ public class DiagnosticsView {
     private final Label pluginStatusValue = new Label("Unknown");
     private final Label searchValue = new Label("Unknown");
     private final Label providerHealthValue = new Label("Unknown");
-    private final VBox providerHealthList = new VBox(4);
+    private final VBox providerHealthList = new VBox(2);
     private final Label errorCountValue = new Label("—");
     private final Label lastErrorValue = new Label("—");
-    private final VBox errorList = new VBox(4);
-    private final Label sampleStatus = Ui.status("");
+    private final Label freshness = Ui.metadata("Not sampled yet");
     private final Button refreshButton = Ui.button("Refresh now", "subtle-button",
         new RefreshHandler());
     private final Button selfTestButton = Ui.button("Run self-test", "subtle-button",
         new SelfTestHandler());
-    private final VBox selfTestResults = new VBox(6);
+    private final TableView<SelfTestResult> selfTestTable = new TableView<SelfTestResult>();
+    private final ObservableList<SelfTestResult> selfTestRows =
+        FXCollections.observableArrayList();
     private final Label selfTestSummary = Ui.status("");
+    private final ListView<String> errorList = new ListView<String>();
+    private final ObservableList<String> errorRows = FXCollections.observableArrayList();
     private final java.util.concurrent.atomic.AtomicBoolean selfTestRunning =
         new java.util.concurrent.atomic.AtomicBoolean(false);
     private final Timeline timer;
@@ -95,6 +96,10 @@ public class DiagnosticsView {
         this.state = stateValue;
         timer = new Timeline(new KeyFrame(Duration.seconds(2), new RefreshHandler()));
         timer.setCycleCount(Timeline.INDEFINITE);
+        this.configureSelfTestTable();
+        this.errorList.setItems(errorRows);
+        this.errorList.setAccessibleText("Recent sanitized error messages");
+        this.errorList.setPlaceholder(Ui.muted("No errors recorded."));
         FocusSupport.install(refreshButton, "Refresh diagnostics now");
         FocusSupport.install(selfTestButton, "Run the local self-test");
         refresh();
@@ -105,24 +110,17 @@ public class DiagnosticsView {
         root.setFitToWidth(true);
         root.sceneProperty().addListener(new SceneListener());
 
-        VBox inner = new VBox(18);
+        VBox inner = new VBox();
         inner.getStyleClass().add("page-inner");
-        inner.setMaxWidth(1100);
-        inner.setPadding(new Insets(24));
+        inner.setId("diagnostics-page");
         inner.getChildren().add(new PageHeader("Diagnostics",
-            "Live health of this local instance", refreshButton));
-        inner.getChildren().add(new SectionCard("Application health",
-            "Sampled every two seconds while this environment is open.",
-            tileGrid(STAT_NAMES, statValues)));
-        inner.getChildren().add(new SectionCard("Providers and tools",
-            "Accounts, discovered models and registered tool capacity.",
-            tileGrid(PROVIDER_NAMES, providerValues)));
-        inner.getChildren().add(new SectionCard("Storage and extensions",
-            "Values are read from the local process and database.", detailContent()));
-        inner.getChildren().add(new SectionCard("Self-test",
+            "Live health of this local instance", new HBox(8, refreshButton, freshness)));
+        inner.getChildren().add(metricsPanel());
+        inner.getChildren().add(section("Self-test",
             "Bounded local checks; nothing leaves this device.", selfTestContent()));
-        inner.getChildren().add(new SectionCard("Error history",
-            "The ten most recent sanitized messages held in memory.", errorContent()));
+        inner.getChildren().add(section("Error history",
+            "The ten most recent sanitized messages held in memory.", errorList));
+
         Label note = new Label("When supported, process RSS is read from the operating "
             + "system and cached for ten seconds; storage usage and provider counts are "
             + "also cached for up to ten seconds, so a value can lag a sample. "
@@ -130,68 +128,124 @@ public class DiagnosticsView {
         note.getStyleClass().add("footer-hint");
         note.setWrapText(true);
         inner.getChildren().add(note);
-        inner.getChildren().add(sampleStatus);
 
         root.setContent(inner);
         return root;
     }
 
-    private GridPane tileGrid(String[] names, Label[] values) {
-        GridPane grid = new GridPane();
-        grid.setHgap(12);
-        grid.setVgap(12);
-        ColumnConstraints left = new ColumnConstraints();
-        left.setHgrow(Priority.ALWAYS);
-        ColumnConstraints right = new ColumnConstraints();
-        right.setHgrow(Priority.ALWAYS);
-        grid.getColumnConstraints().add(left);
-        grid.getColumnConstraints().add(right);
-        for (int index = 0; index < values.length; index++) {
-            grid.add(statTile(names[index], values[index]), index % 2, index / 2);
+    private VBox section(String title, String hint, Node content) {
+        VBox box = new VBox(8);
+        box.getStyleClass().add("diagnostics-section");
+        box.getChildren().add(Ui.heading(title));
+        if (hint != null && hint.length() > 0) {
+            box.getChildren().add(Ui.metadata(hint));
         }
-        return grid;
+        box.getChildren().add(content);
+        return box;
     }
 
-    private VBox statTile(String captionText, Label value) {
-        value.getStyleClass().add("stat-value");
+    private FlowPane metricsPanel() {
+        FlowPane groups = new FlowPane();
+        groups.getStyleClass().add("metrics-groups");
+        groups.setHgap(32);
+        groups.setVgap(16);
+        groups.getChildren().add(metricGroup("Memory and process",
+            new String[] {"Heap used / maximum", "Process RSS", "Native memory",
+                "Threads", "Uptime"},
+            new Label[] {heapValue, rssValue, nativeMemoryValue, threadValue, uptimeValue}));
+        groups.getChildren().add(metricGroup("Agents and streams",
+            new String[] {"Active agents", "Active streams", "Agent runs"},
+            new Label[] {agentValue, streamValue, agentStateValue}));
+        groups.getChildren().add(metricGroup("Data and storage",
+            new String[] {"Database health", "Storage usage", "Schema versions",
+                "Database encryption", "Search index", "Data directory"},
+            new Label[] {databaseValue, storageValue, schemaValue, encryptionValue,
+                searchValue, directoryValue}));
+        VBox providers = metricGroup("Providers and extensions",
+            new String[] {"Provider health", "Provider accounts", "Discovered models",
+                "Registered tools", "Plugins", "Plugin status", "Cached tokens",
+                "Cache hit rate"},
+            new Label[] {providerHealthValue, providerValue, modelValue, toolValue,
+                pluginValue, pluginStatusValue, cachedValue, cacheValue});
+        providers.getChildren().add(providerHealthList);
+        groups.getChildren().add(providers);
+        return groups;
+    }
+
+    private VBox metricGroup(String title, String[] captions, Label[] values) {
+        VBox group = new VBox(4);
+        group.getStyleClass().add("metric-group");
+        Label heading = new Label(title);
+        heading.getStyleClass().add("metric-group-title");
+        group.getChildren().add(heading);
+        for (int index = 0; index < values.length; index++) {
+            group.getChildren().add(metricRow(captions[index], values[index]));
+        }
+        return group;
+    }
+
+    private HBox metricRow(String captionText, Label value) {
         Label caption = new Label(captionText);
-        caption.getStyleClass().add("stat-label");
-        VBox tile = new VBox(4, value, caption);
-        tile.getStyleClass().add("card");
-        return tile;
+        caption.getStyleClass().add("metric-caption");
+        caption.setMinWidth(150);
+        value.getStyleClass().add("metric-value");
+        value.setWrapText(true);
+        value.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(value, Priority.ALWAYS);
+        HBox row = new HBox(8, caption, value);
+        row.setAlignment(Pos.TOP_LEFT);
+        return row;
     }
 
-    private VBox detailContent() {
-        return new VBox(8,
-            row("Storage usage", storageValue),
-            row("Plugins registered", pluginValue),
-            row("Schema versions", schemaValue),
-            row("Database encryption", encryptionValue),
-            row("Cached tokens", cachedValue),
-            row("Data directory", directoryValue),
-            row("Agent runs", agentStateValue),
-            row("Plugin status", pluginStatusValue),
-            row("Search index", searchValue),
-            row("Provider health", providerHealthValue),
-            providerHealthList);
+    private void configureSelfTestTable() {
+        selfTestTable.setItems(selfTestRows);
+        selfTestTable.setAccessibleText("Self-test results");
+        selfTestTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        selfTestTable.setPlaceholder(Ui.muted("No self-test has run."));
+        TableColumn<SelfTestResult, String> statusColumn = resultColumn("Status", 1, 80);
+        statusColumn.setCellFactory(new StatusCellFactory());
+        selfTestTable.getColumns().add(resultColumn("Check", 0, 220));
+        selfTestTable.getColumns().add(statusColumn);
+        selfTestTable.getColumns().add(resultColumn("Elapsed", 2, 80));
+        selfTestTable.getColumns().add(resultColumn("Detail", 3, 320));
     }
 
-    private VBox errorContent() {
-        return new VBox(8,
-            row("Total errors", errorCountValue),
-            row("Last error", lastErrorValue),
-            errorList);
+    private TableColumn<SelfTestResult, String> resultColumn(String title, final int field,
+            double width) {
+        TableColumn<SelfTestResult, String> column =
+            new TableColumn<SelfTestResult, String>(title);
+        column.setPrefWidth(width);
+        column.setSortable(false);
+        column.setCellValueFactory(new Callback<
+                TableColumn.CellDataFeatures<SelfTestResult, String>,
+                ObservableValue<String>>() {
+            public ObservableValue<String> call(
+                    TableColumn.CellDataFeatures<SelfTestResult, String> cell) {
+                SelfTestResult result = cell.getValue();
+                String value;
+                if (field == 0) {
+                    value = result.getName();
+                } else if (field == 1) {
+                    value = result.getStatus().name();
+                } else if (field == 2) {
+                    value = result.getElapsedMillis() + " ms";
+                } else {
+                    value = result.getMessage();
+                }
+                return new ReadOnlyStringWrapper(value);
+            }
+        });
+        return column;
     }
 
     private VBox selfTestContent() {
-        return new VBox(10, new HBox(10, selfTestButton), selfTestSummary, selfTestResults);
+        VBox box = new VBox(8);
+        box.getChildren().addAll(new HBox(10, selfTestButton), selfTestSummary,
+            selfTestTable);
+        return box;
     }
 
-    private HBox row(String captionText, Label value) {
-        return new HBox(8, Ui.muted(captionText), Ui.spacer(), value);
-    }
-
-    private static String formatBytes(long value) {
+    static String formatBytes(long value) {
         if (value <= 0L) {
             return "0 B";
         }
@@ -201,18 +255,63 @@ public class DiagnosticsView {
         return (value / 1024L) + " KiB";
     }
 
+    static String countText(int value) {
+        return value < 0 ? "Unknown" : Integer.toString(value);
+    }
+
+    /** Keeps a list to its first entries; the remainder is summarised by the caller. */
+    static List<String> boundedLines(List<String> lines, int max) {
+        ArrayList<String> bounded = new ArrayList<String>();
+        if (lines == null) {
+            return bounded;
+        }
+        int limit = max < 0 ? lines.size() : Math.min(max, lines.size());
+        for (int index = 0; index < limit; index++) {
+            bounded.add(lines.get(index));
+        }
+        return bounded;
+    }
+
+    static String statusTone(SelfTestStatus status) {
+        if (status == SelfTestStatus.FAIL) {
+            return "metric-error";
+        }
+        if (status == SelfTestStatus.PASS) {
+            return "metric-ok";
+        }
+        return "metric-warn";
+    }
+
+    private static void setTone(Label label, String tone) {
+        label.getStyleClass().removeAll("metric-ok", "metric-warn", "metric-error");
+        if (tone != null && tone.length() > 0) {
+            label.getStyleClass().add(tone);
+        }
+    }
+
     private void refresh() {
         if (!sampling.compareAndSet(false, true)) {
             return;
         }
         refreshButton.setDisable(true);
-        Ui.setStatus(sampleStatus, "Sampling...");
         try {
             state.getExecutor().submit(new SampleTask());
         } catch (RuntimeException error) {
             sampling.set(false);
             refreshButton.setDisable(false);
-            Ui.setStatusError(sampleStatus, "Sampler busy: " + error.getMessage());
+            showFreshnessError("Sampler busy: " + error.getMessage());
+        }
+    }
+
+    private void markFresh() {
+        freshness.getStyleClass().remove("status-error");
+        freshness.setText("Updated " + new SimpleDateFormat("HH:mm:ss").format(new Date()));
+    }
+
+    private void showFreshnessError(String message) {
+        freshness.setText(message);
+        if (!freshness.getStyleClass().contains("status-error")) {
+            freshness.getStyleClass().add("status-error");
         }
     }
 
@@ -238,6 +337,7 @@ public class DiagnosticsView {
         threadValue.setText(Integer.toString(snapshot.getThreadCount()));
         agentValue.setText(Integer.toString(snapshot.getActiveAgents()));
         databaseValue.setText(snapshot.isDatabaseHealthy() ? "Healthy" : "Unavailable");
+        setTone(databaseValue, snapshot.isDatabaseHealthy() ? "metric-ok" : "metric-error");
         cacheValue.setText(String.format("%.1f%%", snapshot.getCacheHitRate() * 100.0));
         uptimeValue.setText((snapshot.getUptimeMillis() / 1000) + " s");
         providerValue.setText(Integer.toString(snapshot.getProviderAccountCount()));
@@ -258,16 +358,17 @@ public class DiagnosticsView {
         pluginStatusValue.setText("registered " + countText(snapshot.getPluginRegisteredCount())
             + " / started " + countText(snapshot.getPluginStartedCount())
             + " / failed " + countText(snapshot.getPluginFailedCount()));
+        setTone(pluginStatusValue, snapshot.getPluginFailedCount() > 0
+            ? "metric-warn" : "");
         searchValue.setText(searchText(snapshot));
+        setTone(searchValue, snapshot.getSearchIndexStatus().length() == 0
+            ? "metric-warn" : "");
         applyProviderHealth(snapshot);
         errorCountValue.setText(Integer.toString(snapshot.getErrorCount()));
         String lastError = snapshot.getLastError();
         lastErrorValue.setText(lastError.length() == 0 ? "None" : lastError);
         applyErrors(errors);
-    }
-
-    private String countText(int value) {
-        return value < 0 ? "Unknown" : Integer.toString(value);
+        markFresh();
     }
 
     private String searchText(DiagnosticsSnapshot snapshot) {
@@ -289,22 +390,27 @@ public class DiagnosticsView {
             String status = snapshot.getProviderHealthStatus();
             providerHealthValue.setText("unavailable".equals(status)
                 ? "Unknown (no provider source)" : "No provider accounts");
+            setTone(providerHealthValue, "unavailable".equals(status)
+                ? "metric-warn" : "");
             return;
         }
         providerHealthValue.setText(lines.size() + " account(s)");
-        for (int index = 0; index < lines.size(); index++) {
-            providerHealthList.getChildren().add(Ui.muted(lines.get(index)));
+        setTone(providerHealthValue, "metric-ok");
+        List<String> shown = boundedLines(lines, MAX_PROVIDER_LINES);
+        for (int index = 0; index < shown.size(); index++) {
+            providerHealthList.getChildren().add(Ui.muted(shown.get(index)));
+        }
+        if (lines.size() > MAX_PROVIDER_LINES) {
+            providerHealthList.getChildren().add(Ui.muted(
+                "+" + (lines.size() - MAX_PROVIDER_LINES) + " more account(s)"));
         }
     }
 
     private void applyErrors(List<String> errors) {
-        errorList.getChildren().clear();
-        if (errors.isEmpty()) {
-            errorList.getChildren().add(Ui.muted("No errors recorded."));
-            return;
-        }
-        for (int index = 0; index < errors.size(); index++) {
-            errorList.getChildren().add(Ui.muted(errors.get(index)));
+        errorRows.clear();
+        List<String> bounded = boundedLines(errors, MAX_ERRORS);
+        for (int index = 0; index < bounded.size(); index++) {
+            errorRows.add(bounded.get(index));
         }
     }
 
@@ -319,7 +425,7 @@ public class DiagnosticsView {
             return;
         }
         selfTestButton.setDisable(true);
-        selfTestResults.getChildren().clear();
+        selfTestRows.clear();
         Ui.setStatus(selfTestSummary, "Running self-test...");
         try {
             state.getExecutor().submit(new SelfTestTask());
@@ -389,19 +495,10 @@ public class DiagnosticsView {
         public void run() {
             selfTestRunning.set(false);
             selfTestButton.setDisable(false);
-            selfTestResults.getChildren().clear();
+            selfTestRows.clear();
             List<SelfTestResult> results = report.getResults();
             for (int index = 0; index < results.size(); index++) {
-                SelfTestResult result = results.get(index);
-                Label line = new Label(resultText(result));
-                line.setWrapText(true);
-                line.getStyleClass().add("label-muted");
-                if (result.getStatus() == SelfTestStatus.FAIL) {
-                    line.getStyleClass().add("status-error");
-                } else if (result.getStatus() == SelfTestStatus.PASS) {
-                    line.getStyleClass().add("status-success");
-                }
-                selfTestResults.getChildren().add(line);
+                selfTestRows.add(results.get(index));
             }
             SelfTestStatus overall = report.getOverallStatus();
             if (overall == SelfTestStatus.FAIL) {
@@ -411,11 +508,6 @@ public class DiagnosticsView {
             } else {
                 Ui.setStatus(selfTestSummary, report.getSummary());
             }
-        }
-
-        private String resultText(SelfTestResult result) {
-            return result.getStatus().name() + "  " + result.getName() + " - "
-                + result.getMessage() + " (" + result.getElapsedMillis() + " ms)";
         }
     }
 
@@ -448,7 +540,7 @@ public class DiagnosticsView {
 
         public void run() {
             refreshButton.setDisable(false);
-            Ui.setStatusError(sampleStatus, "Sample failed: " + this.message);
+            showFreshnessError("Sample failed: " + this.message);
         }
     }
 
@@ -465,15 +557,44 @@ public class DiagnosticsView {
             refreshButton.setDisable(false);
             if (snapshot != null) {
                 apply(snapshot, errors);
-                Ui.setStatusSuccess(sampleStatus, "Sample updated.");
             }
+        }
+    }
+
+    private final class StatusCell
+            extends TableCell<SelfTestResult, String> {
+
+        protected void updateItem(String item, boolean empty) {
+            super.updateItem(item, empty);
+            getStyleClass().removeAll("metric-ok", "metric-warn", "metric-error");
+            if (empty || item == null) {
+                setText(null);
+                return;
+            }
+            setText(item);
+            SelfTestResult result = getTableRow() == null ? null : getTableRow().getItem();
+            if (result != null) {
+                String tone = statusTone(result.getStatus());
+                if (tone.length() > 0) {
+                    getStyleClass().add(tone);
+                }
+            }
+        }
+    }
+
+    private final class StatusCellFactory implements Callback<TableColumn<SelfTestResult, String>,
+            TableCell<SelfTestResult, String>> {
+
+        public TableCell<SelfTestResult, String> call(
+                TableColumn<SelfTestResult, String> column) {
+            return new StatusCell();
         }
     }
 
     // MainShell keeps views in a cache, so the timer only runs while this view is mounted.
     private class SceneListener implements ChangeListener<Scene> {
         public void changed(ObservableValue<? extends Scene> source, Scene oldScene,
-                            Scene newScene) {
+                Scene newScene) {
             if (newScene == null) {
                 timer.stop();
             } else {

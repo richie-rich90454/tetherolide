@@ -1,0 +1,52 @@
+/*
+ * Data workspace: backup operations.
+ *
+ * Scoped by element id so these rules never reach another workspace. Colors,
+ * borders and surfaces come from the semantic tokens in app.css, so the light
+ * theme needs no separate rules here.
+ */
+
+#data-page {
+    -fx-spacing: 12;
+}
+
+#data-toolbar {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+    -fx-padding: 0 0 10 0;
+    -fx-border-color: transparent transparent -t-separator transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+#data-toolbar .text-field {
+    -fx-min-width: 140;
+}
+
+#data-history {
+    -fx-pref-height: 300;
+    -fx-min-height: 160;
+}
+
+#data-history .column-header-background {
+    -fx-background-color: -t-surface;
+}
+
+#data-history .table-row-cell:odd {
+    -fx-background-color: -t-panel;
+}
+
+#data-housekeeping {
+    -fx-spacing: 8;
+    -fx-padding: 12 0 0 0;
+    -fx-border-color: -t-separator transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+#data-housekeeping .stat-label {
+    -fx-min-width: 140;
+}
+
+#data-housekeeping .stat-value {
+    -fx-font-size: 13px;
+    -fx-font-weight: 500;
+}

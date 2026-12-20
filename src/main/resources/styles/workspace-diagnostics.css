@@ -1,0 +1,65 @@
+/*
+ * Diagnostics workspace: dense health readout.
+ *
+ * Metrics, self-test results and error history are flat sections; the only
+ * borders are separators. Colors come from the semantic tokens in app.css so
+ * both themes share these rules.
+ */
+
+#diagnostics-page {
+    -fx-spacing: 14;
+}
+
+.diagnostics-section {
+    -fx-spacing: 8;
+    -fx-padding: 12 0 0 0;
+    -fx-border-color: -t-separator transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+.metrics-groups {
+    -fx-padding: 4 0 8 0;
+}
+
+.metric-group {
+    -fx-pref-width: 420;
+    -fx-min-width: 300;
+    -fx-spacing: 4;
+}
+
+.metric-group-title {
+    -fx-text-fill: -t-text-secondary;
+    -fx-font-size: 12px;
+    -fx-font-weight: 700;
+    -fx-padding: 0 0 2 0;
+}
+
+.metric-caption {
+    -fx-text-fill: -t-muted;
+    -fx-font-size: 11px;
+}
+
+.metric-value {
+    -fx-text-fill: -t-text;
+    -fx-font-size: 12px;
+}
+
+.metric-ok {
+    -fx-text-fill: -t-success;
+}
+
+.metric-warn {
+    -fx-text-fill: -t-warning;
+}
+
+.metric-error {
+    -fx-text-fill: -t-error;
+}
+
+#diagnostics-page .table-view {
+    -fx-pref-height: 200;
+}
+
+#diagnostics-page .list-view {
+    -fx-pref-height: 160;
+}
