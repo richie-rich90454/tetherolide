@@ -387,3 +387,7 @@ With an 8-task bound there is no pool-exhaustion advantage to realize. Heap delt
 negligible for both. Keep `BoundedPlatformExecutor` as the default; revisit virtual
 threads only for long-blocking, high-concurrency workloads, which this benchmark does
 not exercise.
+
+## Benchmark methodology and regression gate
+
+Microbenchmarks on a shared machine vary by up to an order of magnitude between runs, so each metric now warms up and reports the minimum of several samples, the least-interference estimator. The recorded baseline in `scripts/development/performance-baseline.json` carries a mean and an observed standard deviation per metric, and a metric counts as a regression only when it is both more than 50% slower and more than three standard deviations slower; while a metric has no variance data only the percentage rule applies. Baselines are machine-specific: regenerate them on a new runner before enforcing the gate there. The proof's benchmark step runs the comparison and fails on a significant regression.
