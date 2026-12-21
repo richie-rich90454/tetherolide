@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** Verifies bounded history reads and index correctness at stress workloads. */
 public class HistoryStressTest {
@@ -18,7 +19,9 @@ public class HistoryStressTest {
     private static final int SAMPLE_COUNT = 5;
     private static final int BATCH_SIZE = 5000;
 
+    // The million-message workload is deliberately long; the global 600 s default is for ordinary tests.
     @Test
+    @Timeout(1800)
     public void paginatedHistoryStaysBoundedAndSearchFindsSampledMessages() throws Exception {
         int total = StressConfig.messages();
         Path directory = StressFiles.newDirectory("tetherolide-history-");
