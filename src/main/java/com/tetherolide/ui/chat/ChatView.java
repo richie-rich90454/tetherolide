@@ -34,8 +34,10 @@ import com.tetherolide.provider.ToolCall;
 import com.tetherolide.provider.ToolCallParser;
 import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.accessibility.Shortcuts;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.markdown.MarkdownRenderer;
 import com.tetherolide.ui.models.ModelsView;
@@ -198,7 +200,7 @@ public class ChatView extends ChatStreamPainter {
         stopButton.setVisible(false);
         stopButton.setManaged(false);
         sendButton.getStyleClass().add("send-button");
-        sendButton.setTooltip(new Tooltip("Send (Ctrl+Enter)"));
+        sendButton.setTooltip(new Tooltip("Send (" + Shortcuts.displayName() + "+Enter)"));
         sendButton.setOnAction(new SendHandler());
         moreButton.getStyleClass().addAll("ghost-button", "chat-header-button");
         moreButton.setTooltip(new Tooltip("Conversation actions"));
@@ -755,7 +757,7 @@ public class ChatView extends ChatStreamPainter {
         private Conversation prepareConversation() {
             Conversation conversation = current;
             if (isNew || conversation == null) {
-                String title = text.length() > 56 ? text.substring(0, 56) : text;
+                String title = TextFormat.truncate(text, 56);
                 conversation = state.getConversations().create(title, "chat");
                 current = conversation;
                 Platform.runLater(new ConversationCreated(conversation));

@@ -36,6 +36,7 @@ import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.markdown.MarkdownRenderer;
 import com.tetherolide.ui.models.ModelsView;
@@ -187,8 +188,8 @@ abstract class ChatPanels extends ChatAttachments {
         }
         Label totals = new Label("Prefix: ~" + report.getPrefixTokens()
             + " | Total: ~" + report.getTotalTokens()
-            + " | " + report.getMessageCount() + " messages, "
-            + report.getDroppedMessages() + " dropped");
+            + " | " + TextFormat.plural(report.getMessageCount(), "message", "messages")
+            + ", " + report.getDroppedMessages() + " dropped");
         totals.getStyleClass().add("list-subtitle");
         totals.setWrapText(true);
         contextPanel.getChildren().add(totals);

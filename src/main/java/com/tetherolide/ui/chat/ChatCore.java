@@ -36,6 +36,7 @@ import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.markdown.MarkdownRenderer;
 import com.tetherolide.ui.models.ModelsView;
@@ -298,7 +299,8 @@ abstract class ChatCore {
         if (bytes < 1024L * 1024L) {
             return (bytes / 1024L) + " KB";
         }
-        return String.format(Locale.ROOT, "%.1f MB", Double.valueOf(bytes / (1024.0 * 1024.0)));
+        return String.format(Locale.getDefault(), "%.1f MB",
+            Double.valueOf(bytes / (1024.0 * 1024.0)));
     }
 
     /** Short, stable age for a conversation row: minutes, hours, days, then a date. */
@@ -322,10 +324,7 @@ abstract class ChatCore {
         if (days < 7L) {
             return days + "d ago";
         }
-        java.time.ZonedDateTime date = java.time.Instant.ofEpochMilli(then)
-            .atZone(java.time.ZoneId.systemDefault());
-        return date.getDayOfMonth() + " " + monthShort(date.getMonthValue())
-            + " " + date.getYear();
+        return TextFormat.date(then);
     }
 
     static String monthShort(int month) {

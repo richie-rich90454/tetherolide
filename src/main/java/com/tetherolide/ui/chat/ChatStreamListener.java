@@ -69,7 +69,11 @@ public class ChatStreamListener implements StreamListener {
             if (delta.length() > room) {
                 // The cap bounds memory; any delta beyond it is deliberately discarded.
                 if (room > 0) {
-                    text.append(delta.substring(0, room));
+                    int end = room;
+                    if (Character.isHighSurrogate(delta.charAt(end - 1))) {
+                        end--;
+                    }
+                    text.append(delta, 0, end);
                 }
                 truncated = true;
                 if (error == null) {

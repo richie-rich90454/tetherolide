@@ -1,5 +1,6 @@
 package com.tetherolide.ui.chat;
 
+import com.tetherolide.ui.accessibility.Shortcuts;
 import com.tetherolide.ui.components.Ui;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -74,7 +75,8 @@ final class ChatShortcuts {
     void configureComposer() {
         view.composer.getStyleClass().add("composer-input");
         view.composer.setWrapText(true);
-        view.composer.setPromptText("Message Tetherolide. Ctrl+Enter sends; Escape stops.");
+        view.composer.setPromptText("Message Tetherolide. "
+            + Shortcuts.displayName() + "+Enter sends; Escape stops.");
         view.composer.setAccessibleText("Message composer");
         view.composer.setPrefRowCount(3);
         view.composer.setOnKeyPressed(new ComposerKeyHandler());

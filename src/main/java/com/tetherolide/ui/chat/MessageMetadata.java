@@ -106,7 +106,8 @@ public final class MessageMetadata {
         if (millis < 1000L) {
             return millis + " ms";
         }
-        return String.format(Locale.ROOT, "%.1f s", Double.valueOf(millis / 1000.0));
+        return String.format(Locale.getDefault(), "%.1f s",
+            Double.valueOf(millis / 1000.0));
     }
 
     /** Maps whatever ended the stream to one short word for the metadata row. */
