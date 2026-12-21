@@ -30,6 +30,7 @@ import javafx.scene.shape.Shape;
 import javafx.scene.text.Font;
 import javafx.css.PseudoClass;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.util.Duration;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -198,9 +199,9 @@ public final class Capture {
 
         private static void assertCoreColors(ThemeSample sample, ThemeColors colors) {
             assertColor("root background", colors.canvas, background(sample.root));
-            assertColor("selected module background", colors.selected,
-                background(sample.selectedNav));
-            assertColor("selected module text", colors.foreground,
+            assertColor("selected module underline", colors.accent,
+                bottomBorderColor(sample.selectedNav));
+            assertColor("selected module text", colors.text,
                 (Color) sample.selectedNav.getTextFill());
             assertColor("selected Library background", colors.library,
                 background(sample.selectedLibrary));
@@ -230,7 +231,7 @@ public final class Capture {
             if (moduleIconStroke == null) {
                 throw new IllegalStateException(theme + " selected module icon has no stroke");
             }
-            assertColor("selected module icon", colors.foreground,
+            assertColor("selected module icon", colors.accent,
                 (Color) moduleIconStroke.getStroke());
 
             Group libraryIcon = (Group) sample.selectedLibrary.getGraphic();
@@ -245,7 +246,7 @@ public final class Capture {
         private static final class ThemeSample {
 
             final VBox root = new VBox(10);
-            final Button selectedNav;
+            final ToggleButton selectedNav;
             final Button selectedLibrary;
             final Button primary;
             final Button hovered;
@@ -258,8 +259,9 @@ public final class Capture {
 
             ThemeSample() {
                 root.getStyleClass().addAll("root", "app-root");
-                selectedNav = new Button("Library", AppIcons.create("library"));
-                selectedNav.getStyleClass().addAll("nav-button", "nav-selected");
+                selectedNav = new ToggleButton("Library", AppIcons.create("library"));
+                selectedNav.getStyleClass().add("nav-button");
+                selectedNav.setSelected(true);
                 selectedLibrary = new Button("Library", AppIcons.create("library"));
                 selectedLibrary.getStyleClass().addAll("library-home", "active");
                 primary = new Button("Add", AppIcons.create("plus"));
@@ -294,6 +296,8 @@ public final class Capture {
 
             final Color canvas;
             final Color selected;
+            final Color accent;
+            final Color text;
             final Color foreground;
             final Color library;
             final Color libraryForeground;
@@ -307,6 +311,8 @@ public final class Capture {
             private ThemeColors(Map<String, Color> tokens) {
                 canvas = token(tokens, "-t-canvas");
                 selected = token(tokens, "-t-nav-selected");
+                accent = token(tokens, "-t-accent");
+                text = token(tokens, "-t-text");
                 foreground = token(tokens, "-t-strong-foreground");
                 library = token(tokens, "-t-library-selected");
                 libraryForeground = token(tokens, "-t-library-selected-foreground");
@@ -386,6 +392,17 @@ public final class Capture {
                 }
             }
             throw new IllegalStateException("Focused field has no resolved outline");
+        }
+
+        private static Color bottomBorderColor(Region region) {
+            if (region.getBorder() != null) {
+                for (javafx.scene.layout.BorderStroke stroke : region.getBorder().getStrokes()) {
+                    if (stroke.getBottomStroke() instanceof Color) {
+                        return (Color) stroke.getBottomStroke();
+                    }
+                }
+            }
+            throw new IllegalStateException("Selected navigation has no resolved underline");
         }
 
         private static void assertColor(String name, Color expected, Color actual) {
