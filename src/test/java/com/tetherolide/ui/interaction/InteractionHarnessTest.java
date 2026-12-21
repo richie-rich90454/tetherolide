@@ -749,15 +749,31 @@ public class InteractionHarnessTest {
 
     /** The catalog may be a ListView or, after the redesign, a TableView. */
     private java.util.List<?> firstItems() {
+        javafx.scene.control.TableView<?> catalog = catalogTable(shell.root());
+        if (catalog != null) {
+            return catalog.getItems();
+        }
         Node node = shell.root().lookup(".list-view");
         if (node instanceof ListView) {
             return ((ListView<?>) node).getItems();
         }
-        node = shell.root().lookup(".table-view");
-        if (node instanceof javafx.scene.control.TableView) {
-            return ((javafx.scene.control.TableView<?>) node).getItems();
+        return null; // why: the catalog control is not in the scene yet
+    }
+
+    private static javafx.scene.control.TableView<?> catalogTable(Node node) {
+        if (node instanceof javafx.scene.control.TableView
+                && "Model catalog".equals(node.getAccessibleText())) {
+            return (javafx.scene.control.TableView<?>) node;
         }
-        return null; // why: neither control is in the scene yet
+        if (node instanceof javafx.scene.Parent) {
+            for (Node child : ((javafx.scene.Parent) node).getChildrenUnmodifiable()) {
+                javafx.scene.control.TableView<?> found = catalogTable(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null; // why: this subtree holds no catalog table
     }
 
     private final class ApplyFilter implements Runnable {
