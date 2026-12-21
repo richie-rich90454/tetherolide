@@ -125,6 +125,50 @@ abstract class ChatThread extends ChatActions {
         StackPane centeredThread = new StackPane(messages);
         centeredThread.setAlignment(Pos.TOP_CENTER);
         messageScroll.setContent(centeredThread);
+        messageScroll.vvalueProperty().addListener(new ThreadScrollListener());
+    }
+
+    /** Shifts the rendered window when the user scrolls to either edge. */
+    class ThreadScrollListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldValue, Number newValue) {
+            if (adjustingScroll || streamingActive || newValue == null) {
+                return;
+            }
+            if (threadMessages.size() <= RENDER_WINDOW_SIZE) {
+                return;
+            }
+            double value = newValue.doubleValue();
+            if (value <= 0.005) {
+                shiftWindow(-RENDER_SHIFT_SIZE);
+            } else if (value >= 0.995) {
+                shiftWindow(RENDER_SHIFT_SIZE);
+            }
+        }
+    }
+
+    /** Re-renders a bounded window instead of every loaded message. */
+    void shiftWindow(int delta) {
+        if (streamingActive) {
+            return;
+        }
+        int next = nextWindowStart(windowStart, delta, threadMessages.size(),
+            RENDER_WINDOW_SIZE);
+        if (next == windowStart) {
+            return;
+        }
+        boolean upward = next < windowStart;
+        windowStart = next;
+        adjustingScroll = true;
+        renderingWindow = true;
+        try {
+            renderWindow();
+            refreshThreadSearch();
+            messageScroll.setVvalue(upward ? 1.0 : 0.0);
+        } finally {
+            renderingWindow = false;
+            adjustingScroll = false;
+        }
     }
 
     HBox buildThreadSearchBar() {
@@ -170,6 +214,101 @@ abstract class ChatThread extends ChatActions {
         }
     }
 
+    void addEarlierMessagesRow() {
+        HBox row = new HBox();
+        row.getStyleClass().add("load-earlier-row");
+        row.setAlignment(Pos.CENTER);
+        Button earlier = new Button("Earlier messages");
+        earlier.getStyleClass().addAll("ghost-button", "load-earlier");
+        earlier.setOnAction(new EarlierMessagesHandler());
+        row.getChildren().add(earlier);
+        messages.getChildren().add(row);
+    }
+
+    void addLoadEarlierRow() {
+        HBox row = new HBox();
+        row.getStyleClass().add("load-earlier-row");
+        row.setAlignment(Pos.CENTER);
+        Button earlier = new Button("Load earlier");
+        earlier.getStyleClass().addAll("ghost-button", "load-earlier");
+        earlier.setOnAction(new LoadEarlierHandler());
+        row.getChildren().add(earlier);
+        messages.getChildren().add(row);
+    }
+
+    class EarlierMessagesHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            shiftWindow(-RENDER_SHIFT_SIZE);
+        }
+    }
+
+    /** Regenerate acts on the last user turn even when it scrolled out of the window. */
+    void refreshLastUserFromThread() {
+        int index = previousUserIndex(threadMessages, threadMessages.size());
+        if (index < 0) {
+            lastUserId = null;
+            lastUserPrompt = "";
+            return;
+        }
+        ChatMessage message = threadMessages.get(index);
+        lastUserId = message.getId();
+        lastUserPrompt = stripAttachmentMarkers(message.getText());
+    }
+
+    void registerCard(Node card) {
+        messageCards.add(card);
+        card.focusedProperty().addListener(new CardFocusListener(card));
+        if (rovingCardIndex >= messageCards.size()) {
+            rovingCardIndex = messageCards.size() - 1;
+        }
+        if (rovingCardIndex < 0) {
+            rovingCardIndex = 0;
+        }
+        if (!renderingWindow) {
+            applyRovingTabIndex();
+        }
+        // shortcut: direct appends between renders can exceed the window; a reload re-bounds it.
+    }
+
+    class CardFocusListener implements ChangeListener<Boolean> {
+        final Node card;
+
+        CardFocusListener(Node value) {
+            this.card = value;
+        }
+
+        public void changed(ObservableValue<? extends Boolean> source,
+                            Boolean oldValue, Boolean newValue) {
+            if (!newValue.booleanValue()) {
+                return;
+            }
+            int index = messageCards.indexOf(this.card);
+            if (index >= 0) {
+                rovingCardIndex = index;
+                applyRovingTabIndex();
+            }
+        }
+    }
+
+    /** One Tab stop for the whole thread; arrows move the roving focus. */
+    void applyRovingTabIndex() {
+        for (int index = 0; index < messageCards.size(); index++) {
+            setCardTraversable(messageCards.get(index), index == rovingCardIndex);
+        }
+    }
+
+    /** Only the roving card is a Tab stop; Enter reaches its actions instead. */
+    void setCardTraversable(Node node, boolean traversable) {
+        node.setFocusTraversable(traversable);
+        if (node instanceof Parent) {
+            Parent parent = (Parent) node;
+            List<Node> children = parent.getChildrenUnmodifiable();
+            for (int index = 0; index < children.size(); index++) {
+                setCardTraversable(children.get(index), false);
+            }
+        }
+    }
+
     Label createMessageCard(String role, String text, String cardStyle,
                                     Pos alignment, double maxWidth) {
         Label body = new Label(text);
@@ -187,8 +326,9 @@ abstract class ChatThread extends ChatActions {
         row.setAlignment(alignment);
         row.setMaxWidth(Double.MAX_VALUE);
         row.setUserData(text == null ? "" : text);
-        messageCards.add(card);
+        registerCard(card);
         messages.getChildren().add(row);
+        noteAppendedRow(row);
         return body;
     }
 
@@ -214,7 +354,6 @@ abstract class ChatThread extends ChatActions {
         MessageActions menu = new MessageActions(messageText, previousUserText,
             previousUserId, assistant, editMessageId, editText);
         card.setOnContextMenuRequested(new MessageMenuHandler(menu));
-        card.setFocusTraversable(true);
         FocusSupport.track(card);
         // A visible button keeps the same menu reachable from the keyboard.
         Button more = new Button("More");
@@ -278,7 +417,6 @@ abstract class ChatThread extends ChatActions {
             stripAttachmentMarkers(text));
         appendMetadataRow(card, metadataFor(message));
         messageScroll.setVvalue(1.0);
-        refreshThreadSearchIfActive();
     }
 
     /** Renders the non-text parts the chat view understands: images, code, documents. */
@@ -381,8 +519,9 @@ abstract class ChatThread extends ChatActions {
         row.setAlignment(Pos.CENTER_LEFT);
         row.setMaxWidth(Double.MAX_VALUE);
         row.setUserData("");
-        messageCards.add(card);
+        registerCard(card);
         messages.getChildren().add(row);
+        noteAppendedRow(row);
         messageScroll.setVvalue(1.0);
         return flow;
     }
@@ -407,7 +546,6 @@ abstract class ChatThread extends ChatActions {
         card.setAccessibleText("Tetherolide: " + (text == null ? "" : text));
         attachMessageActions(card, text, previousUserText, previousUserId, true, null, null);
         appendMetadataRow(card, metadataFor(stored));
-        refreshThreadSearchIfActive();
     }
 
     void renderFinalAnswer(String answer) {
@@ -600,7 +738,16 @@ abstract class ChatThread extends ChatActions {
             threadMessages.addAll(0, older);
             oldestLoadedSequence = oldestSequence(threadMessages);
             hasEarlierMessages = older.size() >= PAGE_SIZE;
-            renderThread();
+            windowStart = 0;
+            adjustingScroll = true;
+            renderingWindow = true;
+            try {
+                renderWindow();
+                refreshThreadSearch();
+            } finally {
+                renderingWindow = false;
+                adjustingScroll = false;
+            }
             // Show the newly loaded older block instead of jumping to the bottom.
             messageScroll.setVvalue(0.0);
         }
@@ -625,7 +772,6 @@ abstract class ChatThread extends ChatActions {
                 card.setFocusTraversable(true);
                 card.setAccessibleText("Tool: " + ToolMessageContent.summary(part));
                 card.setUserData(ToolMessageContent.summary(part));
-                messageCards.add(card);
                 Label summary = new Label(ToolMessageContent.summary(part));
                 summary.getStyleClass().addAll("message-text", "label-muted");
                 summary.setWrapText(true);
@@ -658,7 +804,9 @@ abstract class ChatThread extends ChatActions {
                 });
                 FocusSupport.install(toggle, "Show tool call details");
                 card.getChildren().addAll(summary, toggle, contents);
+                registerCard(card);
                 messages.getChildren().add(card);
+                noteAppendedRow(card);
             }
             messageScroll.setVvalue(1.0);
             return true;
@@ -873,7 +1021,6 @@ abstract class ChatThread extends ChatActions {
         scrollToNode(searchMatchNodes.get(searchMatchIndex));
         matchCountLabel.setText((searchMatchIndex + 1) + " / " + searchMatchNodes.size());
     }
-
     void scrollToNode(Node node) {
         double contentHeight = messageScroll.getContent().getBoundsInLocal().getHeight();
         if (contentHeight <= 0) {
@@ -885,7 +1032,13 @@ abstract class ChatThread extends ChatActions {
         } else if (value > 1) {
             value = 1;
         }
-        messageScroll.setVvalue(value);
+        boolean previous = adjustingScroll;
+        adjustingScroll = true;
+        try {
+            messageScroll.setVvalue(value);
+        } finally {
+            adjustingScroll = previous;
+        }
     }
 
     int focusedCardIndex() {

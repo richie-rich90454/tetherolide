@@ -229,9 +229,11 @@ abstract class ChatPanels extends ChatAttachments {
         public void handle(ActionEvent event) {
             String problem = systemInstructionProblem(systemInstructionField.getText());
             if (problem != null) {
+                systemInstructionField.setAccessibleHelp(problem);
                 Ui.setStatusError(instructionStatus, problem);
                 return;
             }
+            systemInstructionField.setAccessibleHelp(null);
             String value = systemInstructionField.getText() == null
                 ? "" : systemInstructionField.getText().trim();
             saveInstructionButton.setDisable(true);
@@ -276,6 +278,7 @@ abstract class ChatPanels extends ChatAttachments {
                 return;
             }
             appliedSystemInstruction = this.value;
+            systemInstructionField.setAccessibleHelp(null);
             Ui.setStatusSuccess(instructionStatus, "Instruction saved.");
         }
     }
@@ -380,6 +383,7 @@ abstract class ChatPanels extends ChatAttachments {
             String prompt = composer.getText().trim();
             TextInputDialog dialog = new TextInputDialog();
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("Save template");
             dialog.setHeaderText("Name this instruction + prompt template");
             String name = dialog.showAndWait().orElse("").trim();
@@ -522,6 +526,7 @@ abstract class ChatPanels extends ChatAttachments {
             }
             TextInputDialog dialog = new TextInputDialog();
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("Save preset");
             dialog.setHeaderText("Name this prompt preset");
             String chosen = dialog.showAndWait().orElse("");
@@ -597,52 +602,5 @@ abstract class ChatPanels extends ChatAttachments {
         button.setTooltip(new Tooltip(description));
         button.setOnAction(handler);
         FocusSupport.install(button, description);
-    }
-
-    /** Rebuilds the composer chip row from the markers in the draft text. */
-    void rebuildAttachmentChips() {
-        composerAttachments.getChildren().clear();
-        ArrayList<String> names = attachmentMarkerNames(composer.getText());
-        for (int index = 0; index < names.size(); index++) {
-            composerAttachments.getChildren().add(composerAttachmentChip(names.get(index)));
-        }
-        boolean any = names.size() > 0;
-        composerAttachments.setVisible(any);
-        composerAttachments.setManaged(any);
-    }
-
-    Node composerAttachmentChip(String name) {
-        HBox chip = new HBox(4);
-        chip.getStyleClass().add("composer-attachment");
-        Label label = new Label(name);
-        label.getStyleClass().add("composer-attachment-name");
-        Button remove = new Button("x");
-        remove.getStyleClass().add("composer-attachment-remove");
-        remove.setTooltip(new Tooltip("Remove " + name));
-        remove.setOnAction(new RemoveAttachmentHandler(name));
-        FocusSupport.install(remove, "Remove attachment " + name);
-        chip.getChildren().add(label);
-        chip.getChildren().add(remove);
-        return chip;
-    }
-
-    class RemoveAttachmentHandler implements EventHandler<ActionEvent> {
-        final String name;
-
-        RemoveAttachmentHandler(String value) {
-            this.name = value;
-        }
-
-        public void handle(ActionEvent event) {
-            composer.setText(removeAttachmentMarker(composer.getText(), this.name));
-            composer.requestFocus();
-        }
-    }
-
-    class ComposerTextListener implements ChangeListener<String> {
-        public void changed(ObservableValue<? extends String> source,
-                            String oldValue, String newValue) {
-            rebuildAttachmentChips();
-        }
     }
 }

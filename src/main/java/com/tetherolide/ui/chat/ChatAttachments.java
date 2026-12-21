@@ -210,6 +210,7 @@ abstract class ChatAttachments extends ChatSidebar {
             VBox content = new VBox(8, view, info);
             Dialog<Void> dialog = new Dialog<Void>();
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("Image preview");
             dialog.getDialogPane().setContent(content);
             dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
@@ -240,6 +241,7 @@ abstract class ChatAttachments extends ChatSidebar {
             imageAttachments.clear();
             attachmentById.clear();
             if (this.attachments == null) {
+                forceRebuildAttachmentChips();
                 return;
             }
             for (int index = 0; index < this.attachments.size(); index++) {
@@ -256,6 +258,7 @@ abstract class ChatAttachments extends ChatSidebar {
                     imageAttachments.put(attachment.getFileName(), attachment);
                 }
             }
+            forceRebuildAttachmentChips();
         }
     }
 
@@ -355,4 +358,61 @@ abstract class ChatAttachments extends ChatSidebar {
         }
     }
 
+    /** Rebuilds the composer chip row only when the markers in the draft change. */
+    void rebuildAttachmentChips() {
+        ArrayList<String> names = attachmentMarkerNames(composer.getText());
+        if (!attachmentMarkersChanged(shownAttachmentNames, names)) {
+            return;
+        }
+        shownAttachmentNames.clear();
+        shownAttachmentNames.addAll(names);
+        composerAttachments.getChildren().clear();
+        for (int index = 0; index < names.size(); index++) {
+            composerAttachments.getChildren().add(composerAttachmentChip(names.get(index)));
+        }
+        boolean any = names.size() > 0;
+        composerAttachments.setVisible(any);
+        composerAttachments.setManaged(any);
+    }
+
+    /** The attachment index changed, so chips may now resolve to preview buttons. */
+    void forceRebuildAttachmentChips() {
+        shownAttachmentNames.clear();
+        rebuildAttachmentChips();
+    }
+
+    Node composerAttachmentChip(String name) {
+        HBox chip = new HBox(4);
+        chip.getStyleClass().add("composer-attachment");
+        Label label = new Label(name);
+        label.getStyleClass().add("composer-attachment-name");
+        Button remove = new Button("x");
+        remove.getStyleClass().add("composer-attachment-remove");
+        remove.setTooltip(new Tooltip("Remove " + name));
+        remove.setOnAction(new RemoveAttachmentHandler(name));
+        FocusSupport.install(remove, "Remove attachment " + name);
+        chip.getChildren().add(label);
+        chip.getChildren().add(remove);
+        return chip;
+    }
+
+    class RemoveAttachmentHandler implements EventHandler<ActionEvent> {
+        final String name;
+
+        RemoveAttachmentHandler(String value) {
+            this.name = value;
+        }
+
+        public void handle(ActionEvent event) {
+            composer.setText(removeAttachmentMarker(composer.getText(), this.name));
+            composer.requestFocus();
+        }
+    }
+
+    class ComposerTextListener implements ChangeListener<String> {
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            rebuildAttachmentChips();
+        }
+    }
 }

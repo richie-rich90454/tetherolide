@@ -162,6 +162,7 @@ abstract class ChatActions extends ChatPanels {
             ChoiceDialog<String> dialog = new ChoiceDialog<String>(
                 initial == null ? ids.get(0) : initial, ids);
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("Regenerate with model");
             dialog.setHeaderText("The previous answer is kept in the original branch.");
             String chosen = dialog.showAndWait().orElse("");
@@ -231,6 +232,7 @@ abstract class ChatActions extends ChatPanels {
             }
             TextInputDialog dialog = new TextInputDialog(this.text);
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("Edit message");
             dialog.setHeaderText("Editing creates a new branch; the original stays intact.");
             String edited = dialog.showAndWait().orElse("").trim();
@@ -315,6 +317,7 @@ abstract class ChatActions extends ChatPanels {
             TextInputDialog dialog = new TextInputDialog(
                 ConversationTags.summarize(existing));
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("Conversation tags");
             dialog.setHeaderText("Comma-separated tags (leave blank to remove all)");
             String input = dialog.showAndWait().orElse(null);
@@ -374,6 +377,7 @@ abstract class ChatActions extends ChatPanels {
         public void handle(ActionEvent event) {
             TextInputDialog dialog = new TextInputDialog();
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("New collection");
             dialog.setHeaderText("Name this collection");
             String name = dialog.showAndWait().orElse("").trim();
@@ -419,6 +423,7 @@ abstract class ChatActions extends ChatPanels {
             }
             ChoiceDialog<String> dialog = new ChoiceDialog<String>(names.get(0), names);
             ThemeManager.install(dialog, state);
+            ownDialog(dialog);
             dialog.setTitle("Move to collection");
             dialog.setHeaderText("Move \"" + conversation.getTitle() + "\" into a collection");
             String chosen = dialog.showAndWait().orElse("");
@@ -468,6 +473,7 @@ abstract class ChatActions extends ChatPanels {
             }
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
             ThemeManager.install(confirm, state);
+            ownDialog(confirm);
             confirm.setTitle("Delete collection");
             confirm.setHeaderText("Delete collection \"" + name + "\"?");
             confirm.setContentText("Its conversations are kept.");

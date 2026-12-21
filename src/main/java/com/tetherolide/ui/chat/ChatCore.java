@@ -54,6 +54,8 @@ import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Side;
+import javafx.scene.AccessibleAttribute;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -96,6 +98,7 @@ import javafx.scene.text.TextFlow;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.Callback;
 import javafx.util.Duration;
 import java.io.File;
@@ -126,6 +129,10 @@ abstract class ChatCore {
     static final int MAX_ATTACHMENT_INDEX = 500;
     static final long MAX_ATTACHMENT_BYTES = 64L * 1024L * 1024L;
     static final int PAGE_CARDS = 5;
+    static final int RENDER_WINDOW_SIZE = 40;
+    static final int RENDER_SHIFT_SIZE = 20;
+    static final int STREAM_FLUSH_MILLIS = 60;
+    static final int STREAM_COALESCE_NODES = 24;
     static final String SYSTEM_INSTRUCTION_KEY = "chat.systemInstruction";
     static final String PROMPT_TEMPLATES_KEY = "chat.promptTemplates";
     static final String BASE_SYSTEM_INSTRUCTION =
@@ -169,7 +176,12 @@ abstract class ChatCore {
     final Label matchCountLabel = new Label("");
     final ArrayList<Node> messageCards = new ArrayList<Node>();
     final ArrayList<Node> searchMatchNodes = new ArrayList<Node>();
+    final ArrayList<String> shownAttachmentNames = new ArrayList<String>();
     int searchMatchIndex;
+    int windowStart;
+    int rovingCardIndex;
+    boolean renderingWindow;
+    boolean adjustingScroll;
     final HashSet<UUID> unreadConversationIds = new HashSet<UUID>();
     volatile UUID activeAnswerConversationId;
     final TextArea composer = new TextArea();
@@ -431,6 +443,7 @@ abstract class ChatCore {
         row.setMaxWidth(Double.MAX_VALUE);
         row.setUserData(text == null ? "" : text);
         messages.getChildren().add(row);
+        noteAppendedRow(row);
         messageScroll.setVvalue(1.0);
     }
 
@@ -769,6 +782,28 @@ abstract class ChatCore {
         return role;
     }
 
+    /** Adds one freshly appended row to an active search without rescanning the thread. */
+    void noteAppendedRow(Node row) {
+        if (renderingWindow || row == null) {
+            return;
+        }
+        String query = threadSearchField.getText();
+        if (query == null || query.trim().length() == 0) {
+            return;
+        }
+        Object data = row.getUserData();
+        if (!(data instanceof String) || !textMatchesQuery((String) data, query)) {
+            return;
+        }
+        searchMatchNodes.add(row);
+        if (searchMatchNodes.size() == 1) {
+            showMatch();
+        } else {
+            matchCountLabel.setText((searchMatchIndex + 1) + " / "
+                + searchMatchNodes.size());
+        }
+    }
+
     /** Indexes of texts that contain the query, in order; an empty query matches nothing. */
     static ArrayList<Integer> matchingTextIndexes(List<String> texts, String query) {
         ArrayList<Integer> matches = new ArrayList<Integer>();
@@ -786,6 +821,71 @@ abstract class ChatCore {
             }
         }
         return matches;
+    }
+
+    /** Clamps a requested window start to a valid slice of the loaded messages. */
+    static int windowStartFor(int messageCount, int requestedStart, int windowSize) {
+        if (messageCount <= 0 || windowSize <= 0) {
+            return 0;
+        }
+        int maxStart = messageCount - windowSize;
+        if (maxStart < 0) {
+            maxStart = 0;
+        }
+        if (requestedStart < 0) {
+            return 0;
+        }
+        if (requestedStart > maxStart) {
+            return maxStart;
+        }
+        return requestedStart;
+    }
+
+    static int nextWindowStart(int currentStart, int delta, int messageCount, int windowSize) {
+        return windowStartFor(messageCount, currentStart + delta, windowSize);
+    }
+
+    /** True when the text contains the trimmed query, ignoring case. */
+    static boolean textMatchesQuery(String text, String query) {
+        if (text == null) {
+            return false;
+        }
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (needle.length() == 0) {
+            return false;
+        }
+        return text.toLowerCase(Locale.ROOT).contains(needle);
+    }
+
+    /** Index of the last user message before the given position, or -1. */
+    static int previousUserIndex(List<ChatMessage> messages, int before) {
+        if (messages == null) {
+            return -1;
+        }
+        int start = before > messages.size() ? messages.size() : before;
+        for (int index = start - 1; index >= 0; index--) {
+            ChatMessage message = messages.get(index);
+            if (message != null && "user".equals(message.getRole())) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /** Compares the marker names currently on screen with a fresh parse. */
+    static boolean attachmentMarkersChanged(List<String> shown, List<String> next) {
+        if (shown == null || next == null) {
+            return shown != next;
+        }
+        if (shown.size() != next.size()) {
+            return true;
+        }
+        for (int index = 0; index < shown.size(); index++) {
+            if (!shown.get(index).equals(next.get(index))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static int wrapIndex(int index, int count) {
@@ -847,6 +947,49 @@ abstract class ChatCore {
     }
 
 
+    /** The window that owns chat dialogs, or null before the view is attached. */
+    Window ownerWindow() {
+        if (rootPane != null && rootPane.getScene() != null) {
+            return rootPane.getScene().getWindow();
+        }
+        if (composer.getScene() != null) {
+            return composer.getScene().getWindow();
+        }
+        return null;
+    }
+
+    /** Owns a dialog by the chat window so it stays on top of the right stage. */
+    void ownDialog(Dialog<?> dialog) {
+        if (dialog == null) {
+            return;
+        }
+        Window owner = ownerWindow();
+        if (owner != null) {
+            dialog.initOwner(owner);
+        }
+    }
+
+    /** Inline errors are plain text that screen readers announce when it changes. */
+    void configureErrorAnnouncements() {
+        statusLine.setAccessibleRole(AccessibleRole.TEXT);
+        statusLine.textProperty().addListener(new TextAnnouncer(statusLine));
+        instructionStatus.setAccessibleRole(AccessibleRole.TEXT);
+        instructionStatus.textProperty().addListener(new TextAnnouncer(instructionStatus));
+    }
+
+    class TextAnnouncer implements ChangeListener<String> {
+        final Node node;
+
+        TextAnnouncer(Node value) {
+            this.node = value;
+        }
+
+        public void changed(ObservableValue<? extends String> source,
+                            String oldValue, String newValue) {
+            this.node.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
+        }
+    }
+
     class SuggestionHandler implements EventHandler<ActionEvent> {
         final String suggestion;
 
@@ -872,6 +1015,10 @@ abstract class ChatCore {
     abstract void refreshMoreMenu();
 
     abstract void renderThread();
+
+    abstract void renderWindow();
+
+    abstract void showMatch();
 
     abstract void beginRegeneration();
 

@@ -90,6 +90,7 @@ import javafx.scene.text.TextFlow;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.Callback;
 import javafx.util.Duration;
 import java.io.File;
@@ -110,6 +111,11 @@ public class ChatView extends ChatStreaming {
     final MenuItem regenerateItem = new MenuItem("Regenerate last answer");
     final MenuItem importItem = new MenuItem("Import conversation (JSON)");
     private final ChatShortcuts shortcuts;
+    final PauseTransition streamFlush =
+        new PauseTransition(Duration.millis(STREAM_FLUSH_MILLIS));
+    boolean streamFlushPending;
+    int streamTextNodes;
+    Node focusRestoreTarget;
 
     @SuppressWarnings("this-escape")
     public ChatView(AppState stateValue) {
@@ -122,6 +128,8 @@ public class ChatView extends ChatStreaming {
         composer.textProperty().addListener(new ComposerTextListener());
         configureTagAndThreadSearch();
         configureButtons();
+        configureErrorAnnouncements();
+        streamFlush.setOnFinished(new StreamFlushHandler());
         configureMenuActions();
         configureContextPanels();
         FocusSupport.install(sendButton, "Send message");
@@ -364,6 +372,7 @@ public class ChatView extends ChatStreaming {
 
     private void setStreaming(boolean streaming) {
         streamingActive = streaming;
+        boolean sendHadFocus = sendButton.isFocused();
         sendButton.setDisable(streaming);
         updateSendAvailability();
         stopButton.setVisible(streaming);
@@ -375,10 +384,23 @@ public class ChatView extends ChatStreaming {
             streamingLabel.setAccessibleText("Assistant response streaming");
             statusLine.setAccessibleText("Thinking");
             Ui.setStatus(statusLine, "Thinking...");
+            if (sendHadFocus) {
+                focusRestoreTarget = sendButton;
+                if (!stopButton.isDisable()) {
+                    stopButton.requestFocus();
+                } else {
+                    composer.requestFocus();
+                }
+            }
         } else {
             streamingLabel.setAccessibleText("Assistant response finished");
             statusLine.setAccessibleText("Response complete");
             Ui.setStatus(statusLine, lastUsageText);
+            Node restore = focusRestoreTarget;
+            focusRestoreTarget = null;
+            if (restore != null && !restore.isDisable()) {
+                restore.requestFocus();
+            }
         }
     }
 
@@ -402,13 +424,17 @@ public class ChatView extends ChatStreaming {
         String text = composer.getText().trim();
         if (activeListener != null && !activeListener.isComplete()) {
             // The draft stays in the composer; Stop or Escape ends the current response.
+            composer.setAccessibleHelp(
+                "A response is still streaming. Press Stop or Escape first.");
             Ui.setStatus(statusLine, "A response is still streaming. Press Stop or Escape first.");
             return;
         }
         if (text.length() == 0) {
+            composer.setAccessibleHelp("Type a message to send.");
             Ui.setStatus(statusLine, "Type a message to send.");
             return;
         }
+        composer.setAccessibleHelp(null);
         ProviderAccount account = selectedAccount();
         String modelId = selectedModelId();
         if (account == null || modelId == null) {
@@ -419,6 +445,8 @@ public class ChatView extends ChatStreaming {
         clearEmptyState();
         composer.clear();
         addUserCard(text);
+        stopStreamFlush();
+        streamTextNodes = 0;
         TextFlow answerFlow = addAssistantStreamCard();
         activeBubble = answerFlow;
         activeCard = (VBox) answerFlow.getParent();
@@ -436,7 +464,7 @@ public class ChatView extends ChatStreaming {
         cancelRequested.set(false);
         setStreaming(true);
         submitBackground(new SendTask(account, modelId, text, aware, isNew, true,
-            toolsSupported, appliedSystemInstruction));
+            toolsSupported, appliedSystemInstruction, ownerWindow()));
     }
 
     void regenerate(UUID userMessageId, String previousUserText) {
@@ -483,6 +511,8 @@ public class ChatView extends ChatStreaming {
             return;
         }
         TextFlow answerFlow = addAssistantStreamCard();
+        stopStreamFlush();
+        streamTextNodes = 0;
         activeBubble = answerFlow;
         activeCard = (VBox) answerFlow.getParent();
         activeUserPrompt = text;
@@ -498,7 +528,7 @@ public class ChatView extends ChatStreaming {
         setStreaming(true);
         // The branch already holds the prompt, so no user message is appended here.
         submitBackground(new SendTask(account, modelId, text, aware, false, false,
-            pendingToolsSupported, appliedSystemInstruction));
+            pendingToolsSupported, appliedSystemInstruction, ownerWindow()));
     }
 
     void cancel() {
@@ -521,6 +551,7 @@ public class ChatView extends ChatStreaming {
             return;
         }
         streamFinalized = true;
+        stopStreamFlush();
         String answer = listener.getText();
         TokenUsage usage = listener.getUsage();
         boolean failed = listener.getError() != null;
@@ -556,28 +587,46 @@ public class ChatView extends ChatStreaming {
     }
 
     void renderThread() {
+        windowStart = windowStartFor(threadMessages.size(), threadMessages.size(),
+            RENDER_WINDOW_SIZE);
+        adjustingScroll = true;
+        renderingWindow = true;
+        try {
+            renderWindow();
+            refreshThreadSearch();
+        } finally {
+            renderingWindow = false;
+            adjustingScroll = false;
+        }
+        messageScroll.setVvalue(1.0);
+    }
+
+    /** Renders the messages in [windowStart, windowStart + RENDER_WINDOW_SIZE). */
+    void renderWindow() {
         messages.getChildren().clear();
         messageCards.clear();
         searchMatchNodes.clear();
         searchMatchIndex = 0;
+        rovingCardIndex = 0;
         if (threadMessages.size() == 0) {
             showEmptyState();
             return;
         }
-        if (hasEarlierMessages) {
-            HBox earlierRow = new HBox();
-            earlierRow.getStyleClass().add("load-earlier-row");
-            earlierRow.setAlignment(Pos.CENTER);
-            Button earlier = new Button("Load earlier");
-            earlier.getStyleClass().addAll("ghost-button", "load-earlier");
-            earlier.setOnAction(new LoadEarlierHandler());
-            earlierRow.getChildren().add(earlier);
-            messages.getChildren().add(earlierRow);
+        int end = Math.min(threadMessages.size(), windowStart + RENDER_WINDOW_SIZE);
+        if (windowStart > 0) {
+            addEarlierMessagesRow();
+        } else if (hasEarlierMessages) {
+            addLoadEarlierRow();
         }
         String previousUserText = "";
         UUID previousUserId = null;
-        lastUserId = null;
-        for (int index = 0; index < threadMessages.size(); index++) {
+        int previousIndex = previousUserIndex(threadMessages, windowStart);
+        if (previousIndex >= 0) {
+            ChatMessage previous = threadMessages.get(previousIndex);
+            previousUserText = stripAttachmentMarkers(previous.getText());
+            previousUserId = previous.getId();
+        }
+        for (int index = windowStart; index < end; index++) {
             ChatMessage message = threadMessages.get(index);
             String role = message.getRole();
             if ("tool".equals(role)) {
@@ -594,12 +643,10 @@ public class ChatView extends ChatStreaming {
                 addUserCard(text, message);
                 previousUserText = stripAttachmentMarkers(text);
                 previousUserId = message.getId();
-                lastUserId = message.getId();
-                lastUserPrompt = previousUserText;
             }
         }
-        messageScroll.setVvalue(1.0);
-        refreshThreadSearch();
+        refreshLastUserFromThread();
+        applyRovingTabIndex();
     }
 
     private RequestMessage requestMessage(String formatted, List<ChatMessage> history) {
@@ -647,30 +694,73 @@ public class ChatView extends ChatStreaming {
     private class UpdateBubble implements Runnable {
         public void run() {
             ChatStreamListener listener = activeListener;
-            Node bubble = activeBubble;
-            if (listener == null || bubble == null || !listener.consumeUpdateFlag()) {
+            if (listener == null || activeBubble == null) {
                 return;
             }
-            TextFlow flow = (TextFlow) bubble;
-            if (listener.getError() != null) {
-                flow.getChildren().setAll(new Text("Error: " + listener.getError()));
-                state.getDiagnostics().recordError(listener.getError());
-            } else {
-                String delta = listener.consumeNewText();
-                if (delta.length() > 0) {
-                    flow.getChildren().add(new Text(delta));
-                }
+            // At most one flush is scheduled; deltas accumulate in the listener.
+            if (streamFlushPending) {
+                return;
             }
-            updateUsageStatus(listener.getUsage());
-            messageScroll.setVvalue(1.0);
-            if (listener.isComplete()) {
-                boolean failed = listener.getError() != null;
-                finalizeStream();
-                if (failed) {
-                    Ui.setStatusError(statusLine, "Response failed. See the thread for details.");
+            streamFlushPending = true;
+            streamFlush.playFromStart();
+        }
+    }
+
+    class StreamFlushHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            streamFlushPending = false;
+            flushStream();
+        }
+    }
+
+    void stopStreamFlush() {
+        streamFlush.stop();
+        streamFlushPending = false;
+    }
+
+    /** Paints the accumulated delta at a throttled rate and merges old Text nodes. */
+    void flushStream() {
+        ChatStreamListener listener = activeListener;
+        Node bubble = activeBubble;
+        if (listener == null || !(bubble instanceof TextFlow)) {
+            return;
+        }
+        TextFlow flow = (TextFlow) bubble;
+        listener.consumeUpdateFlag();
+        if (listener.getError() != null) {
+            flow.getChildren().setAll(new Text("Error: " + listener.getError()));
+            state.getDiagnostics().recordError(listener.getError());
+        } else {
+            String delta = listener.consumeNewText();
+            if (delta.length() > 0) {
+                flow.getChildren().add(new Text(delta));
+                streamTextNodes++;
+                if (streamTextNodes >= STREAM_COALESCE_NODES) {
+                    coalesceStreamText(flow);
                 }
             }
         }
+        updateUsageStatus(listener.getUsage());
+        messageScroll.setVvalue(1.0);
+        if (listener.isComplete()) {
+            boolean failed = listener.getError() != null;
+            finalizeStream();
+            if (failed) {
+                Ui.setStatusError(statusLine, "Response failed. See the thread for details.");
+            }
+        }
+    }
+
+    void coalesceStreamText(TextFlow flow) {
+        StringBuilder combined = new StringBuilder();
+        for (int index = 0; index < flow.getChildren().size(); index++) {
+            Node child = flow.getChildren().get(index);
+            if (child instanceof Text) {
+                combined.append(((Text) child).getText());
+            }
+        }
+        flow.getChildren().setAll(new Text(combined.toString()));
+        streamTextNodes = 1;
     }
 
     private class ToolAwareListener implements StreamListener {
@@ -719,10 +809,12 @@ public class ChatView extends ChatStreaming {
         private final boolean appendUser;
         private final boolean toolsSupported;
         private final String customInstruction;
+        private final Window owner;
 
         SendTask(ProviderAccount accountValue, String modelValue, String textValue,
                  ToolAwareListener listenerValue, boolean newValue, boolean appendUserValue,
-                 boolean toolsSupportedValue, String customInstructionValue) {
+                 boolean toolsSupportedValue, String customInstructionValue,
+                 Window ownerValue) {
             this.account = accountValue;
             this.modelId = modelValue;
             this.text = textValue;
@@ -732,6 +824,7 @@ public class ChatView extends ChatStreaming {
             this.toolsSupported = toolsSupportedValue;
             this.customInstruction = customInstructionValue == null
                 ? "" : customInstructionValue;
+            this.owner = ownerValue;
         }
 
         public void run() {
@@ -764,6 +857,7 @@ public class ChatView extends ChatStreaming {
                 ChatToolRunner runner = new ChatToolRunner();
                 ChatApprovalHandler approvals = new ChatApprovalHandler(state, cancelRequested);
                 approvals.setNotice(new ChatApprovalNotice());
+                approvals.setOwner(this.owner);
                 final UUID conversationId = conversation.getId();
                 ChatToolRunner.ToolEventSink historySink = new ChatToolRunner.ToolEventSink() {
                     public void onToolCalls(List<ToolCall> calls, String assistantText)

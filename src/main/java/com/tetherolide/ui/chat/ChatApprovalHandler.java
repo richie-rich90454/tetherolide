@@ -13,6 +13,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.ButtonBar.ButtonData;
+import javafx.stage.Window;
 
 /** Shows a themed, explicit one-time approval prompt for Chat tool execution. */
 public final class ChatApprovalHandler implements ApprovalHandler {
@@ -25,10 +26,16 @@ public final class ChatApprovalHandler implements ApprovalHandler {
     private final AppState state;
     private final AtomicBoolean cancelled;
     private volatile TimeoutNotice notice;
+    private volatile Window owner;
 
     public ChatApprovalHandler(AppState stateValue, AtomicBoolean cancelledValue) {
         this.state = stateValue;
         this.cancelled = cancelledValue;
+    }
+
+    /** The chat window that should own the approval prompt. */
+    public void setOwner(Window value) {
+        this.owner = value;
     }
 
     /** Receives the timeout message so the owning view can surface it. */
@@ -131,6 +138,10 @@ public final class ChatApprovalHandler implements ApprovalHandler {
             Alert dialog = new Alert(AlertType.CONFIRMATION);
             alert = dialog;
             ThemeManager.install(dialog, state);
+            Window ownerWindow = owner;
+            if (ownerWindow != null) {
+                dialog.initOwner(ownerWindow);
+            }
             dialog.setTitle("Tool approval");
             dialog.setHeaderText("Allow this model-requested action?");
             dialog.setContentText(detail(request));

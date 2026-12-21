@@ -545,18 +545,12 @@ abstract class ChatSidebar extends ChatCore {
                 savedDivider = rootPane.getDividerPositions()[0];
             }
             boolean compact = width < 900;
-            presetBox.setVisible(!compact);
-            presetBox.setManaged(!compact);
-            savePresetButton.setVisible(!compact);
-            savePresetButton.setManaged(!compact);
-            deletePresetButton.setVisible(!compact);
-            deletePresetButton.setManaged(!compact);
-            templateBox.setVisible(!compact);
-            templateBox.setManaged(!compact);
-            saveTemplateButton.setVisible(!compact);
-            saveTemplateButton.setManaged(!compact);
-            deleteTemplateButton.setVisible(!compact);
-            deleteTemplateButton.setManaged(!compact);
+            setCompactVisible(presetBox, !compact);
+            setCompactVisible(savePresetButton, !compact);
+            setCompactVisible(deletePresetButton, !compact);
+            setCompactVisible(templateBox, !compact);
+            setCompactVisible(saveTemplateButton, !compact);
+            setCompactVisible(deleteTemplateButton, !compact);
             usageLabel.setVisible(!compact);
             usageLabel.setManaged(!compact);
             boolean narrow = width < NARROW_WIDTH;
@@ -570,6 +564,15 @@ abstract class ChatSidebar extends ChatCore {
                 showSidebar();
             }
         }
+    }
+
+    /** Hides a control on narrow widths only after moving focus somewhere visible. */
+    void setCompactVisible(Node node, boolean visible) {
+        if (!visible && node.isFocused()) {
+            composer.requestFocus();
+        }
+        node.setVisible(visible);
+        node.setManaged(visible);
     }
 
     class AfterCollectionChange implements Runnable {
