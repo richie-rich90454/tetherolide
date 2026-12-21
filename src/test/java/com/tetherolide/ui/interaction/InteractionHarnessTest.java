@@ -196,32 +196,6 @@ public class InteractionHarnessTest {
         throw new IllegalStateException(failure);
     }
 
-    private static final class FxCall implements Runnable {
-        private final Runnable action;
-        private final CountDownLatch latch;
-        private final Throwable[] failure;
-
-        FxCall(Runnable value, CountDownLatch latchValue, Throwable[] failureValue) {
-            this.action = value;
-            this.latch = latchValue;
-            this.failure = failureValue;
-        }
-
-        public void run() {
-            try {
-                action.run();
-            } catch (Throwable error) {
-                failure[0] = error;
-            } finally {
-                latch.countDown();
-            }
-        }
-    }
-
-    private interface FxCondition {
-        boolean holds();
-    }
-
     private void awaitFx(String description, FxCondition condition) throws Exception {
         long deadline = System.currentTimeMillis() + FX_TIMEOUT_SECONDS * 1000L;
         while (System.currentTimeMillis() < deadline) {
@@ -233,20 +207,6 @@ public class InteractionHarnessTest {
             Thread.sleep(25L);
         }
         throw new AssertionError("Timed out waiting for " + description);
-    }
-
-    private static final class CheckCondition implements Runnable {
-        private final FxCondition condition;
-        private final boolean[] result;
-
-        CheckCondition(FxCondition value, boolean[] resultValue) {
-            this.condition = value;
-            this.result = resultValue;
-        }
-
-        public void run() {
-            result[0] = condition.holds();
-        }
     }
 
     private interface NodeMatch {

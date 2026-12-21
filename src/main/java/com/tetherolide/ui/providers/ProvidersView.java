@@ -324,7 +324,7 @@ public final class ProvidersView {
                 }
             }
         }
-        return null;
+        return null; // why: nothing under this parent can take focus
     }
 
     private static boolean isFocusable(Node node) {
