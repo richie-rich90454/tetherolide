@@ -154,7 +154,7 @@ jobs:
       # runs do not have. comment-summary-in-pr: never keeps the token read-only.
       - name: Review dependency changes for advisories
         if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@v5
         with:
           comment-summary-in-pr: never
           fail-on-severity: high
