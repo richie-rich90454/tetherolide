@@ -77,12 +77,15 @@ $startInfo.RedirectStandardError = $true
 $process = New-Object System.Diagnostics.Process
 $process.StartInfo = $startInfo
 $process.Start() | Out-Null
+# why: drain both pipes while waiting, or a full buffer blocks the capture's write.
+$outputTask = $process.StandardOutput.ReadToEndAsync()
+$errorTask = $process.StandardError.ReadToEndAsync()
 if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
     $process.Kill()
     throw "Capture exceeded the $TimeoutSeconds second timeout."
 }
-$outputText = $process.StandardOutput.ReadToEnd()
-$errorText = $process.StandardError.ReadToEnd()
+$outputText = $outputTask.Result
+$errorText = $errorTask.Result
 Write-Host $outputText
 Write-Host $errorText
 if ($process.ExitCode -ne 0) {
