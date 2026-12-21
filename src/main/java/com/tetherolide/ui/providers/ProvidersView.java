@@ -4,7 +4,6 @@ import com.tetherolide.app.AppState;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.domain.ProviderDescriptor;
-import com.tetherolide.provider.ProviderHealth;
 import com.tetherolide.provider.auth.AuthorizationCodeFlow;
 import com.tetherolide.provider.auth.DeviceAuthorization;
 import com.tetherolide.provider.auth.DeviceAuthorizationFlow;
@@ -20,7 +19,6 @@ import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
-import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
@@ -30,35 +28,28 @@ import javafx.event.EventHandler;
 import javafx.scene.Parent;
 import javafx.scene.Node;
 import javafx.scene.AccessibleRole;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
-import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.TitledPane;
-import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.FlowPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
-import javafx.util.Callback;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -73,27 +64,27 @@ public final class ProvidersView {
     // Package-private so the extracted helper classes in this package can share them.
     final AppState state;
     private final ObservableList<String> accountNames = FXCollections.observableArrayList();
-    private final ListView<String> accountList = new ListView<String>(accountNames);
-    private final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
-    private final ArrayList<Integer> accountModelCounts = new ArrayList<Integer>();
-    private final ObservableList<ModelDescriptor> modelRows = FXCollections.observableArrayList();
-    private final TableView<ModelDescriptor> modelTable = new TableView<ModelDescriptor>(modelRows);
-    private final ArrayList<ModelDescriptor> discoveredModels = new ArrayList<ModelDescriptor>();
-    private final TextField modelSearch = new TextField();
-    private final Label modelCountLabel = new Label("");
-    private final ComboBox<String> providerBox = new ComboBox<String>();
-    private final ComboBox<String> authTypeBox = new ComboBox<String>();
-    private final TextField nameField = new TextField();
-    private final TextField endpointField = new TextField();
-    private final PasswordField keyField = new PasswordField();
-    private final TextField authorizeUrlField = new TextField();
-    private final TextField tokenUrlField = new TextField();
-    private final TextField clientIdField = new TextField();
-    private final TextField redirectUriField = new TextField();
-    private final TextField scopesField = new TextField();
-    private final TextField deviceUrlField = new TextField();
-    private final Label formError = new Label("");
-    private final VBox formHost = new VBox();
+    final ListView<String> accountList = new ListView<String>(accountNames);
+    final ArrayList<ProviderAccount> accounts = new ArrayList<ProviderAccount>();
+    final ArrayList<Integer> accountModelCounts = new ArrayList<Integer>();
+    final ObservableList<ModelDescriptor> modelRows = FXCollections.observableArrayList();
+    final TableView<ModelDescriptor> modelTable = new TableView<ModelDescriptor>(modelRows);
+    final ArrayList<ModelDescriptor> discoveredModels = new ArrayList<ModelDescriptor>();
+    final TextField modelSearch = new TextField();
+    final Label modelCountLabel = new Label("");
+    final ComboBox<String> providerBox = new ComboBox<String>();
+    final ComboBox<String> authTypeBox = new ComboBox<String>();
+    final TextField nameField = new TextField();
+    final TextField endpointField = new TextField();
+    final PasswordField keyField = new PasswordField();
+    final TextField authorizeUrlField = new TextField();
+    final TextField tokenUrlField = new TextField();
+    final TextField clientIdField = new TextField();
+    final TextField redirectUriField = new TextField();
+    final TextField scopesField = new TextField();
+    final TextField deviceUrlField = new TextField();
+    final Label formError = new Label("");
+    final VBox formHost = new VBox();
     final VBox accountContent = new VBox(8);
     private final VBox modelContent = new VBox(8);
     final EmptyState accountEmpty = new EmptyState("providers", "No accounts yet",
@@ -102,19 +93,19 @@ public final class ProvidersView {
         "Select an account, then choose Discover models.");
     final Label status = new Label("");
     private final Label loading = new Label("Loading provider accounts...");
-    private final Label detailName = new Label("No account selected");
-    private final Label detailProvider = new Label("");
-    private final Label detailEndpoint = new Label("");
-    private final Label detailAuth = new Label("");
-    private final Label detailModels = new Label("");
-    private final Label detailHealth = Ui.status("");
+    final Label detailName = new Label("No account selected");
+    final Label detailProvider = new Label("");
+    final Label detailEndpoint = new Label("");
+    final Label detailAuth = new Label("");
+    final Label detailModels = new Label("");
+    final Label detailHealth = Ui.status("");
     final Label accountStatus = Ui.status("");
-    private final Button addButton = Ui.button("Add account", "primary-button", new AddHandler());
-    private final Button signInButton = Ui.button("Start sign-in", "subtle-button",
+    final Button addButton = Ui.button("Add account", "primary-button", new AddHandler());
+    final Button signInButton = Ui.button("Start sign-in", "subtle-button",
         new SignInHandler());
     final Button discoverButton = Ui.button("Discover models", "subtle-button",
         new DiscoverHandler());
-    private final Button healthButton = Ui.button("Check health", "subtle-button",
+    final Button healthButton = Ui.button("Check health", "subtle-button",
         new HealthHandler());
     final Button deleteButton = Ui.button("Delete account", "danger-button",
         new DeleteHandler());
@@ -130,14 +121,22 @@ public final class ProvidersView {
     private final ThreadPoolExecutor background = new ThreadPoolExecutor(1, 1, 0L,
         TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4),
         new UiThreadFactory("providers"), new ThreadPoolExecutor.AbortPolicy());
-    private boolean applyingSnapshot;
-    private boolean compactForm;
+    boolean applyingSnapshot;
+    boolean compactForm;
     private StackRow accountsWorkspace;
-    private final ProviderAccountTasks tasks;
+    final ProviderAccountTasks tasks;
+    final ProviderFormController formController;
+    final ProviderModelTableController modelController;
+    final ProviderDetailController detailController;
+    final ProviderAccountListController listController;
 
     public ProvidersView(AppState stateValue) {
         this.state = stateValue;
         this.tasks = new ProviderAccountTasks(this);
+        this.formController = new ProviderFormController(this);
+        this.modelController = new ProviderModelTableController(this);
+        this.detailController = new ProviderDetailController(this);
+        this.listController = new ProviderAccountListController(this);
         configureFormFields();
         configureLists();
         ArrayList<String> ids = new ArrayList<String>();
@@ -196,7 +195,7 @@ public final class ProvidersView {
     }
 
     private void configureLists() {
-        formHost.getChildren().setAll(form());
+        formHost.getChildren().setAll(formController.form());
         status.getStyleClass().add("footer-hint");
         status.setAccessibleRole(AccessibleRole.TEXT);
         status.setWrapText(true);
@@ -214,9 +213,7 @@ public final class ProvidersView {
         FocusSupport.install(vllmButton, "Connect the local vLLM server");
         accountList.setId("providers-account-list");
         accountList.setAccessibleText("Configured provider accounts");
-        accountList.setCellFactory(new AccountCellFactory());
-        accountList.getSelectionModel().selectedIndexProperty().addListener(
-            new AccountSelectionListener());
+        listController.install();
         accountStatus.setAccessibleRole(AccessibleRole.TEXT);
         detailHealth.setAccessibleRole(AccessibleRole.TEXT);
         modelSearch.getStyleClass().add("search-field");
@@ -231,20 +228,9 @@ public final class ProvidersView {
         modelTable.setColumnResizePolicy(
             TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         modelTable.setDisable(true);
-        modelTable.getColumns().add(column("Model", 0, 240));
-        modelTable.getColumns().add(column("Capabilities", 1, 170));
-        modelTable.getColumns().add(column("Context", 2, 100));
-        modelTable.getColumns().add(column("Availability", 3, 110));
+        modelController.installColumns();
         HBox searchRow = new HBox(8, modelSearch, Ui.spacer(), modelCountLabel);
         modelContent.getChildren().setAll(searchRow, modelTable);
-    }
-
-    private TableColumn<ModelDescriptor, String> column(String title, int field, double width) {
-        TableColumn<ModelDescriptor, String> column =
-            new TableColumn<ModelDescriptor, String>(title);
-        column.setCellValueFactory(new ModelColumn(field));
-        column.setPrefWidth(width);
-        return column;
     }
 
     public Parent root() {
@@ -267,7 +253,7 @@ public final class ProvidersView {
         VBox detailColumn = new VBox(12);
         detailColumn.getStyleClass().add("workspace-column");
         detailColumn.setId("providers-detail");
-        detailColumn.getChildren().add(detailCard());
+        detailColumn.getChildren().add(detailController.card());
         detailColumn.getChildren().add(new SectionCard("Discovered models",
             "Search, sort and re-check what the selected account reports.", modelContent));
 
@@ -283,22 +269,6 @@ public final class ProvidersView {
         return scroll;
     }
 
-    private SectionCard detailCard() {
-        detailName.getStyleClass().add("section-heading");
-        detailProvider.getStyleClass().add("label-muted");
-        detailEndpoint.getStyleClass().add("text-mono");
-        detailEndpoint.setWrapText(true);
-        detailAuth.getStyleClass().add("chip");
-        detailModels.getStyleClass().add("chip");
-        HBox heading = new HBox(8, detailName, Ui.spacer(), detailAuth, detailModels);
-        FlowPane actions = new FlowPane(8, 8, healthButton, discoverButton, signInButton,
-            deleteButton);
-        VBox content = new VBox(8, heading, detailProvider, detailEndpoint, detailHealth,
-            accountStatus, actions);
-        return new SectionCard("Account detail",
-            "Endpoint, authentication and actions for the selected account.", content);
-    }
-
     private TitledPane inspectorPane() {
         FlowPane runtimes = new FlowPane(8, 8, ollamaButton, lmStudioButton, localAiButton,
             vllmButton);
@@ -311,67 +281,10 @@ public final class ProvidersView {
         return inspector;
     }
 
-    private GridPane form() {
-        GridPane form = new GridPane();
-        form.setHgap(12);
-        form.setVgap(8);
-        ColumnConstraints labels = new ColumnConstraints();
-        labels.setHgrow(Priority.NEVER);
-        ColumnConstraints fields = new ColumnConstraints();
-        fields.setHgrow(Priority.ALWAYS);
-        form.getColumnConstraints().add(labels);
-        form.getColumnConstraints().add(fields);
-        int row = 0;
-        row = addFormRow(form, "Provider", providerBox, row);
-        row = addFormRow(form, "Display name", nameField, row);
-        row = addFormRow(form, "Endpoint", endpointField, row);
-        row = addFormRow(form, "Authentication", authTypeBox, row);
-        if (oauthSelected()) {
-            row = addFormRow(form, "Authorization URL", authorizeUrlField, row);
-            row = addFormRow(form, "Token URL", tokenUrlField, row);
-            row = addFormRow(form, "Client ID", clientIdField, row);
-            if (needsRedirect()) {
-                row = addFormRow(form, "Redirect URI", redirectUriField, row);
-            }
-            row = addFormRow(form, "Scopes", scopesField, row);
-            row = addFormRow(form, "Device URL (optional)", deviceUrlField, row);
-        } else {
-            row = addFormRow(form, "API key", keyField, row);
-        }
-        form.add(formError, 0, row, 2, 1);
-        row++;
-        if (compactForm) {
-            form.add(addButton, 0, row);
-        } else {
-            form.add(addButton, 1, row);
-        }
-        return form;
-    }
-
-    private int addFormRow(GridPane form, String text, Node control, int row) {
-        form.add(fieldLabel(text, control), 0, row);
-        if (compactForm) {
-            form.add(control, 0, row + 1);
-            return row + 2;
-        }
-        form.add(control, 1, row);
-        return row + 1;
-    }
-
-    private Label fieldLabel(String text, Node control) {
+    Label fieldLabel(String text, Node control) {
         Label label = new Label(text);
         label.setLabelFor(control);
         return label;
-    }
-
-    private boolean oauthSelected() {
-        String mode = authTypeBox.getSelectionModel().getSelectedItem();
-        return ProviderRows.isOAuthMode(mode);
-    }
-
-    private boolean needsRedirect() {
-        String mode = authTypeBox.getSelectionModel().getSelectedItem();
-        return mode == null || !"device-code".equals(mode);
     }
 
     /**
@@ -388,17 +301,6 @@ public final class ProvidersView {
         discoverButton.setDisable(busy || noSelection);
         healthButton.setDisable(busy || noSelection);
         deleteButton.setDisable(busy || noSelection);
-    }
-
-    private void updateForm() {
-        if (formHost.getChildren().size() > 0) {
-            Node previous = formHost.getChildren().get(0);
-            if (previous instanceof GridPane) {
-                // Detach the reused fields before adopting them into the new grid.
-                ((GridPane) previous).getChildren().clear();
-            }
-        }
-        formHost.getChildren().setAll(form());
     }
 
     boolean submit(Runnable task) {
@@ -432,7 +334,7 @@ public final class ProvidersView {
         return new AccountSnapshot(found, counts, models, focus);
     }
 
-    private UUID selectedAccountId() {
+    UUID selectedAccountId() {
         int index = accountList.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= accounts.size()) {
             // why: nothing valid is selected in the account list.
@@ -441,15 +343,16 @@ public final class ProvidersView {
         return accounts.get(index).getId();
     }
 
-    private ProviderAccount selectedAccount() {
+    ProviderAccount selectedAccount() {
         int index = accountList.getSelectionModel().getSelectedIndex();
         if (index < 0 || index >= accounts.size()) {
+            // why: no account row is selected, so there is nothing to show or act on.
             return null;
         }
         return accounts.get(index);
     }
 
-    private int indexOfAccount(UUID id) {
+    int indexOfAccount(UUID id) {
         if (id == null) {
             return -1;
         }
@@ -461,7 +364,7 @@ public final class ProvidersView {
         return -1;
     }
 
-    private int modelCount(UUID id) {
+    int modelCount(UUID id) {
         int index = indexOfAccount(id);
         if (index < 0 || index >= accountModelCounts.size()) {
             return -1;
@@ -469,7 +372,7 @@ public final class ProvidersView {
         return accountModelCounts.get(index).intValue();
     }
 
-    private String providerName(String providerId) {
+    String providerName(String providerId) {
         List<ProviderDescriptor> profiles = state.getProviders().profiles();
         for (int index = 0; index < profiles.size(); index++) {
             ProviderDescriptor descriptor = profiles.get(index);
@@ -497,11 +400,11 @@ public final class ProvidersView {
         applyingSnapshot = false;
         if (selected < 0) {
             discoveredModels.clear();
-            refreshModelTable();
+            modelController.refresh();
             modelTable.setDisable(true);
-            showDetail(null);
+            detailController.show(null);
         } else {
-            showDetail(accounts.get(selected));
+            detailController.show(accounts.get(selected));
             applyModels(focus, snapshot.getModels());
         }
         setDependentBusy(false);
@@ -521,97 +424,26 @@ public final class ProvidersView {
             accountModelCounts.set(index, Integer.valueOf(models.size()));
         }
         modelTable.setDisable(false);
-        refreshModelTable();
+        modelController.refresh();
         accountList.refresh();
-        showDetail(selectedAccount());
-    }
-
-    private void refreshModelTable() {
-        String query = modelSearch.getText() == null ? "" : modelSearch.getText();
-        modelRows.clear();
-        for (int index = 0; index < discoveredModels.size(); index++) {
-            ModelDescriptor model = discoveredModels.get(index);
-            if (ProviderRows.matches(model, query)) {
-                modelRows.add(model);
-            }
-        }
-        modelCountLabel.setText(modelRows.size() + " of " + discoveredModels.size());
-        if (modelTable.getSortOrder().size() > 0) {
-            modelTable.sort();
-        }
-    }
-
-    private void showDetail(ProviderAccount account) {
-        if (account == null) {
-            detailName.setText("No account selected");
-            detailProvider.setText("Add or select an account to see its configuration.");
-            detailEndpoint.setText("");
-            detailAuth.setText("No account");
-            detailModels.setText(ProviderRows.modelCountText(-1));
-            Ui.setStatus(detailHealth, "No account selected");
-            Ui.setStatus(accountStatus, "");
-            return;
-        }
-        detailName.setText(account.getDisplayName());
-        detailProvider.setText(providerName(account.getProviderId()));
-        String endpoint = account.getEndpoint();
-        detailEndpoint.setText(endpoint == null || endpoint.length() == 0
-            ? "Endpoint: provider default" : endpoint);
-        detailAuth.setText(ProviderRows.authLabel(account.getAuthType()));
-        detailModels.setText(ProviderRows.modelCountText(modelCount(account.getId())));
-        ProviderHealth health = state.getProviders().lastHealth(account.getId());
-        String healthText = ProviderRows.healthLine(account, health);
-        if (ProviderRows.hasProblem(account)) {
-            Ui.setStatusError(detailHealth, healthText);
-        } else if (health != null && health.isHealthy()) {
-            Ui.setStatusSuccess(detailHealth, healthText);
-        } else {
-            Ui.setStatus(detailHealth, healthText);
-        }
-        if (account.getAuthErrorKind().length() > 0) {
-            Ui.setStatusError(accountStatus, "Authentication needs attention: "
-                + ProviderRows.errorLabel(account.getAuthErrorKind()));
-        } else if (account.getLastErrorKind().length() > 0) {
-            Ui.setStatusError(accountStatus, "Last request failed: "
-                + ProviderRows.errorLabel(account.getLastErrorKind()));
-        } else if (account.getLastSuccessAt() > 0) {
-            Ui.setStatusSuccess(accountStatus,
-                "Last success " + ProviderRows.timestamp(account.getLastSuccessAt()));
-        } else {
-            Ui.setStatus(accountStatus, "No requests recorded yet.");
-        }
+        detailController.show(selectedAccount());
     }
 
     private class AddHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
-            String provider = providerBox.getSelectionModel().getSelectedItem();
-            String mode = authTypeBox.getSelectionModel().getSelectedItem();
-            String message = ProviderRows.validationMessage(provider, endpointField.getText(),
-                mode, authorizeUrlField.getText(), tokenUrlField.getText(),
-                clientIdField.getText(), redirectUriField.getText());
-            if (message.length() > 0) {
-                formError.setText(message);
-                return;
-            }
-            formError.setText("");
-            boolean oauth = oauthSelected();
-            OAuthConfig config = null;
-            if (oauth) {
-                config = new OAuthConfig();
-                config.setAuthorizeUrl(authorizeUrlField.getText());
-                config.setTokenUrl(tokenUrlField.getText());
-                config.setClientId(clientIdField.getText());
-                config.setRedirectUri(redirectUriField.getText());
-                config.setScopes(scopesField.getText());
-                config.setDeviceAuthorizationUrl(deviceUrlField.getText());
-                config.setUsePkce("oauth-authorization-code-pkce".equals(mode));
-            }
-            addButton.setDisable(true);
-            AddTask task = new AddTask(provider, nameField.getText(), endpointField.getText(),
-                keyField.getText(), mode, config, oauth);
-            if (!submit(task)) {
-                addButton.setDisable(false);
-            }
+            formController.add();
+        }
+    }
+
+    private class HealthHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            detailController.checkHealth();
+        }
+    }
+
+    private class DeleteHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            listController.delete();
         }
     }
 
@@ -619,14 +451,29 @@ public final class ProvidersView {
         public void changed(ObservableValue<? extends String> source, String oldValue,
                             String newValue) {
             formError.setText("");
-            updateForm();
+            formController.update();
         }
     }
 
     private class SearchListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source, String oldValue,
                             String newValue) {
-            refreshModelTable();
+            modelController.refresh();
+        }
+    }
+
+    private class WidthListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source, Number oldValue,
+                            Number newValue) {
+            double width = newValue.doubleValue();
+            boolean narrow = stacked(width);
+            if (narrow != compactForm) {
+                compactForm = narrow;
+                formController.update();
+            }
+            if (accountsWorkspace != null) {
+                accountsWorkspace.apply(width);
+            }
         }
     }
 
@@ -830,174 +677,12 @@ public final class ProvidersView {
         }
     }
 
-    private class HealthHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            UUID id = selectedAccountId();
-            if (id == null) {
-                Ui.setStatus(status, "Select an account first.");
-                return;
-            }
-            healthButton.setDisable(true);
-            Ui.setStatus(accountStatus, "Checking the endpoint in the background...");
-            if (!submit(new HealthTask(id))) {
-                healthButton.setDisable(false);
-            }
-        }
-    }
-
-    // The probe performs network and database work, so it stays off the FX thread.
-    private class HealthTask implements Runnable {
-        private final UUID id;
-
-        HealthTask(UUID idValue) {
-            this.id = idValue;
-        }
-
-        public void run() {
-            ProviderHealth health = null;
-            String error = null;
-            try {
-                health = state.getProviders().checkHealth(this.id);
-            } catch (Exception failure) {
-                error = failure.getMessage();
-            }
-            Platform.runLater(new HealthPosted(this.id, health, error));
-        }
-    }
-
-    private class HealthPosted implements Runnable {
-        private final UUID id;
-        private final ProviderHealth health;
-        private final String error;
-
-        HealthPosted(UUID idValue, ProviderHealth healthValue, String errorValue) {
-            this.id = idValue;
-            this.health = healthValue;
-            this.error = errorValue;
-        }
-
-        public void run() {
-            healthButton.setDisable(selectedAccountId() == null);
-            if (this.error != null) {
-                Ui.setStatusError(accountStatus, "Health check failed: " + this.error);
-                return;
-            }
-            if (this.health.isHealthy()) {
-                Ui.setStatusSuccess(accountStatus, "Health check passed.");
-            } else {
-                Ui.setStatusError(accountStatus, "Health check reported "
-                    + this.health.getState() + ": " + this.health.getMessage());
-            }
-            tasks.refresh(this.id);
-        }
-    }
-
-    private class DeleteHandler implements EventHandler<ActionEvent> {
-        public void handle(ActionEvent event) {
-            ProviderAccount account = selectedAccount();
-            if (account == null) {
-                Ui.setStatus(status, "Select an account first.");
-                return;
-            }
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-            ThemeManager.install(confirm, state);
-            confirm.setTitle("Delete provider account");
-            confirm.setHeaderText("Delete account \"" + account.getDisplayName() + "\"?");
-            confirm.setContentText("This removes the account, its stored credential reference "
-                + "and its discovered models. This cannot be undone.");
-            confirm.getButtonTypes().setAll(ButtonType.CANCEL, ButtonType.OK);
-            confirm.initOwner(window());
-            Optional<ButtonType> answer = confirm.showAndWait();
-            if (!answer.isPresent() || answer.get() != ButtonType.OK) {
-                return;
-            }
-            UUID id = account.getId();
-            deleteButton.setDisable(true);
-            if (!tasks.delete(id)) {
-                deleteButton.setDisable(false);
-            }
-        }
-    }
-
-    private Window window() {
+    Window window() {
         return accountList.getScene() == null ? null : accountList.getScene().getWindow();
     }
 
-    private class AddTask implements Runnable {
-        private final String provider;
-        private final String name;
-        private final String endpoint;
-        private final String key;
-        private final String mode;
-        private final OAuthConfig config;
-        private final boolean oauth;
-
-        AddTask(String providerValue, String nameValue, String endpointValue, String keyValue,
-                String modeValue, OAuthConfig configValue, boolean oauthValue) {
-            this.provider = providerValue;
-            this.name = nameValue;
-            this.endpoint = endpointValue;
-            this.key = keyValue;
-            this.mode = modeValue;
-            this.config = configValue;
-            this.oauth = oauthValue;
-        }
-
-        public void run() {
-            try {
-                ProviderAccount account;
-                if (this.oauth) {
-                    account = state.getProviders().addOAuthAccount(this.provider, this.name,
-                        this.endpoint, this.mode, this.config);
-                } else {
-                    account = state.getProviders().addAccount(this.provider, this.name,
-                        this.endpoint, this.key);
-                }
-                Platform.runLater(new AddPosted(account, loadSnapshot(account.getId()),
-                    this.oauth, null));
-            } catch (Exception error) {
-                Platform.runLater(new AddPosted(null, null, this.oauth, error.getMessage()));
-            }
-        }
-    }
-
-    private class AddPosted implements Runnable {
-        private final ProviderAccount account;
-        private final AccountSnapshot snapshot;
-        private final boolean oauth;
-        private final String error;
-
-        AddPosted(ProviderAccount accountValue, AccountSnapshot snapshotValue,
-                  boolean oauthValue, String errorValue) {
-            this.account = accountValue;
-            this.snapshot = snapshotValue;
-            this.oauth = oauthValue;
-            this.error = errorValue;
-        }
-
-        public void run() {
-            addButton.setDisable(false);
-            if (this.error != null) {
-                formError.setText("Could not add the account: " + this.error);
-                return;
-            }
-            applySnapshot(this.snapshot);
-            if (this.oauth) {
-                authorizeUrlField.clear();
-                tokenUrlField.clear();
-                clientIdField.clear();
-                redirectUriField.clear();
-                scopesField.clear();
-                deviceUrlField.clear();
-            } else {
-                keyField.clear();
-            }
-            nameField.clear();
-            Ui.setStatusSuccess(status, "Added " + this.account.getDisplayName() + ".");
-        }
-    }
-
     private class LoadSignInTask implements Runnable {
+
         private final UUID id;
         private final String mode;
 
@@ -1018,6 +703,7 @@ public final class ProvidersView {
     }
 
     private class SignInReady implements Runnable {
+
         private final String mode;
         private final OAuthConfig config;
         private final OAuthSession session;
@@ -1041,6 +727,7 @@ public final class ProvidersView {
     }
 
     private class SignInFailed implements Runnable {
+
         private final String error;
 
         SignInFailed(String errorValue) {
@@ -1055,6 +742,7 @@ public final class ProvidersView {
 
     // Token network calls and credential writes stay off the JavaFX thread.
     private class ExchangeTask implements Runnable {
+
         private final OAuthConfig config;
         private final OAuthSession session;
         private final String code;
@@ -1081,6 +769,7 @@ public final class ProvidersView {
     }
 
     private class DeviceFlowTask implements Runnable {
+
         private final OAuthConfig config;
         private final OAuthSession session;
 
@@ -1105,6 +794,7 @@ public final class ProvidersView {
     }
 
     private class DeviceCodePosted implements Runnable {
+
         private final String uri;
         private final String userCode;
 
@@ -1119,6 +809,7 @@ public final class ProvidersView {
     }
 
     private class SignInPosted implements Runnable {
+
         private final String error;
 
         SignInPosted(String errorValue) {
@@ -1133,112 +824,6 @@ public final class ProvidersView {
             } else {
                 Ui.setStatusError(accountStatus, "Sign-in failed: " + error);
             }
-        }
-    }
-
-    private class AccountSelectionListener implements ChangeListener<Number> {
-        public void changed(ObservableValue<? extends Number> source, Number oldValue,
-                            Number newValue) {
-            if (applyingSnapshot) {
-                return;
-            }
-            ProviderAccount account = selectedAccount();
-            discoveredModels.clear();
-            refreshModelTable();
-            showDetail(account);
-            setDependentBusy(false);
-            if (account != null) {
-                tasks.loadModels(account.getId());
-            } else {
-                modelTable.setDisable(true);
-            }
-        }
-    }
-
-    private class WidthListener implements ChangeListener<Number> {
-        public void changed(ObservableValue<? extends Number> source, Number oldValue,
-                            Number newValue) {
-            double width = newValue.doubleValue();
-            boolean narrow = stacked(width);
-            if (narrow != compactForm) {
-                compactForm = narrow;
-                updateForm();
-            }
-            if (accountsWorkspace != null) {
-                accountsWorkspace.apply(width);
-            }
-        }
-    }
-
-    /** Rich account row: display name, provider and endpoint, state and model count. */
-    private class AccountCell extends ListCell<String> {
-
-        private final Label name = new Label();
-        private final Label provider = new Label();
-        private final Label stateLine = new Label();
-        private final VBox layout = new VBox(2, name, provider, stateLine);
-
-        AccountCell() {
-            name.getStyleClass().add("text-table");
-            provider.getStyleClass().add("label-muted");
-            stateLine.getStyleClass().add("text-metadata");
-            provider.setWrapText(false);
-            stateLine.setWrapText(true);
-        }
-
-        protected void updateItem(String item, boolean empty) {
-            super.updateItem(item, empty);
-            int index = getIndex();
-            if (empty || item == null || index < 0 || index >= accounts.size()) {
-                setText(null);
-                setGraphic(null);
-                return;
-            }
-            ProviderAccount account = accounts.get(index);
-            int count = index < accountModelCounts.size()
-                ? accountModelCounts.get(index).intValue() : -1;
-            name.setText(account.getDisplayName());
-            provider.setText(ProviderRows.providerLine(account));
-            stateLine.setText(ProviderRows.stateLine(account, count));
-            stateLine.getStyleClass().remove("status-error");
-            if (ProviderRows.hasProblem(account)) {
-                stateLine.getStyleClass().add("status-error");
-            }
-            setText(null);
-            setGraphic(layout);
-        }
-    }
-
-    private class AccountCellFactory implements Callback<ListView<String>, ListCell<String>> {
-        public ListCell<String> call(ListView<String> list) {
-            return new AccountCell();
-        }
-    }
-
-    /** Reads one derived text value for a model table column. */
-    private static class ModelColumn implements Callback<TableColumn.CellDataFeatures<
-            ModelDescriptor, String>, ObservableValue<String>> {
-
-        private final int field;
-
-        ModelColumn(int fieldValue) {
-            this.field = fieldValue;
-        }
-
-        public ObservableValue<String> call(TableColumn.CellDataFeatures<ModelDescriptor,
-                String> data) {
-            ModelDescriptor model = data.getValue();
-            String text;
-            if (this.field == 0) {
-                text = model.getId();
-            } else if (this.field == 1) {
-                text = ProviderRows.capabilityText(model);
-            } else if (this.field == 2) {
-                text = ProviderRows.contextText(model.getContextWindow());
-            } else {
-                text = ProviderRows.availabilityText(model);
-            }
-            return new ReadOnlyStringWrapper(text);
         }
     }
 }
