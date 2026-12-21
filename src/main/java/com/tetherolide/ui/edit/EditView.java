@@ -46,6 +46,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
+import javafx.stage.Window;
 import javafx.util.Callback;
 import java.io.File;
 import java.time.LocalTime;
@@ -374,9 +375,14 @@ public final class EditView {
         }
     }
 
+    private Window window() {
+        return workspace.getScene() == null ? null : workspace.getScene().getWindow();
+    }
+
     // shortcut: a cancelled or blank name leaves the project unchanged.
     String askName(String title, String initial) {
         TextInputDialog dialog = new TextInputDialog(initial);
+        dialog.initOwner(window());
         ThemeManager.install(dialog, state);
         dialog.setTitle(title);
         dialog.setHeaderText(null);
@@ -685,8 +691,10 @@ public final class EditView {
             super.updateItem(row, empty);
             if (empty || row == null) {
                 setGraphic(null);
+                setAccessibleText("");
             } else {
                 setGraphic(row.graphic);
+                setAccessibleText(row.type + " at " + row.time + ": " + row.detail);
             }
         }
     }

@@ -168,6 +168,7 @@ public class DataView {
         bar.setAlignment(Pos.CENTER_LEFT);
         Label caption = new Label("Destination");
         caption.getStyleClass().add("stat-label");
+        caption.setLabelFor(destinationField);
         HBox.setHgrow(destinationField, Priority.ALWAYS);
         bar.getChildren().addAll(caption, destinationField, chooseDestinationButton,
             createBackupButton, verifyButton, historyFilter, moreActions);
@@ -220,16 +221,16 @@ public class DataView {
         GridPane grid = new GridPane();
         grid.setHgap(16);
         grid.setVgap(6);
-        grid.add(caption("Automatic backup"), 0, 0);
+        grid.add(caption("Automatic backup", intervalField), 0, 0);
         grid.add(new HBox(8, intervalField, saveIntervalButton), 1, 0);
-        grid.add(caption("Last automatic backup"), 0, 1);
+        grid.add(caption("Last automatic backup", scheduledLastBackup), 0, 1);
         grid.add(scheduledLastBackup, 1, 1);
-        grid.add(caption("Last automatic result"), 0, 2);
+        grid.add(caption("Last automatic result", scheduledLastResult), 0, 2);
         grid.add(scheduledLastResult, 1, 2);
         grid.add(caption("Retention"), 0, 3);
         grid.add(Ui.muted("Old backups are pruned automatically when a new backup is created."),
             1, 3);
-        grid.add(caption("Database encryption"), 0, 4);
+        grid.add(caption("Database encryption", encryptionValue), 0, 4);
         grid.add(encryptionValue, 1, 4);
         box.getChildren().add(grid);
 
@@ -246,6 +247,12 @@ public class DataView {
     private Label caption(String text) {
         Label label = new Label(text);
         label.getStyleClass().add("stat-label");
+        return label;
+    }
+
+    private Label caption(String text, Node control) {
+        Label label = caption(text);
+        label.setLabelFor(control);
         return label;
     }
 
@@ -595,8 +602,10 @@ public class DataView {
             restoreNode = dialog.getDialogPane().lookupButton(restoreType);
             restoreNode.setDisable(true);
 
+            Label confirmation = new Label("Confirmation");
+            confirmation.setLabelFor(confirmField);
             VBox content = new VBox(8, warning, targetField, chooseTarget,
-                new Label("Confirmation"), confirmField,
+                confirmation, confirmField,
                 Ui.status("Source: " + backupDirectory));
             dialog.getDialogPane().setContent(content);
             Optional<ButtonType> answer = dialog.showAndWait();

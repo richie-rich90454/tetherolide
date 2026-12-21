@@ -58,6 +58,10 @@ final class LibrarySidebar {
     private final MenuButton narrowFilterChoice = new MenuButton("Filter");
     private final List<KnowledgeCollection> currentCollections =
         new ArrayList<KnowledgeCollection>();
+    private final List<String> currentTags = new ArrayList<String>();
+    private final List<Label> collectionCountLabels = new ArrayList<Label>();
+    private boolean tagsBuilt;
+    private boolean collectionsBuilt;
     private final Label allItemsCount = new Label("");
     private final Label favoritesCount = new Label("");
     private final Label archivedCount = new Label("");
@@ -209,6 +213,15 @@ final class LibrarySidebar {
     }
 
     void rebuildTags(List<String> tags) {
+        narrowFilterChoice.setText("All items".equals(host.activeFilter())
+            ? "Filter" : host.activeFilter());
+        if (tagsBuilt && tags.equals(currentTags)) {
+            updateSelection();
+            return;
+        }
+        tagsBuilt = true;
+        currentTags.clear();
+        currentTags.addAll(tags);
         ArrayList<javafx.scene.Node> nodes = new ArrayList<javafx.scene.Node>();
         ArrayList<MenuItem> filters = new ArrayList<MenuItem>();
         filters.add(filterItem("All items", "All items", false, false, null));
@@ -225,15 +238,26 @@ final class LibrarySidebar {
             nodes.add(button);
         }
         narrowFilterChoice.getItems().setAll(filters);
-        narrowFilterChoice.setText("All items".equals(host.activeFilter())
-            ? "Filter" : host.activeFilter());
         tagNavigation.getChildren().setAll(nodes);
         updateSelection();
     }
 
     void rebuildCollections(List<KnowledgeCollection> list, List<Integer> counts) {
+        boolean same = collectionsBuilt && sameCollections(list);
         currentCollections.clear();
         currentCollections.addAll(list);
+        if (same) {
+            // Only counts can differ, so update the existing labels instead of
+            // recreating every button and dropping its focus.
+            for (int index = 0; index < collectionCountLabels.size(); index++) {
+                int count = index < counts.size() ? counts.get(index).intValue() : 0;
+                collectionCountLabels.get(index).setText(Integer.toString(count));
+            }
+            updateSelection();
+            return;
+        }
+        collectionsBuilt = true;
+        collectionCountLabels.clear();
         ArrayList<javafx.scene.Node> nodes = new ArrayList<javafx.scene.Node>();
         nodes.add(navButton("New collection", "plus", null, new Runnable() {
             public void run() {
@@ -244,6 +268,7 @@ final class LibrarySidebar {
             final KnowledgeCollection collection = list.get(index);
             int count = index < counts.size() ? counts.get(index).intValue() : 0;
             Label countLabel = new Label(Integer.toString(count));
+            collectionCountLabels.add(countLabel);
             Button button = navButton(collection.getName(), "folder", countLabel,
                 new Runnable() {
                     public void run() {
@@ -256,6 +281,21 @@ final class LibrarySidebar {
         }
         collectionNavigation.getChildren().setAll(nodes);
         updateSelection();
+    }
+
+    private boolean sameCollections(List<KnowledgeCollection> list) {
+        if (list.size() != currentCollections.size()) {
+            return false;
+        }
+        for (int index = 0; index < list.size(); index++) {
+            KnowledgeCollection next = list.get(index);
+            KnowledgeCollection current = currentCollections.get(index);
+            if (!next.getId().equals(current.getId())
+                    || !next.getName().equals(current.getName())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private MenuItem filterItem(String label, final String filter, final boolean favoriteOnly,

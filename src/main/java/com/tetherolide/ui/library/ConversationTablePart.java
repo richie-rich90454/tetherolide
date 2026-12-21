@@ -11,6 +11,7 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
@@ -107,7 +108,29 @@ final class ConversationTablePart {
                 return new ReadOnlyStringWrapper(value);
             }
         });
+        column.setCellFactory(new ConversationCellFactory());
         return column;
+    }
+
+    private final class ConversationCellFactory implements Callback<TableColumn<SearchHit, String>,
+            TableCell<SearchHit, String>> {
+        public TableCell<SearchHit, String> call(TableColumn<SearchHit, String> column) {
+            return new ConversationCell();
+        }
+    }
+
+    private final class ConversationCell extends TableCell<SearchHit, String> {
+        @Override
+        protected void updateItem(String value, boolean empty) {
+            super.updateItem(value, empty);
+            if (empty || value == null || value.length() == 0) {
+                setText(null);
+                setAccessibleText("");
+                return;
+            }
+            setText(value);
+            setAccessibleText(value);
+        }
     }
 
     private final class ConversationRowFactory implements Callback<TableView<SearchHit>,

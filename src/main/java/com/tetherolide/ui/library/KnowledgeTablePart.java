@@ -1,6 +1,7 @@
 package com.tetherolide.ui.library;
 
 import com.tetherolide.knowledge.KnowledgeItem;
+import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.EmptyState;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -11,7 +12,9 @@ import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Pos;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Cursor;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
@@ -164,12 +167,15 @@ final class KnowledgeTablePart {
         HBox header = new HBox(5, new Label(title), indicator);
         header.setAlignment(Pos.CENTER_LEFT);
         header.setCursor(Cursor.HAND);
-        header.setAccessibleText("Sort by " + title);
+        header.setFocusTraversable(true);
+        header.setAccessibleRole(AccessibleRole.BUTTON);
+        FocusSupport.install(header, "Sort by " + title);
         header.setOnMouseClicked(new EventHandler<MouseEvent>() {
             public void handle(MouseEvent event) {
                 host.sortBy(sortKey);
             }
         });
+        header.setOnKeyPressed(new SortHeaderKeyHandler(sortKey));
         column.setText("");
         column.setGraphic(header);
         sortIndicators.put(sortKey, indicator);
@@ -241,39 +247,45 @@ final class KnowledgeTablePart {
     }
 
     private final class FavoriteCell extends TableCell<KnowledgeItem, String> {
+        private final Button favorite = new Button();
+        private final Tooltip tooltip = new Tooltip();
+        private final Node starIcon = AppIcons.create("star");
+        private final Node filledStarIcon = AppIcons.create("star-filled");
+
+        private FavoriteCell() {
+            favorite.getStyleClass().add("library-favorite-button");
+            favorite.setTooltip(tooltip);
+            favorite.setOnAction(new EventHandler<ActionEvent>() {
+                public void handle(ActionEvent event) {
+                    KnowledgeItem item = getTableRow() == null
+                        ? null : getTableRow().getItem();
+                    if (item != null) {
+                        host.favoriteItem(item);
+                    }
+                }
+            });
+            setAlignment(Pos.CENTER);
+        }
+
         @Override
         protected void updateItem(String value, boolean empty) {
             super.updateItem(value, empty);
             if (empty || getTableRow() == null || getTableRow().getItem() == null) {
                 setGraphic(null);
                 setText(null);
+                setAccessibleText("");
                 return;
             }
-            final KnowledgeItem item = getTableRow().getItem();
-            Button favorite = new Button();
-            favorite.setGraphic(AppIcons.create(item.isFavorite() ? "star-filled" : "star"));
-            favorite.getStyleClass().add("library-favorite-button");
-            favorite.setAccessibleText(item.isFavorite()
-                ? "Remove from favorites: " + item.getTitle()
-                : "Add to favorites: " + item.getTitle());
-            favorite.setTooltip(new Tooltip(
-                item.isFavorite() ? "Remove from favorites" : "Add to favorites"));
-            favorite.setOnAction(new FavoriteButtonHandler(item));
+            KnowledgeItem item = getTableRow().getItem();
+            boolean isFavorite = item.isFavorite();
+            favorite.setGraphic(isFavorite ? filledStarIcon : starIcon);
+            String name = (isFavorite ? "Remove from favorites: " : "Add to favorites: ")
+                + item.getTitle();
+            favorite.setAccessibleText(name);
+            tooltip.setText(isFavorite ? "Remove from favorites" : "Add to favorites");
             setGraphic(favorite);
             setText(null);
-            setAlignment(Pos.CENTER);
-        }
-    }
-
-    private final class FavoriteButtonHandler implements EventHandler<ActionEvent> {
-        private final KnowledgeItem item;
-
-        private FavoriteButtonHandler(KnowledgeItem item) {
-            this.item = item;
-        }
-
-        public void handle(ActionEvent event) {
-            host.favoriteItem(item);
+            setAccessibleText(name);
         }
     }
 
@@ -285,16 +297,21 @@ final class KnowledgeTablePart {
     }
 
     private final class TextCell extends TableCell<KnowledgeItem, String> {
+        private final Tooltip tooltip = new Tooltip();
+
         @Override
         protected void updateItem(String value, boolean empty) {
             super.updateItem(value, empty);
             if (empty || value == null || value.length() == 0) {
                 setText(null);
                 setTooltip(null);
+                setAccessibleText("");
                 return;
             }
             setText(value);
-            setTooltip(new Tooltip(value));
+            tooltip.setText(value);
+            setTooltip(tooltip);
+            setAccessibleText(value);
             setAlignment(Pos.CENTER_LEFT);
         }
     }
@@ -307,16 +324,21 @@ final class KnowledgeTablePart {
     }
 
     private final class TagsCell extends TableCell<KnowledgeItem, String> {
+        private final Tooltip tooltip = new Tooltip();
+
         @Override
         protected void updateItem(String value, boolean empty) {
             super.updateItem(value, empty);
             if (empty || value == null || value.length() == 0 || "—".equals(value)) {
                 setText(null);
                 setTooltip(null);
+                setAccessibleText("");
                 return;
             }
             setText(value);
-            setTooltip(new Tooltip(value));
+            tooltip.setText(value);
+            setTooltip(tooltip);
+            setAccessibleText(value);
             if (!getStyleClass().contains("label-muted")) {
                 getStyleClass().add("label-muted");
             }
@@ -365,6 +387,21 @@ final class KnowledgeTablePart {
             }
         });
         return menu;
+    }
+
+    private final class SortHeaderKeyHandler implements EventHandler<KeyEvent> {
+        private final String sortKey;
+
+        private SortHeaderKeyHandler(String key) {
+            this.sortKey = key;
+        }
+
+        public void handle(KeyEvent event) {
+            if (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE) {
+                host.sortBy(sortKey);
+                event.consume();
+            }
+        }
     }
 
     private final class TableKeyHandler implements EventHandler<KeyEvent> {

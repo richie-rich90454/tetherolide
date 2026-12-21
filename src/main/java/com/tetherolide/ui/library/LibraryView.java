@@ -531,6 +531,17 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
         editor.clearForm();
     }
 
+    public void focusAfterEditorClose() {
+        javafx.scene.control.TableView<KnowledgeItem> table = page.knowledgeTable().table();
+        if (table.getScene() != null) {
+            table.requestFocus();
+        } else if (newItemButton != null && !newItemButton.isDisable()) {
+            newItemButton.requestFocus();
+        } else {
+            queryField.requestFocus();
+        }
+    }
+
     private void toggleFavorite() {
         if (selectedKnowledge == null) {
             return;

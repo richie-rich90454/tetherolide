@@ -36,6 +36,8 @@ final class LibraryEditor {
 
         void showSuccess(String message);
 
+        void focusAfterEditorClose();
+
         Window ownerWindow();
     }
 
@@ -109,8 +111,26 @@ final class LibraryEditor {
             editorTitle.setText("Add knowledge");
         }
         setError("");
+        // Focus must leave the rail before it is hidden, or keyboard users lose it.
+        if (focusInsideRail()) {
+            host.focusAfterEditorClose();
+        }
         rail.setVisible(false);
         rail.setManaged(false);
+    }
+
+    private boolean focusInsideRail() {
+        if (rail.getScene() == null) {
+            return false;
+        }
+        Node focus = rail.getScene().getFocusOwner();
+        while (focus != null) {
+            if (focus == rail) {
+                return true;
+            }
+            focus = focus.getParent();
+        }
+        return false;
     }
 
     void save() {

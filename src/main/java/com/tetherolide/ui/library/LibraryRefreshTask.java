@@ -117,11 +117,8 @@ final class LibraryRefreshTask implements Runnable {
         final List<String> tags = state.getKnowledge().tags();
         final List<KnowledgeCollection> collectionList =
             collections.list(KnowledgeCollectionRepository.MAX_PAGE_SIZE, 0);
-        final List<Integer> collectionCounts = new ArrayList<Integer>();
-        for (int index = 0; index < collectionList.size(); index++) {
-            collectionCounts.add(Integer.valueOf(collections.countItems(
-                collectionList.get(index).getId())));
-        }
+        final List<Integer> collectionCounts =
+            CollectionCounts.load(state.getDatabase(), collectionList);
         Platform.runLater(new Runnable() {
             public void run() {
                 host.applyKnowledgePage(items, count, itemCount, favoriteCount, archivedCount,

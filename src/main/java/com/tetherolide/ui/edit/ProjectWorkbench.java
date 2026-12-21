@@ -125,6 +125,7 @@ final class ProjectWorkbench {
                 ButtonType.OK);
             confirm.setTitle("Delete project");
             confirm.setHeaderText(null);
+            confirm.initOwner(window());
             ThemeManager.install(confirm, view.state);
             Optional<ButtonType> answer = confirm.showAndWait();
             if (!answer.isPresent() || answer.get() != ButtonType.OK) {
