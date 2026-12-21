@@ -7,7 +7,6 @@ import com.tetherolide.mcp.McpServerConfig;
 import com.tetherolide.mcp.McpServerStatus;
 import com.tetherolide.plugin.PluginDescriptor;
 import com.tetherolide.ui.components.PageHeader;
-import com.tetherolide.ui.components.SectionCard;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
@@ -137,11 +136,12 @@ public final class IntegrationsView {
         workspace.getChildren().addAll(toolbar, masterDetailStack.node());
         inner.getChildren().add(workspace);
 
-        VBox runColumn = new VBox(14);
+        VBox runColumn = new VBox(8);
         runColumn.getStyleClass().add("workspace-column");
-        runColumn.getChildren().add(new SectionCard("Run with an external harness",
-            "Send a prompt to a configured adapter and stream bounded results.",
-            new HarnessRunPanel(state).root()));
+        runColumn.getChildren().add(Ui.heading("Run with an external harness"));
+        runColumn.getChildren().add(Ui.muted(
+            "Send a prompt to a configured adapter and stream bounded results."));
+        runColumn.getChildren().add(new HarnessRunPanel(state).root());
         inner.getChildren().add(runColumn);
 
         inner.getChildren().add(status);

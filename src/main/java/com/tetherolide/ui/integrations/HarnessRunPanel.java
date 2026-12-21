@@ -70,7 +70,7 @@ public final class HarnessRunPanel {
         if (names.size() > 0) {
             harnessBox.getSelectionModel().select(0);
         }
-        harnessBox.setPromptText("No external harness configured");
+        harnessBox.setPromptText("Select a harness");
         promptField.setPromptText("Prompt for the external harness");
         promptField.setWrapText(true);
         promptField.setPrefRowCount(3);
@@ -87,8 +87,9 @@ public final class HarnessRunPanel {
         promptField.setDisable(adapters.size() == 0);
         updateRunButton();
         if (!loadFailed) {
-            Ui.setStatus(status, adapters.size() == 0
-                ? "No external harness configured." : "");
+            // why: the empty state already names the missing harness; the status
+            // line stays free for run feedback.
+            Ui.setStatus(status, "");
         }
         FocusSupport.install(runButton, "Run the prompt on the selected external harness");
         FocusSupport.install(cancelButton, "Cancel the active external harness run");

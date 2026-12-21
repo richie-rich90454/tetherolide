@@ -35,25 +35,26 @@ final class HarnessSection {
     private static VBox row(HarnessDescriptor descriptor) {
         Label name = new Label(descriptor.getDisplayName());
         name.getStyleClass().add("list-title");
-        HBox badges = new HBox(6, Ui.chip("v" + descriptor.getVersion()));
+        HBox badges = new HBox(6);
+        Label stateChip = Ui.chip(
+            descriptor.isAvailable() ? "Configured" : "Not configured");
+        stateChip.getStyleClass().add(descriptor.isAvailable()
+            ? "status-success" : "label-muted");
+        badges.getChildren().add(stateChip);
         if (descriptor.isExperimental()) {
             Label experimental = new Label("Experimental");
             experimental.getStyleClass().addAll("badge", "badge-experimental");
             badges.getChildren().add(experimental);
         }
-        if (isPinned(descriptor)) {
-            badges.getChildren().add(Ui.chip("Pinned interface"));
-        }
-        badges.getChildren().add(Ui.chip(
-            descriptor.isAvailable() ? "Configured" : "Not configured"));
 
+        String pinned = isPinned(descriptor) ? " Pinned interface." : "";
         Label detail = Ui.muted(descriptor.isAvailable()
-            ? "Configured locally. Live behavior has not been verified."
-            : "No executable or URL is set, so this adapter is inactive.");
+            ? "Version " + descriptor.getVersion()
+                + ". Configured locally. Live behavior has not been verified." + pinned
+            : "Version " + descriptor.getVersion()
+                + ". No executable or URL is set, so this adapter is inactive." + pinned);
         detail.getStyleClass().add("list-subtitle");
-        VBox row = new VBox(6, new HBox(8, name, Ui.spacer(), badges), detail);
-        row.getStyleClass().add("list-card");
-        return row;
+        return new VBox(6, new HBox(8, name, Ui.spacer(), badges), detail);
     }
 
     private static String capabilityText(HarnessDescriptor descriptor) {

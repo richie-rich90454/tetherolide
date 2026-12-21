@@ -42,32 +42,50 @@
 
 #integrations-workspace .list-cell:selected {
     -fx-background-color: -t-accent-soft;
+    -fx-text-fill: -t-text;
 }
 
 #integrations-workspace .list-cell:selected .list-title {
     -fx-text-fill: -t-text;
+    -fx-font-weight: 600;
+}
+
+/* No left accent bar; the filled selection is the indicator. */
+#integrations-workspace .list-cell:focused {
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
 }
 
 #integrations-workspace .chip {
-    -fx-background-radius: 3;
-    -fx-padding: 1 6 1 6;
+    -fx-background-radius: 2;
+    -fx-border-radius: 2;
+    -fx-padding: 1 5 1 5;
     -fx-font-size: 10px;
 }
 
-#integrations-workspace .list-card {
+#integrations-workspace .chip.label-muted {
     -fx-background-color: -t-surface;
-    -fx-border-color: -t-separator;
+    -fx-text-fill: -t-muted;
 }
 
 #integrations-workspace .section-heading {
     -fx-padding: 6 0 0 0;
 }
 
+#integrations-workspace .empty-state {
+    -fx-alignment: center-left;
+    -fx-padding: 6 0 6 0;
+}
+
+#integrations-workspace .placeholder .label {
+    -fx-text-fill: -t-text-secondary;
+}
+
 #integrations-detail {
     -fx-background-color: transparent;
-    -fx-border-color: -t-border;
-    -fx-border-width: 1;
-    -fx-padding: 10;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0 2 0 0;
 }
 
 #integrations-detail .viewport {
