@@ -742,14 +742,22 @@ public class InteractionHarnessTest {
         }
 
         public boolean holds() {
-            ListView<?> list = firstList();
-            return list != null && list.getItems().size() == expected;
+            java.util.List<?> items = firstItems();
+            return items != null && items.size() == expected;
         }
     }
 
-    private ListView<?> firstList() {
+    /** The catalog may be a ListView or, after the redesign, a TableView. */
+    private java.util.List<?> firstItems() {
         Node node = shell.root().lookup(".list-view");
-        return node instanceof ListView ? (ListView<?>) node : null;
+        if (node instanceof ListView) {
+            return ((ListView<?>) node).getItems();
+        }
+        node = shell.root().lookup(".table-view");
+        if (node instanceof javafx.scene.control.TableView) {
+            return ((javafx.scene.control.TableView<?>) node).getItems();
+        }
+        return null; // why: neither control is in the scene yet
     }
 
     private final class ApplyFilter implements Runnable {
@@ -768,16 +776,16 @@ public class InteractionHarnessTest {
                 "Filter the loaded model catalog by identifier");
             assertNotNull(filter, "the model filter field is missing");
             filter.setText(this.filterText);
-            ListView<?> list = firstList();
-            assertNotNull(list, "the model list is missing");
+            java.util.List<?> items = firstItems();
+            assertNotNull(items, "the model list is missing");
             if (expectedId.length() == 0) {
-                assertEquals(2, list.getItems().size(),
+                assertEquals(2, items.size(),
                     "clearing the filter did not restore the catalog");
                 return;
             }
-            assertEquals(1, list.getItems().size(),
+            assertEquals(1, items.size(),
                 "filter \"" + filterText + "\" did not narrow the catalog to one model");
-            Object first = list.getItems().get(0);
+            Object first = items.get(0);
             assertEquals(expectedId, ((ModelDescriptor) first).getId(),
                 "filter \"" + filterText + "\" kept the wrong model");
         }
