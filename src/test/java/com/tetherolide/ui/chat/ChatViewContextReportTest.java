@@ -24,7 +24,7 @@ public class ChatViewContextReportTest {
         ContextSnapshot snapshot = new ContextSnapshot("prefix", contextMessages,
             10L, 50L, 2, false, "summary", 1);
 
-        ChatView.ContextReport report = ChatView.contextReport(snapshot,
+        ContextReport report = ChatView.contextReport(snapshot,
             new TokenEstimator(), "system text", "", "", "summary text", retrieved,
             history, "current question");
 
