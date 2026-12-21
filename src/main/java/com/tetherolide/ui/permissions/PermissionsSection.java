@@ -276,6 +276,7 @@ public class PermissionsSection {
 
     private Window ownerWindow() {
         if (ruleTable.getScene() == null) {
+            // why: a view that is not attached to a window has no owner for its dialog.
             return null;
         }
         return ruleTable.getScene().getWindow();

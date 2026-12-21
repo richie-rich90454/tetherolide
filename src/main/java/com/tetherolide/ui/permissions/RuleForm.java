@@ -20,6 +20,7 @@ public final class RuleForm {
         } catch (NumberFormatException error) {
             return PRIORITY_PROBLEM;
         }
+        // why: null means the priority text is a whole number.
         return null;
     }
 
