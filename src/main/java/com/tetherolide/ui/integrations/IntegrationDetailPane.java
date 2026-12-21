@@ -6,6 +6,7 @@ import com.tetherolide.plugin.PluginDescriptor;
 import com.tetherolide.plugin.PluginManifest;
 import com.tetherolide.ui.components.Ui;
 import java.util.List;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -28,8 +29,9 @@ final class IntegrationDetailPane {
         host.getChildren().add(header(entry));
         String error = view.entryError(entry);
         if (error.length() > 0) {
-            Label errorLabel = new Label(error);
+            Label errorLabel = Ui.status(error);
             errorLabel.getStyleClass().add("status-error");
+            errorLabel.setAccessibleRole(AccessibleRole.TEXT);
             errorLabel.setWrapText(true);
             host.getChildren().add(errorLabel);
         }

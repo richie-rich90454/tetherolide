@@ -7,6 +7,7 @@ import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -43,6 +44,7 @@ final class RetentionSettings {
         this.queue = queueValue;
         this.retention = new RetentionService(stateValue.getDatabase(),
             stateValue.getSettings(), stateValue.getDataDirectory());
+        status.setAccessibleRole(AccessibleRole.TEXT);
         for (int index = 0; index < RETENTION_LABELS.length; index++) {
             ageBox.getItems().add(RETENTION_LABELS[index]);
         }
@@ -209,10 +211,7 @@ final class RetentionSettings {
             alert.setTitle("Delete old local data?");
             alert.setHeaderText("This cannot be undone.");
             alert.setContentText(report.describe() + "\n\nDelete this data now?");
-            Window owner = ownerWindow();
-            if (owner != null) {
-                alert.initOwner(owner);
-            }
+            alert.initOwner(ownerWindow());
             ThemeManager.install(alert, state);
             ButtonType answer = alert.showAndWait().orElse(ButtonType.CANCEL);
             if (answer == ButtonType.OK) {

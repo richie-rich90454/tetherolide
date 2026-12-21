@@ -40,8 +40,7 @@ final class IntegrationEntryCell extends ListCell<IntegrationEntry> {
         stateLabel.getStyleClass().add(item.getTone());
         setText(null);
         setGraphic(body);
-        setAccessibleText(item.getTitle() + ", " + item.getKindLabel() + ", "
-            + item.getStateText());
+        setAccessibleText(item.summary());
     }
 
     /** Cell factory without a lambda, so the AP CSA subset stays satisfied. */

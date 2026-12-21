@@ -27,6 +27,8 @@ import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -39,6 +41,9 @@ import java.util.concurrent.RejectedExecutionException;
 public final class IntegrationsView {
 
     static final double COMPACT_WIDTH = 900;
+
+    /** Documented focus-switch key between the entry list and the detail pane. */
+    public static final String FOCUS_SWITCH_SHORTCUT = "F6";
 
     final AppState state;
     private final McpManager mcp;
@@ -67,6 +72,7 @@ public final class IntegrationsView {
     private final MenuButton moreMenu = new MenuButton("More");
     final PluginActionPanel pluginPanel = new PluginActionPanel(this);
     StackRow masterDetailStack;
+    private ScrollPane detailScroll;
     private boolean loadingFirst;
     private boolean busy;
 
@@ -74,6 +80,8 @@ public final class IntegrationsView {
         this.state = stateValue;
         this.mcp = state.getMcp();
         entryList.setAccessibleText("Integrations: MCP servers, plugins and harnesses");
+        entryList.setAccessibleHelp("Press " + FOCUS_SWITCH_SHORTCUT
+            + " to move focus to the detail pane.");
         entryList.setCellFactory(new IntegrationEntryCell.Factory());
         entryList.getSelectionModel().selectedItemProperty()
             .addListener(new McpSelectionListener(this));
@@ -107,15 +115,19 @@ public final class IntegrationsView {
 
         VBox workspace = new VBox(10);
         workspace.setId("integrations-workspace");
+        workspace.addEventFilter(KeyEvent.KEY_PRESSED, new FocusSwitchHandler());
         HBox toolbar = new HBox(8, addMcpButton, refreshServersButton, rescanButton,
             Ui.spacer(), moreMenu);
         toolbar.getStyleClass().add("tool-bar");
         entryList.setPrefHeight(340);
-        ScrollPane detailScroll = new ScrollPane(detailHost);
+        detailScroll = new ScrollPane(detailHost);
         detailScroll.setId("integrations-detail");
         detailScroll.getStyleClass().add("page");
         detailScroll.setFitToWidth(true);
         detailScroll.setPrefViewportHeight(340);
+        detailScroll.setAccessibleText("Integration detail");
+        detailScroll.setAccessibleHelp("Press " + FOCUS_SWITCH_SHORTCUT
+            + " to move focus to the integration list.");
         VBox listColumn = new VBox(8, entryList);
         listColumn.getStyleClass().add("workspace-column");
         VBox detailColumn = new VBox(8, detailScroll);
@@ -429,6 +441,22 @@ public final class IntegrationsView {
             mcpConfigs.addAll(configs);
         }
         refreshEntries();
+    }
+
+    /** F6 moves focus between the integration list and the detail pane. */
+    private class FocusSwitchHandler implements EventHandler<KeyEvent> {
+
+        public void handle(KeyEvent event) {
+            if (event.getCode() != KeyCode.F6) {
+                return;
+            }
+            event.consume();
+            if (detailScroll != null && detailScroll.isFocusWithin()) {
+                entryList.requestFocus();
+            } else if (detailScroll != null) {
+                detailScroll.requestFocus();
+            }
+        }
     }
 
     private class AddMcpHandler implements EventHandler<ActionEvent> {

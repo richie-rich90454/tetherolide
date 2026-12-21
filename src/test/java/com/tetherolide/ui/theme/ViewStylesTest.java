@@ -106,7 +106,7 @@ class ViewStylesTest {
         assertRule(dark, ".md-text", "-fx-fill", "-t-text");
         assertRule(dark, ".palette-panel", "-fx-background-color", "-t-panel");
         assertRule(dark, ".palette-panel", "-fx-border-color", "-t-border");
-        assertRule(dark, ".palette-overlay", "-fx-background-color", "-t-shadow");
+        assertRule(dark, ".palette-overlay", "-fx-background-color", "-t-overlay");
         assertRule(dark, ".library-root", "-fx-background-color", "-t-bg");
 
         String[][] pairs = {

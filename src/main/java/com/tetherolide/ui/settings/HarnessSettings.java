@@ -6,6 +6,8 @@ import com.tetherolide.ui.components.Ui;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleAttribute;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -32,6 +34,8 @@ final class HarnessSettings {
     HarnessSettings(AppState stateValue, SettingsTaskQueue queueValue) {
         this.state = stateValue;
         this.queue = queueValue;
+        harnessError.setAccessibleRole(AccessibleRole.TEXT);
+        saveStatus.setAccessibleRole(AccessibleRole.TEXT);
         configure(codexField, "Path to the Codex executable");
         configure(openCodeField, "OpenCode server URL");
         configure(claudeField, "Path to the Claude Code executable");
@@ -73,13 +77,15 @@ final class HarnessSettings {
         return saveButton;
     }
 
-    private void markField(TextField field, boolean invalid) {
+    private void markField(TextField field, boolean invalid, String problem) {
         if (invalid) {
             if (!field.getStyleClass().contains("field-error")) {
                 field.getStyleClass().add("field-error");
             }
+            field.setAccessibleHelp(problem);
         } else {
             field.getStyleClass().remove("field-error");
+            field.setAccessibleHelp(null);
         }
     }
 
@@ -91,19 +97,21 @@ final class HarnessSettings {
             String acp = acpField.getText();
             String problem = SettingsView.validateHarness(codex, openCode, claude, acp);
             if (problem != null) {
-                markField(codexField, SettingsView.validateExecutable(codex) != null);
-                markField(openCodeField, SettingsView.validateUrl(openCode) != null);
-                markField(claudeField, SettingsView.validateExecutable(claude) != null);
-                markField(acpField, SettingsView.validateExecutable(acp) != null);
+                markField(codexField, SettingsView.validateExecutable(codex) != null, problem);
+                markField(openCodeField, SettingsView.validateUrl(openCode) != null, problem);
+                markField(claudeField, SettingsView.validateExecutable(claude) != null, problem);
+                markField(acpField, SettingsView.validateExecutable(acp) != null, problem);
                 Ui.setStatusError(harnessError, problem);
                 Ui.setStatusError(saveStatus, "Fix the highlighted harness values.");
+                harnessError.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
+                saveStatus.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
                 return;
             }
-            markField(codexField, false);
-            markField(openCodeField, false);
-            markField(claudeField, false);
-            markField(acpField, false);
-            harnessError.setText("");
+            markField(codexField, false, null);
+            markField(openCodeField, false, null);
+            markField(claudeField, false, null);
+            markField(acpField, false, null);
+            Ui.setStatus(harnessError, "");
             saveButton.setDisable(true);
             Ui.setStatus(saveStatus, "Saving...");
             if (!queue.submit(new SaveHarnessTask(codex, openCode, claude, acp), saveStatus)) {

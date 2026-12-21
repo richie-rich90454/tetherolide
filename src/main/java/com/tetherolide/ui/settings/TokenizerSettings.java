@@ -5,6 +5,7 @@ import com.tetherolide.ui.components.Ui;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -26,6 +27,7 @@ final class TokenizerSettings {
     TokenizerSettings(AppState stateValue, SettingsTaskQueue queueValue) {
         this.state = stateValue;
         this.queue = queueValue;
+        status.setAccessibleRole(AccessibleRole.TEXT);
         configure(pathField, "Path to tokenizer.json (optional)");
         configure(familyField, "Model family key (optional; empty means all)");
         pathField.setText(state.getSettings().get(PATH_KEY, ""));

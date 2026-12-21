@@ -13,6 +13,8 @@ import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleAttribute;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -81,6 +83,9 @@ public class PermissionsSection {
         this.effectBox.getItems().addAll(PermissionOutcome.ALLOW, PermissionOutcome.ASK,
                 PermissionOutcome.DENY);
         this.effectBox.getSelectionModel().select(PermissionOutcome.ASK);
+        this.effectBox.setAccessibleText("Effect");
+        this.ruleStatus.setAccessibleRole(AccessibleRole.TEXT);
+        this.formStatus.setAccessibleRole(AccessibleRole.TEXT);
         configureRuleTable();
         configureAuditTable();
         this.ruleTable.getSelectionModel().selectedItemProperty().addListener(
@@ -287,13 +292,42 @@ public class PermissionsSection {
         alert.setTitle(title);
         alert.setHeaderText(header);
         alert.setContentText(body);
-        Window owner = ownerWindow();
-        if (owner != null) {
-            alert.initOwner(owner);
-        }
+        alert.initOwner(ownerWindow());
         ThemeManager.install(alert, state);
         Optional<ButtonType> answer = alert.showAndWait();
         return answer.isPresent() && answer.get() == ButtonType.OK;
+    }
+
+    /** Announces a form error and points accessibility help at the field that caused it. */
+    private void showFormError(String message, Node field) {
+        Ui.setStatusError(formStatus, message);
+        formStatus.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
+        effectBox.setAccessibleHelp(null);
+        priorityField.setAccessibleHelp(null);
+        pathField.setAccessibleHelp(null);
+        toolField.setAccessibleHelp(null);
+        if (field != null) {
+            field.setAccessibleHelp(message);
+        }
+    }
+
+    private Node fieldForRuleProblem(String problem) {
+        if (problem == null) {
+            return null;
+        }
+        if (problem.indexOf("Priority") >= 0) {
+            return priorityField;
+        }
+        if (problem.indexOf("Path") >= 0 || problem.indexOf("credential") >= 0) {
+            return pathField;
+        }
+        if (problem.indexOf("effect") >= 0) {
+            return effectBox;
+        }
+        if (problem.indexOf("at least one") >= 0) {
+            return toolField;
+        }
+        return null;
     }
 
     private class RuleValue implements Callback<TableColumn.CellDataFeatures<PermissionRule,
@@ -355,14 +389,14 @@ public class PermissionsSection {
         public void handle(ActionEvent event) {
             String priorityProblem = RuleForm.validatePriority(priorityField.getText());
             if (priorityProblem != null) {
-                Ui.setStatusError(formStatus, priorityProblem);
+                showFormError(priorityProblem, priorityField);
                 return;
             }
             PermissionRule rule = draft();
             rule.setPriority(RuleForm.parsePriority(priorityField.getText()));
             String problem = engine.validateRule(rule);
             if (problem != null) {
-                Ui.setStatusError(formStatus, problem);
+                showFormError(problem, fieldForRuleProblem(problem));
                 return;
             }
             if (!submit(new AddRuleTask(rule))) {

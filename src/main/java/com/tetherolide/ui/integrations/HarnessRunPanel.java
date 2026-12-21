@@ -15,6 +15,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -49,6 +50,7 @@ public final class HarnessRunPanel {
 
     public HarnessRunPanel(AppState stateValue) {
         this.state = stateValue;
+        status.setAccessibleRole(AccessibleRole.TEXT);
         Ui.setStatus(status, "Loading harnesses...");
         boolean loadFailed = false;
         try {

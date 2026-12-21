@@ -110,6 +110,25 @@ final class IntegrationEntry {
         return tone;
     }
 
+    /** Spoken summary for the list cell; empty parts are skipped instead of read as "null". */
+    String summary() {
+        StringBuilder text = new StringBuilder();
+        appendPart(text, title);
+        appendPart(text, kindLabel);
+        appendPart(text, stateText);
+        return text.toString();
+    }
+
+    private static void appendPart(StringBuilder text, String part) {
+        if (part == null || part.length() == 0) {
+            return;
+        }
+        if (text.length() > 0) {
+            text.append(", ");
+        }
+        text.append(part);
+    }
+
     McpServerConfig getMcpConfig() {
         return mcpConfig;
     }

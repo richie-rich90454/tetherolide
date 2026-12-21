@@ -128,27 +128,30 @@ public class ThemeStylesTest {
         Assertions.assertTrue(contrastRatio(lightForeground, lightSurface) >= 4.5,
             "Light selected navigation must meet readable contrast");
 
-        String darkStroke = rule(dark, ".nav-button:selected .icon .icon-stroke");
-        String darkFill = rule(dark, ".nav-button:selected .icon .icon-fill");
-        String selectedClassStroke = rule(dark,
-            ".nav-button.nav-selected .icon .icon-stroke");
-        Assertions.assertEquals("-t-strong-foreground", declaration(darkStroke, "-fx-stroke"));
-        Assertions.assertEquals("-t-strong-foreground", declaration(darkFill, "-fx-fill"));
-        Assertions.assertEquals("-t-strong-foreground",
-            declaration(selectedClassStroke, "-fx-stroke"));
-        Assertions.assertEquals("#ffffff", rootToken(light, "-t-strong-foreground"),
-            "Light selected labels and icons must share the high-contrast white token");
+        String shell = read(Paths.get(
+            "src/main/resources/styles/workspace-shell.css"));
+        String darkStroke = rule(shell, ".nav-button:selected .icon .icon-stroke");
+        String darkFill = rule(shell, ".nav-button:selected .icon .icon-fill");
+        Assertions.assertEquals("-t-accent", declaration(darkStroke, "-fx-stroke"));
+        Assertions.assertEquals("-t-accent", declaration(darkFill, "-fx-fill"));
+        Assertions.assertTrue(contrastRatio(rootToken(dark, "-t-accent"),
+            rootToken(dark, "-t-bg")) >= 3.0,
+            "The dark selected underline and icon must stay visible on the canvas");
+        Assertions.assertTrue(contrastRatio(rootToken(light, "-t-accent"),
+            rootToken(light, "-t-bg")) >= 3.0,
+            "The light selected underline and icon must stay visible on the paper");
     }
 
     @Test
     public void selectedMoreWorkspaceKeepsItsLabelAndArrowReadable() throws IOException {
         String dark = read(BASE_CSS);
         String light = read(LIGHT_CSS);
-        String selectedLabel = rule(dark, ".nav-more.nav-selected .label");
-        String selectedArrow = rule(dark, ".nav-more.nav-selected .arrow");
-        Assertions.assertEquals("-t-strong-foreground",
-            declaration(selectedLabel, "-fx-text-fill"));
-        Assertions.assertEquals("-t-strong-foreground",
+        String shell = read(Paths.get(
+            "src/main/resources/styles/workspace-shell.css"));
+        String selectedLabel = rule(shell, ".nav-more.nav-selected .label");
+        String selectedArrow = rule(shell, ".nav-more.nav-selected .arrow");
+        Assertions.assertEquals("-t-text", declaration(selectedLabel, "-fx-text-fill"));
+        Assertions.assertEquals("-t-accent",
             declaration(selectedArrow, "-fx-background-color"));
 
         Assertions.assertTrue(contrastRatio(rootToken(dark, "-t-strong-foreground"),
@@ -384,9 +387,9 @@ public class ThemeStylesTest {
             Assertions.assertTrue(contrastRatio(rootToken(stylesheet,
                 "-t-library-selected"), rootToken(stylesheet, "-t-bg")) >= 3.0,
                 "A selected Library row must be visually distinct from its background");
-            Assertions.assertEquals("-t-nav-selected", declaration(rule(stylesheet,
-                ".nav-button:selected"),
-                "-fx-background-color"));
+            Assertions.assertTrue(contrastRatio(rootToken(stylesheet, "-t-accent"),
+                rootToken(stylesheet, "-t-bg")) >= 3.0,
+                "The selected navigation underline must stay visible");
             Assertions.assertEquals("-t-action", declaration(rule(stylesheet,
                 ".primary-button"), "-fx-background-color"));
             Assertions.assertTrue(contrastRatio(rootToken(stylesheet,

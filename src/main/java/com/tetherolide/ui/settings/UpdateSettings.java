@@ -8,6 +8,8 @@ import com.tetherolide.update.UpdateService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleAttribute;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -29,6 +31,8 @@ final class UpdateSettings {
     UpdateSettings(AppState stateValue, SettingsTaskQueue queueValue) {
         this.state = stateValue;
         this.queue = queueValue;
+        urlStatus.setAccessibleRole(AccessibleRole.TEXT);
+        result.setAccessibleRole(AccessibleRole.TEXT);
         urlField.getStyleClass().add("text-field");
         urlField.setPromptText("https://example.com/update-manifest.txt");
         versionLabel.setText("Current version: " + state.getUpdates().getCurrentVersion());
@@ -76,10 +80,13 @@ final class UpdateSettings {
             String problem = SettingsView.validateUpdateUrl(value);
             if (problem != null) {
                 markUrlField(true);
+                urlField.setAccessibleHelp(problem);
                 Ui.setStatusError(urlStatus, "Update manifest URL " + problem + ".");
+                urlStatus.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
                 return;
             }
             markUrlField(false);
+            urlField.setAccessibleHelp(null);
             saveUrlButton.setDisable(true);
             Ui.setStatus(urlStatus, "Saving...");
             if (!queue.submit(new SaveUpdateUrlTask(value), urlStatus)) {

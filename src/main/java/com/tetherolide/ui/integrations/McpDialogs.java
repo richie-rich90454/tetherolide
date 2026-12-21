@@ -15,6 +15,8 @@ import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Pos;
+import javafx.scene.AccessibleAttribute;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -41,6 +43,29 @@ final class McpDialogs {
 
     McpDialogs(IntegrationsView viewValue) {
         this.view = viewValue;
+    }
+
+    /** Error label with a text role that is re-announced whenever its message changes. */
+    private static Label newErrorLabel() {
+        Label label = Ui.status("");
+        label.getStyleClass().add("status-error");
+        label.setAccessibleRole(AccessibleRole.TEXT);
+        label.textProperty().addListener(new AnnounceTextChange(label));
+        return label;
+    }
+
+    private static final class AnnounceTextChange implements ChangeListener<String> {
+
+        private final Label label;
+
+        AnnounceTextChange(Label labelValue) {
+            this.label = labelValue;
+        }
+
+        public void changed(ObservableValue<? extends String> observable,
+                String oldValue, String newValue) {
+            this.label.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
+        }
     }
 
     EventHandler<ActionEvent> trustedKeysHandler() {
@@ -132,10 +157,9 @@ final class McpDialogs {
         final TextField endpointField = new TextField();
         final TextField tokenField = new TextField();
         final CheckBox trustBox = new CheckBox("I trust this server and allow its tools to run");
-        final Label errorLabel = Ui.status("");
+        final Label errorLabel = newErrorLabel();
 
         McpDialogFields() {
-            errorLabel.getStyleClass().add("status-error");
             idField.setPromptText("Unique id, e.g. local-tools");
             nameField.setPromptText("Display name");
             transportBox.getSelectionModel().select(0);
@@ -191,9 +215,30 @@ final class McpDialogs {
                 this.transportBox.getSelectionModel().getSelectedItem(),
                 this.commandField.getText(), this.endpointField.getText(),
                 this.trustBox.isSelected());
+            markProblem(problem);
             if (problem != null) {
                 Ui.setStatusError(this.errorLabel, problem);
                 event.consume();
+            }
+        }
+
+        /** Points the accessibility help at the field the current problem is about. */
+        private void markProblem(String problem) {
+            this.idField.setAccessibleHelp(null);
+            this.commandField.setAccessibleHelp(null);
+            this.endpointField.setAccessibleHelp(null);
+            this.trustBox.setAccessibleHelp(null);
+            if (problem == null) {
+                return;
+            }
+            if (problem.indexOf("endpoint") >= 0) {
+                this.endpointField.setAccessibleHelp(problem);
+            } else if (problem.indexOf("command") >= 0) {
+                this.commandField.setAccessibleHelp(problem);
+            } else if (problem.indexOf("trust") >= 0) {
+                this.trustBox.setAccessibleHelp(problem);
+            } else {
+                this.idField.setAccessibleHelp(problem);
             }
         }
     }
@@ -218,8 +263,7 @@ final class McpDialogs {
         }
         uriBox.setPromptText("Resource URI");
         uriBox.setAccessibleText("Resource URI");
-        Label errorLabel = Ui.status("");
-        errorLabel.getStyleClass().add("status-error");
+        Label errorLabel = newErrorLabel();
         VBox content = new VBox(8, view.fieldLabel("Resource URI", uriBox), uriBox, errorLabel);
         dialog.getDialogPane().setContent(content);
         dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
@@ -257,8 +301,7 @@ final class McpDialogs {
         argumentsArea.setAccessibleText("Prompt arguments as a JSON object");
         argumentsArea.setPrefRowCount(4);
         argumentsArea.setWrapText(true);
-        Label errorLabel = Ui.status("");
-        errorLabel.getStyleClass().add("status-error");
+        Label errorLabel = newErrorLabel();
         VBox content = new VBox(8, view.fieldLabel("Prompt", promptBox), promptBox,
             view.fieldLabel("Arguments (JSON object)", argumentsArea), argumentsArea, errorLabel);
         dialog.getDialogPane().setContent(content);
@@ -313,6 +356,7 @@ final class McpDialogs {
 
         public void handle(ActionEvent event) {
             String problem = IntegrationsView.resourceUriProblem(this.uriBox.getEditor().getText());
+            this.uriBox.setAccessibleHelp(problem);
             if (problem != null) {
                 Ui.setStatusError(this.errorLabel, problem);
                 event.consume();
@@ -336,7 +380,14 @@ final class McpDialogs {
         public void handle(ActionEvent event) {
             String problem = IntegrationsView.promptProblem(this.promptBox.getEditor().getText(),
                 this.argumentsArea.getText());
+            this.promptBox.setAccessibleHelp(null);
+            this.argumentsArea.setAccessibleHelp(null);
             if (problem != null) {
+                if (problem.indexOf("arguments") >= 0) {
+                    this.argumentsArea.setAccessibleHelp(problem);
+                } else {
+                    this.promptBox.setAccessibleHelp(problem);
+                }
                 Ui.setStatusError(this.errorLabel, problem);
                 event.consume();
             }
@@ -359,7 +410,7 @@ final class McpDialogs {
         private final TableView<PluginTrustStore.TrustedKey> keyTable =
             new TableView<PluginTrustStore.TrustedKey>(entries);
         private final TextArea keyInput = new TextArea();
-        private final Label error = Ui.status("");
+        private final Label error = newErrorLabel();
         private final Label permission = Ui.muted("");
         private final Button importButton = Ui.button("Import key", "primary-button",
             new ImportKeyHandler());
@@ -386,7 +437,6 @@ final class McpDialogs {
             keyInput.setAccessibleText("Ed25519 public key to trust");
             keyInput.setPrefRowCount(4);
             keyInput.setWrapText(true);
-            error.getStyleClass().add("status-error");
             VBox content = new VBox(8, permission, keyTable,
                 new HBox(8, importButton, manageMenu), keyInput, error);
             dialog.getDialogPane().setContent(content);
@@ -445,10 +495,12 @@ final class McpDialogs {
                 try {
                     PluginTrustStore.TrustedKey key = store.importKey(keyInput.getText());
                     keyInput.clear();
+                    keyInput.setAccessibleHelp(null);
                     changed = true;
                     refresh();
                     Ui.setStatusSuccess(error, "Imported key " + key.getKeyId());
                 } catch (IOException failure) {
+                    keyInput.setAccessibleHelp(failure.getMessage());
                     Ui.setStatusError(error, failure.getMessage());
                 }
             }
@@ -465,9 +517,11 @@ final class McpDialogs {
                     return;
                 }
                 if (selected == null) {
+                    keyTable.setAccessibleHelp("Select a key to remove first.");
                     Ui.setStatusError(error, "Select a key to remove first.");
                     return;
                 }
+                keyTable.setAccessibleHelp(null);
                 Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
                     "Stop trusting key " + selected.getKeyId() + "?",
                     ButtonType.OK, ButtonType.CANCEL);

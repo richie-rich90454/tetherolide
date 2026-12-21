@@ -39,6 +39,8 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.ToolBar;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -55,6 +57,9 @@ public final class AgentsView {
     private static final int MAX_DETAIL_EVENTS = 200;
     private static final int TABLE_ROWS = 9;
     private static final int PAYLOAD_PREVIEW = 140;
+
+    /** Documented focus-switch key between the run list and the event detail pane. */
+    public static final String FOCUS_SWITCH_SHORTCUT = "F6";
 
     private final AppState state;
     private final ObservableList<AgentRun> runs = FXCollections.observableArrayList();
@@ -83,6 +88,10 @@ public final class AgentsView {
         configureRunTable();
         configureEvents();
         status.setAccessibleRole(AccessibleRole.TEXT);
+        runTable.setAccessibleHelp("Press " + FOCUS_SWITCH_SHORTCUT
+            + " to move focus to the events list.");
+        eventList.setAccessibleHelp("Press " + FOCUS_SWITCH_SHORTCUT
+            + " to move focus to the run list.");
         runTable.getSelectionModel().selectedItemProperty().addListener(new SelectionListener());
         FocusSupport.install(refreshButton, "Refresh agent runs");
         FocusSupport.install(resumeButton, "Resume selected agent run");
@@ -116,6 +125,7 @@ public final class AgentsView {
         VBox page = new VBox(12);
         page.setId("agents-workspace");
         page.getStyleClass().addAll("page", "page-inner");
+        page.addEventFilter(KeyEvent.KEY_PRESSED, new FocusSwitchHandler());
         page.getChildren().add(new PageHeader("Agents",
             "Monitor agent execution and resume persisted work.", toolbar));
         page.getChildren().add(split);
@@ -419,6 +429,21 @@ public final class AgentsView {
         }
     }
 
+    /** F6 moves focus between the run list and the event detail pane. */
+    private final class FocusSwitchHandler implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (event.getCode() != KeyCode.F6) {
+                return;
+            }
+            event.consume();
+            if (eventList.isFocusWithin()) {
+                runTable.requestFocus();
+            } else {
+                eventList.requestFocus();
+            }
+        }
+    }
+
     private final class SelectionListener implements ChangeListener<AgentRun> {
         public void changed(ObservableValue<? extends AgentRun> source,
                             AgentRun oldValue, AgentRun newValue) {
@@ -657,6 +682,7 @@ public final class AgentsView {
             if (empty || item == null) {
                 setGraphic(null);
                 setText(null);
+                setAccessibleText("");
                 return;
             }
             Label badge = new Label(item.getEventType());
@@ -670,6 +696,8 @@ public final class AgentsView {
             header.setAlignment(Pos.CENTER_LEFT);
             setGraphic(new VBox(2, header, payload));
             setText(null);
+            setAccessibleText(item.getEventType() + ", " + timestampLabel(item.getCreatedAt())
+                + ", " + shorten(item.getPayloadJson()));
         }
     }
 
