@@ -283,14 +283,14 @@
 }
 
 .md-code-lang {
-    -fx-text-fill: -t-muted;
+    -fx-fill: -t-muted;
     -fx-font-size: 10px;
 }
 
+/* Inline code is a Text node: only text properties apply, so the code look is
+ * a tinted fill rather than a background box that JavaFX would ignore. */
 .md-inline-code {
-    -fx-background-color: -t-surface;
-    -fx-background-radius: 3;
-    -fx-padding: 0 3 0 3;
+    -fx-fill: -t-accent-strong;
 }
 
 /* -------------------------------------------------------------------------

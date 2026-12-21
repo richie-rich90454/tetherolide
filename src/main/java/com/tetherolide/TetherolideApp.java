@@ -100,9 +100,14 @@ public class TetherolideApp extends Application {
         }
     }
 
+    /** Theme known before AppState exists: follow the operating system. */
+    private String startupTheme() {
+        return com.tetherolide.ui.theme.SystemTheme.isLight() ? "light" : "dark";
+    }
+
     private String askPassphrase(Stage owner) {
         Dialog<String> dialog = new Dialog<String>();
-        ThemeManager.install(dialog);
+        ThemeManager.install(dialog, startupTheme());
         // why: a modal dialog cannot be owned by a stage that has not been shown yet.
         if (owner != null && owner.isShowing()) {
             dialog.initOwner(owner);
@@ -111,8 +116,11 @@ public class TetherolideApp extends Application {
         dialog.setHeaderText("The local database is encrypted");
         PasswordField field = new PasswordField();
         field.setPromptText("Database passphrase");
-        VBox content = new VBox(8, new Label(
-                "Enter the passphrase for this data directory. It is not saved."), field);
+        field.setAccessibleText("Database passphrase");
+        Label prompt = new Label(
+            "Enter the passphrase for this data directory. It is not saved.");
+        prompt.setLabelFor(field);
+        VBox content = new VBox(8, prompt, field);
         dialog.getDialogPane().setContent(content);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         dialog.setResultConverter(new PassphraseResult(field));
@@ -137,7 +145,7 @@ public class TetherolideApp extends Application {
 
     private void showStartupError(Throwable error) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
-        ThemeManager.install(alert);
+        ThemeManager.install(alert, startupTheme());
         alert.setTitle("Tetherolide startup failed");
         alert.setHeaderText("Tetherolide could not initialize its local data store");
         alert.setContentText(String.valueOf(error.getMessage()));

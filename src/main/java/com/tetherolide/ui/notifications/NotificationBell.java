@@ -10,6 +10,7 @@ import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Side;
+import javafx.scene.AccessibleAttribute;
 import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -70,6 +71,10 @@ public final class NotificationBell {
         badge.setManaged(hasUnread);
         badge.setText(unread > 99 ? "99+" : Integer.toString(unread));
         button.setAccessibleHelp(unread + " unread notifications");
+        // The badge is decorative, so the count also belongs in the bell's own name.
+        button.setAccessibleText(unread == 0 ? "Notifications, no unread"
+            : "Notifications, " + unread + " unread");
+        button.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
     }
 
     private void rebuildMenu() {
@@ -119,6 +124,10 @@ public final class NotificationBell {
         Label footer = new Label(meta);
         footer.getStyleClass().add("card-hint");
         box.getChildren().add(footer);
+        // CustomMenuItem content is not focusable, so each entry names itself.
+        box.setAccessibleText(severityName(entry.getSeverity()) + ": " + entry.getTitle()
+            + (entry.getDetail().length() == 0 ? "" : ". " + entry.getDetail())
+            + ". " + meta);
         return box;
     }
 

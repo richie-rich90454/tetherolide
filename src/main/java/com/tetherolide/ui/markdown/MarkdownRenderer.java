@@ -320,31 +320,10 @@ public final class MarkdownRenderer {
         Text text = new Text(value);
         text.getStyleClass().add("md-text");
         if (style != null) {
+            // Theme tokens in app.css own the color; the span only names its role.
             text.getStyleClass().add(style);
-            String color = tokenColor(style);
-            if (color != null) {
-                // The shared stylesheet has no token rules, so the span carries its own fill.
-                text.setStyle("-fx-fill: " + color + ";");
-            }
         }
         flow.getChildren().add(text);
-    }
-
-    private static String tokenColor(String style) {
-        if ("md-code-keyword".equals(style)) {
-            return "#e06c75";
-        }
-        if ("md-code-string".equals(style)) {
-            return "#98c379";
-        }
-        if ("md-code-comment".equals(style)) {
-            return "#7f848e";
-        }
-        if ("md-code-number".equals(style)) {
-            return "#d19a66";
-        }
-        // why: the style has no token color.
-        return null;
     }
 
     private static void appendMarker(VBox root, NodeBudget budget, String full) {

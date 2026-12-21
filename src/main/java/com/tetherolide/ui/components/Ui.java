@@ -2,6 +2,7 @@ package com.tetherolide.ui.components;
 
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleAttribute;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -56,10 +57,21 @@ public final class Ui {
 
     /** Shows a neutral status message and clears any previous success or error tone. */
     public static void setStatus(Label label, String text) {
+        if (label == null) {
+            return;
+        }
         label.setText(text == null ? "" : text);
         label.getStyleClass().removeAll("status-success", "status-error");
         if (!label.getStyleClass().contains("status-line")) {
             label.getStyleClass().add("status-line");
+        }
+        announce(label);
+    }
+
+    /** Tells assistive technology that a label's text changed in place. */
+    public static void announce(Label label) {
+        if (label != null) {
+            label.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
         }
     }
 

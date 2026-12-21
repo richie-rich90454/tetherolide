@@ -81,10 +81,24 @@
     -t-library-selected-foreground: #f5f5f5;
     -t-message-user: #1c1c1c;
     -t-approval-surface: #252525;
-    -t-row-alternate: #0e0e0e;
+    -t-row-alternate: #242424;
     -t-positive: #c8b07a;
     -t-danger: #cc6a55;
     -t-shadow: #00000055;
+
+    /* Overlay, large-area hover and scroll chrome. The hover and thumb values
+     * are deliberately above 3:1 against the panel so non-text UI stays
+     * perceivable, not just technically different. */
+    -t-overlay: #00000099;
+    -t-hover-row: #6b6b64;
+    -t-scrollbar-thumb: #6b6b6b;
+    -t-scrollbar-thumb-hover: #9a9a9a;
+
+    /* Markdown code highlighting. Kept here so both themes share one source. */
+    -t-code-keyword: #e8a08a;
+    -t-code-string: #c8c07a;
+    -t-code-comment: #a89f92;
+    -t-code-number: #e0b07a;
 }
 
 /* Grayscale smoothing avoids colored subpixel fringes on every platform. */
@@ -408,6 +422,13 @@
     -fx-background-color: -t-surface;
 }
 
+/* The focus ring must win over the default/cancel emphasis: equal specificity,
+ * so it has to come last. */
+.button:default:focused,
+.button:cancel:focused {
+    -fx-border-color: -t-focus;
+}
+
 /* -------------------------------------------------------------------------
  * 5. Menus
  * ---------------------------------------------------------------------- */
@@ -445,6 +466,11 @@
 .menu-bar > .container > .menu-button > .label {
     -fx-text-fill: -t-text;
     -fx-font-size: 12px;
+}
+
+.menu-bar > .container > .menu-button:focused {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 1;
 }
 
 .context-menu {
@@ -624,15 +650,12 @@
     -fx-stroke: -t-accent;
 }
 
-.text-input:read-only,
 .text-input:readonly,
-.text-area:read-only,
 .text-area:readonly {
     -fx-background-color: -t-surface;
     -fx-control-inner-background: -t-surface;
 }
 
-.text-area:read-only .content,
 .text-area:readonly .content {
     -fx-background-color: -t-surface;
 }
@@ -645,6 +668,19 @@
 .date-picker:hover,
 .spinner:hover {
     -fx-border-color: -t-muted;
+}
+
+/* Focus has to be declared after hover, otherwise hovering a focused field
+ * repaints its ring grey. */
+.text-field:focused,
+.password-field:focused,
+.text-area:focused,
+.combo-box:focused,
+.choice-box:focused,
+.date-picker:focused,
+.spinner:focused,
+.search-field:focused {
+    -fx-border-color: -t-focus;
 }
 
 .text-input:invalid,
@@ -788,6 +824,13 @@
     -fx-background-color: -t-strong-foreground;
 }
 
+/* Keyboard focus stays visible on a checked box; :selected would otherwise
+ * repaint the border in the action color. */
+.check-box:focused:selected .box,
+.check-box:focused:indeterminate .box {
+    -fx-border-color: -t-focus;
+}
+
 .check-box:disabled {
     -fx-opacity: 1;
     -fx-text-fill: -t-disabled;
@@ -842,6 +885,10 @@
 .radio-button:selected .dot {
     -fx-background-color: -t-strong-foreground;
     -fx-background-radius: 6;
+}
+
+.radio-button:focused:selected .radio {
+    -fx-border-color: -t-focus;
 }
 
 .radio-button:disabled {
@@ -1012,7 +1059,7 @@
 }
 
 .list-cell:filled:hover {
-    -fx-background-color: -t-elevated;
+    -fx-background-color: -t-hover-row;
 }
 
 .list-cell:filled:selected {
@@ -1038,7 +1085,7 @@
 }
 
 .tree-cell:filled:hover {
-    -fx-background-color: -t-elevated;
+    -fx-background-color: -t-hover-row;
 }
 
 .tree-cell:filled:selected {
@@ -1103,7 +1150,7 @@
 }
 
 .table-row-cell:filled:hover {
-    -fx-background-color: -t-elevated;
+    -fx-background-color: -t-hover-row;
 }
 
 .table-row-cell:selected {
@@ -1146,7 +1193,7 @@
 }
 
 .tree-table-row-cell:filled:hover {
-    -fx-background-color: -t-elevated;
+    -fx-background-color: -t-hover-row;
 }
 
 .tree-table-cell {
@@ -1206,6 +1253,16 @@
 .tab-pane .tab:selected .tab-label {
     -fx-text-fill: -t-text;
     -fx-font-weight: 600;
+}
+
+.tab-pane .tab:focused {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 1;
+}
+
+.tab-pane .tab:focused .tab-label,
+.tab-pane:focused .tab:selected .tab-label {
+    -fx-text-fill: -t-focus;
 }
 
 .tab-pane .tab:disabled {
@@ -1278,12 +1335,12 @@
 }
 
 .scroll-bar .thumb {
-    -fx-background-color: -t-border;
+    -fx-background-color: -t-scrollbar-thumb;
     -fx-background-radius: 6;
 }
 
 .scroll-bar .thumb:hover {
-    -fx-background-color: -t-muted;
+    -fx-background-color: -t-scrollbar-thumb-hover;
 }
 
 .scroll-bar .thumb:pressed {
@@ -1366,16 +1423,16 @@
     -fx-border-color: transparent transparent -t-accent transparent;
 }
 
+.titled-pane:focused > .title {
+    -fx-border-color: -t-focus;
+}
+
 .titled-pane:collapsed > .title {
     -fx-border-color: transparent transparent -t-border transparent;
 }
 
 .accordion > .titled-pane {
     -fx-spacing: 0;
-}
-
-.accordion > .titled-pane:first {
-    -fx-border-color: -t-border;
 }
 
 .pagination {
@@ -1514,6 +1571,11 @@
     -fx-background-color: -t-surface;
 }
 
+.dialog-pane .button:default:focused,
+.dialog-pane .button:cancel:focused {
+    -fx-border-color: -t-focus;
+}
+
 .dialog-pane .graphic-container .icon .icon-stroke {
     -fx-stroke: -t-muted;
 }
@@ -1597,30 +1659,8 @@
     -fx-text-fill: -t-text;
 }
 
-.nav-button:selected,
-.nav-button.nav-selected,
-.nav-more.nav-selected {
-    -fx-background-color: -t-nav-selected;
-    -fx-text-fill: -t-strong-foreground;
-}
-
-.nav-more.nav-selected .label {
-    -fx-text-fill: -t-strong-foreground;
-}
-
-.nav-more.nav-selected .arrow {
-    -fx-background-color: -t-strong-foreground;
-}
-
-.nav-button:selected .icon .icon-stroke,
-.nav-button.nav-selected .icon .icon-stroke {
-    -fx-stroke: -t-strong-foreground;
-}
-
-.nav-button:selected .icon .icon-fill,
-.nav-button.nav-selected .icon .icon-fill {
-    -fx-fill: -t-strong-foreground;
-}
+/* Selected navigation styling lives in workspace-shell.css, next to the flat
+ * underline it belongs to; the shared control base above stays theme-neutral. */
 
 .icon .icon-stroke {
     -fx-stroke: -t-muted;
@@ -1643,6 +1683,18 @@
     -fx-font-size: 11px;
 }
 
+/* A toned chip keeps its semantic color; the base chip fill above must not
+ * repaint it gold. */
+.chip.status-success,
+.badge.status-success {
+    -fx-text-fill: -t-success;
+}
+
+.chip.status-error,
+.badge.status-error {
+    -fx-text-fill: -t-error;
+}
+
 .badge-experimental {
     -fx-background-color: -t-elevated;
     -fx-text-fill: -t-muted;
@@ -1653,19 +1705,17 @@
     -fx-font-size: 9px;
 }
 
-.focus-visible {
-    -fx-border-color: -t-focus;
-    -fx-border-width: 1;
-    -fx-border-radius: 3;
-}
-
+/* Reserve the border box first; the focused state paints it. The visibility
+ * rule must come after the reservation or transparent wins the cascade. */
 .focus-border {
     -fx-border-color: transparent;
     -fx-border-width: 1;
 }
 
-.field-error {
-    -fx-border-color: -t-error;
+.focus-visible {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
 }
 
 .shortcut-row {
@@ -1673,15 +1723,17 @@
     -fx-padding: 4 0 4 0;
 }
 
-/* Markdown output */
-.md-heading-1 { -fx-font-size: 21px; -fx-font-weight: 700; -fx-fill: -t-text; }
-.md-heading-2 { -fx-font-size: 18px; -fx-font-weight: 700; -fx-fill: -t-text; }
-.md-heading-3 { -fx-font-size: 15px; -fx-font-weight: 700; -fx-fill: -t-text; }
-.md-heading-4 { -fx-font-size: 14px; -fx-font-weight: 700; -fx-fill: -t-text; }
-.md-heading-5 { -fx-font-size: 13px; -fx-font-weight: 700; -fx-fill: -t-text; }
-.md-heading-6 { -fx-font-size: 12px; -fx-font-weight: 700; -fx-fill: -t-muted; }
-.md-paragraph, .md-list, .md-quote { -fx-fill: -t-text; -fx-font-size: 13px; }
-.md-quote { -fx-fill: -t-muted; }
+/* Markdown output. TextFlow and VBox are not Text nodes: they inherit only
+ * font properties, so color is set on the child text spans. */
+.md-heading-1 { -fx-font-size: 21px; -fx-font-weight: 700; }
+.md-heading-2 { -fx-font-size: 18px; -fx-font-weight: 700; }
+.md-heading-3 { -fx-font-size: 15px; -fx-font-weight: 700; }
+.md-heading-4 { -fx-font-size: 14px; -fx-font-weight: 700; }
+.md-heading-5 { -fx-font-size: 13px; -fx-font-weight: 700; }
+.md-heading-6 { -fx-font-size: 12px; -fx-font-weight: 700; }
+.md-paragraph, .md-list, .md-quote { -fx-font-size: 13px; }
+.md-heading-6 .md-text { -fx-fill: -t-muted; }
+.md-quote .md-text { -fx-fill: -t-muted; }
 .md-bold { -fx-font-weight: 700; }
 .md-italic { -fx-font-style: italic; }
 .md-link { -fx-fill: -t-accent-strong; -fx-underline: true; }
@@ -1691,6 +1743,10 @@
 .md-expand { -fx-fill: -t-accent-strong; -fx-underline: true; }
 .md-expanded { -fx-font-size: 12px; }
 .md-text { -fx-fill: -t-text; }
+.md-code-keyword { -fx-fill: -t-code-keyword; }
+.md-code-string { -fx-fill: -t-code-string; }
+.md-code-comment { -fx-fill: -t-code-comment; }
+.md-code-number { -fx-fill: -t-code-number; }
 
 /* Output diff lines: changed text is emphasised, unchanged text recedes. */
 .diff-changed {
@@ -1703,7 +1759,7 @@
 
 /* Command palette: a dimmed overlay under a bordered panel. */
 .palette-overlay {
-    -fx-background-color: -t-shadow;
+    -fx-background-color: -t-overlay;
 }
 
 .palette-panel {
@@ -1793,7 +1849,7 @@
 
 .conversation-row:hover,
 .timeline-row:hover {
-    -fx-background-color: -t-surface;
+    -fx-background-color: -t-hover-row;
 }
 
 .composer {
@@ -1940,17 +1996,11 @@
     -fx-text-fill: -t-library-selected-foreground;
     -fx-font-weight: 600;
 }
-.library-home.active .icon .icon-stroke,
-.library-nav-item.library-home.active .icon .icon-stroke {
+.library-home.active .icon .icon-stroke {
     -fx-stroke: -t-library-selected-foreground;
 }
-.library-home.active .icon .icon-fill,
-.library-nav-item.library-home.active .icon .icon-fill {
+.library-home.active .icon .icon-fill {
     -fx-fill: -t-library-selected-foreground;
-}
-.library-nav-item.library-home.active {
-    -fx-background-color: -t-library-selected;
-    -fx-text-fill: -t-library-selected-foreground;
 }
 .library-nav-item.active {
     -fx-background-color: -t-library-selected;
@@ -2059,7 +2109,6 @@
     -fx-min-height: 32;
     -fx-font-size: 12px;
 }
-.library-action-row:last-child { -fx-border-color: transparent; }
 .library-action-row:hover { -fx-background-color: -t-surface; }
 .library-statistics { -fx-spacing: 0; -fx-min-height: 45; }
 .library-stat { -fx-padding: 2 5 2 5; }

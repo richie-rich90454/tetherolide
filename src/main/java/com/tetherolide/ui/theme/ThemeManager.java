@@ -71,7 +71,7 @@ public final class ThemeManager {
     // Each workspace owns one stylesheet so redesigns never contend for app.css.
     private static final String[] WORKSPACE_STYLES = {
         "/styles/workspace-shell.css", "/styles/workspace-chat.css",
-        "/styles/workspace-library.css", "/styles/workspace-edit.css",
+        "/styles/workspace-library.css",
         "/styles/workspace-providers.css", "/styles/workspace-integrations.css",
         "/styles/workspace-settings.css", "/styles/workspace-data.css",
         "/styles/workspace-diagnostics.css", "/styles/workspace-models.css",
@@ -200,12 +200,20 @@ public final class ThemeManager {
         if (dialog == null) {
             return;
         }
-        install(dialog);
-        if (state == null) {
+        install(dialog, state == null ? "dark" : effectiveTheme(state));
+    }
+
+    /**
+     * Applies a theme by name for dialogs shown before AppState exists
+     * (startup errors and the database unlock prompt).
+     */
+    public static void install(Dialog<?> dialog, String theme) {
+        if (dialog == null) {
             return;
         }
+        install(dialog);
         Parent pane = dialog.getDialogPane();
-        if ("light".equals(effectiveTheme(state))) {
+        if ("light".equals(theme)) {
             pane.getStylesheets().add(LIGHT);
         }
         pane.getStylesheets().addAll(workspaceStyles());

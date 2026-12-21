@@ -76,6 +76,13 @@
     -fx-border-width: 1;
 }
 
+/* Focus must not erase the selected underline: keep the accent bottom edge and
+ * draw the focus ring around the other three sides. */
+.nav-button:selected:focused {
+    -fx-border-color: -t-focus -t-focus -t-accent -t-focus;
+    -fx-border-width: 1 1 2 1;
+}
+
 .nav-button .icon .icon-stroke {
     -fx-stroke: -t-muted;
 }
@@ -116,6 +123,16 @@
 .nav-more:showing {
     -fx-background-color: -t-surface;
     -fx-border-color: transparent;
+}
+
+.nav-more:focused {
+    -fx-border-color: -t-focus;
+    -fx-border-width: 1;
+}
+
+.nav-more.nav-selected:focused {
+    -fx-border-color: -t-focus -t-focus -t-accent -t-focus;
+    -fx-border-width: 1 1 2 1;
 }
 
 .nav-more:hover .label,

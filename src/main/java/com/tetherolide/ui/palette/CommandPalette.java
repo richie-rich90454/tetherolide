@@ -14,6 +14,7 @@ import javafx.beans.value.ObservableValue;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.AccessibleAttribute;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
@@ -128,18 +129,24 @@ public final class CommandPalette {
         field.getStyleClass().add("palette-field");
         field.setAccessibleText("Command palette query");
         field.textProperty().addListener(new FilterListener());
-        field.setOnKeyPressed(new PaletteKeyHandler());
+        PaletteKeyHandler keys = new PaletteKeyHandler();
+        field.addEventFilter(KeyEvent.KEY_PRESSED, keys);
 
         status.getStyleClass().add("label-muted");
-        status.setText("Type to filter. Enter to open, Esc to close.");
+        setStatusText("Type to filter. Enter to open, Esc to close.");
 
-        results.setFocusTraversable(false);
+        // The results list is focusable so screen readers can follow selection.
+        results.setFocusTraversable(true);
         results.getStyleClass().add("palette-results");
         results.setPrefHeight(340);
         results.setAccessibleText("Command palette results");
         results.setCellFactory(new PaletteCellFactory());
         results.setOnMouseClicked(new ResultClickHandler());
+        results.addEventFilter(KeyEvent.KEY_PRESSED, keys);
+        results.getSelectionModel().selectedItemProperty().addListener(new SelectionAnnouncer());
         VBox.setVgrow(results, Priority.ALWAYS);
+        // Tab is a focus trap inside the palette, not a walk into the workspace.
+        overlay.addEventFilter(KeyEvent.KEY_PRESSED, new TabScopeFilter());
 
         panel.getChildren().add(field);
         panel.getChildren().add(status);
@@ -168,19 +175,25 @@ public final class CommandPalette {
 
     private void updateStatus(int count, String query) {
         if (searchState.isLoading()) {
-            status.setText("Searching...");
+            setStatusText("Searching...");
             return;
         }
         if (sourceState.isLoading()) {
-            status.setText("Loading sources...");
+            setStatusText("Loading sources...");
             return;
         }
         if (query.length() == 0) {
-            status.setText("Type to filter. Enter to open, Esc to close.");
+            setStatusText("Type to filter. Enter to open, Esc to close.");
             return;
         }
         String noun = count == 1 ? " result" : " results";
-        status.setText(count + noun + ". Enter to open, Esc to close.");
+        setStatusText(count + noun + ". Enter to open, Esc to close.");
+    }
+
+    /** Updates the visible status and announces the change to assistive technology. */
+    private void setStatusText(String text) {
+        status.setText(text);
+        status.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
     }
 
     private void moveSelection(int delta) {
@@ -218,7 +231,7 @@ public final class CommandPalette {
             state.getExecutor().submit(new LoadSourcesTask(requestId));
         } catch (RuntimeException error) {
             sourceState.accept(requestId);
-            status.setText("Sources unavailable: " + error.getMessage());
+            setStatusText("Sources unavailable: " + error.getMessage());
         }
     }
 
@@ -228,12 +241,12 @@ public final class CommandPalette {
             return;
         }
         int requestId = searchState.begin();
-        status.setText("Searching...");
+        setStatusText("Searching...");
         try {
             state.getExecutor().submit(new GlobalSearchTask(requestId, query));
         } catch (RuntimeException error) {
             searchState.accept(requestId);
-            status.setText("Search unavailable: " + error.getMessage());
+            setStatusText("Search unavailable: " + error.getMessage());
         }
     }
 
@@ -299,7 +312,7 @@ public final class CommandPalette {
             localEntries.addAll(loaded);
             refilter();
             if (error != null) {
-                status.setText("Some sources unavailable: " + error);
+                setStatusText("Some sources unavailable: " + error);
             }
         }
     }
@@ -372,7 +385,7 @@ public final class CommandPalette {
             searchEntries.addAll(hits);
             refilter();
             if (error != null) {
-                status.setText("Search failed: " + error);
+                setStatusText("Search failed: " + error);
             }
         }
     }
@@ -410,6 +423,35 @@ public final class CommandPalette {
                 close();
                 event.consume();
             }
+        }
+    }
+
+    private class TabScopeFilter implements EventHandler<KeyEvent> {
+
+        public void handle(KeyEvent event) {
+            if (event.getCode() != KeyCode.TAB) {
+                return;
+            }
+            event.consume();
+            if (field.isFocused()) {
+                results.requestFocus();
+            } else {
+                field.requestFocus();
+            }
+        }
+    }
+
+    private class SelectionAnnouncer implements ChangeListener<PaletteEntry> {
+
+        public void changed(ObservableValue<? extends PaletteEntry> source,
+                            PaletteEntry oldValue, PaletteEntry newValue) {
+            if (newValue == null) {
+                field.setAccessibleHelp("");
+            } else {
+                field.setAccessibleHelp("Selected " + newValue.getKindLabel()
+                    + ": " + newValue.getLabel());
+            }
+            field.notifyAccessibleAttributeChanged(AccessibleAttribute.HELP);
         }
     }
 
@@ -455,6 +497,7 @@ public final class CommandPalette {
             if (empty || item == null) {
                 setText(null);
                 setGraphic(null);
+                setAccessibleText(null);
                 return;
             }
             label.setText(item.getLabel());
@@ -463,6 +506,8 @@ public final class CommandPalette {
                 ? item.getKindLabel() : item.getKindLabel() + " - " + extra);
             setText(null);
             setGraphic(box);
+            // The cell renders a VBox, so the name has to be set explicitly.
+            setAccessibleText(item.getLabel() + ", " + detail.getText());
         }
     }
 }

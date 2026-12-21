@@ -23,6 +23,7 @@ import javafx.beans.value.ObservableValue;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.CheckMenuItem;
@@ -33,6 +34,8 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.SplitPane;
+import javafx.scene.control.TabPane;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -146,12 +149,15 @@ public final class MainShell {
         moreMenu.getStyleClass().add("nav-selected");
         moreMenu.setText(displayName(route));
         moreMenu.setGraphic(AppIcons.create(iconFor(route)));
+        // why: the visible label changes, so the accessible name must follow it.
+        moreMenu.setAccessibleText(displayName(route) + " workspace, in More");
     }
 
     private void clearSecondaryLocation() {
         moreMenu.getStyleClass().remove("nav-selected");
         moreMenu.setText("More");
         moreMenu.setGraphic(AppIcons.create("more"));
+        moreMenu.setAccessibleText("More workspaces");
     }
 
     public void newChat() {
@@ -309,6 +315,8 @@ public final class MainShell {
             navigation.getChildren().add(button);
             primaryButtons.put(route, button);
         }
+        // The group is one Tab stop; Left/Right move focus inside it.
+        navigation.addEventFilter(KeyEvent.KEY_PRESSED, new RovingNavigationHandler());
 
         navigationViewport.setFitToHeight(true);
         navigationViewport.setFitToWidth(false);
@@ -397,12 +405,87 @@ public final class MainShell {
             view = createViewSafely(name);
             cache.put(name, view);
         }
+        // why: the first workspace must keep its own startup focus, not be hijacked.
+        boolean replacing = content.getChildren().size() > 0;
         content.getChildren().setAll(view);
         evictOldViews(name);
         if ("Usage".equals(name) && usageView != null) {
             usageView.refresh();
         }
         motion.animate(view);
+        if (replacing) {
+            focusFirstControl(view);
+        }
+    }
+
+    /** Moves focus into the new workspace so keyboard users are not stranded. */
+    private void focusFirstControl(Parent view) {
+        Scene scene = root.getScene();
+        Node owner = scene == null ? null : scene.getFocusOwner();
+        if (isNavigationControl(owner)) {
+            return;
+        }
+        Node target = firstFocusable(view);
+        if (target != null) {
+            Platform.runLater(new FocusTask(target));
+        }
+    }
+
+    private boolean isNavigationControl(Node node) {
+        return node != null && (node.getStyleClass().contains("nav-button")
+            || node.getStyleClass().contains("nav-more"));
+    }
+
+    private static Node firstFocusable(Node node) {
+        if (node == null || !node.isVisible()) {
+            return null;
+        }
+        if (node.isFocusTraversable() && isMeaningful(node)) {
+            return node;
+        }
+        if (node instanceof Parent) {
+            List<Node> children = ((Parent) node).getChildrenUnmodifiable();
+            for (int index = 0; index < children.size(); index++) {
+                Node found = firstFocusable(children.get(index));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Panes that only host content are skipped in favour of a real control. */
+    private static boolean isMeaningful(Node node) {
+        return !(node instanceof ScrollPane) && !(node instanceof SplitPane)
+            && !(node instanceof TabPane);
+    }
+
+    private static final class FocusTask implements Runnable {
+        private final Node target;
+
+        FocusTask(Node targetValue) {
+            this.target = targetValue;
+        }
+
+        public void run() {
+            this.target.requestFocus();
+        }
+    }
+
+    private void updateRovingTabStop() {
+        Node stop = null;
+        Toggle selected = navigationGroup.getSelectedToggle();
+        if (selected instanceof Node) {
+            stop = (Node) selected;
+        }
+        if (stop == null && navigation.getChildren().size() > 0) {
+            stop = navigation.getChildren().get(0);
+        }
+        for (int index = 0; index < navigation.getChildren().size(); index++) {
+            Node child = navigation.getChildren().get(index);
+            child.setFocusTraversable(child == stop);
+        }
     }
 
     /** Drops the least recently shown workspaces beyond the cache bound. */
@@ -839,6 +922,37 @@ public final class MainShell {
             if (newValue != null && newValue.getUserData() instanceof String) {
                 show((String) newValue.getUserData());
             }
+            updateRovingTabStop();
+        }
+    }
+
+    private class RovingNavigationHandler implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (event.getCode() != KeyCode.LEFT && event.getCode() != KeyCode.RIGHT) {
+                return;
+            }
+            int count = navigation.getChildren().size();
+            if (count == 0) {
+                return;
+            }
+            int current = -1;
+            for (int index = 0; index < count; index++) {
+                if (navigation.getChildren().get(index).isFocused()) {
+                    current = index;
+                    break;
+                }
+            }
+            if (current < 0) {
+                return;
+            }
+            int step = event.getCode() == KeyCode.RIGHT ? 1 : -1;
+            int next = (current + step + count) % count;
+            Node target = navigation.getChildren().get(next);
+            if (target instanceof ToggleButton) {
+                ((ToggleButton) target).setSelected(true);
+            }
+            target.requestFocus();
+            event.consume();
         }
     }
 
@@ -893,6 +1007,10 @@ public final class MainShell {
      */
     private class ChatShortcutFilter implements EventHandler<KeyEvent> {
         public void handle(KeyEvent event) {
+            // The palette owns Escape and its own keys while it is open.
+            if (palette != null && palette.isOpen()) {
+                return;
+            }
             if (chatView == null || !"Chat".equals(currentRoute)) {
                 return;
             }

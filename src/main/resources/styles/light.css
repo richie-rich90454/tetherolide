@@ -73,8 +73,20 @@
     -t-library-selected-foreground: #ffffff;
     -t-message-user: #f1f1f1;
     -t-approval-surface: #f4ecda;
-    -t-row-alternate: #fafaf8;
+    -t-row-alternate: #f1efeb;
     -t-positive: #6f612f;
     -t-danger: #8a3a2e;
     -t-shadow: #00000012;
+
+    /* Overlay, large-area hover and scroll chrome. */
+    -t-overlay: #00000040;
+    -t-hover-row: #e6e3dd;
+    -t-scrollbar-thumb: #b0aca4;
+    -t-scrollbar-thumb-hover: #8a8782;
+
+    /* Markdown code highlighting, readable on the light code surface. */
+    -t-code-keyword: #8a3a2e;
+    -t-code-string: #6b5a1e;
+    -t-code-comment: #6b6357;
+    -t-code-number: #7a4a1e;
 }
