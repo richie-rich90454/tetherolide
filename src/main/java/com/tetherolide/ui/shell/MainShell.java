@@ -17,20 +17,14 @@ import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.ui.usage.UsageView;
 import com.tetherolide.update.UpdateCheckResult;
 import com.tetherolide.update.UpdateNotice;
-import javafx.animation.FadeTransition;
-import javafx.animation.ParallelTransition;
-import javafx.animation.TranslateTransition;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Pos;
-import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
-import javafx.scene.control.Alert;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
@@ -54,7 +48,6 @@ import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
-import javafx.util.Duration;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -62,7 +55,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /** Application navigation and one cached work surface. */
 public final class MainShell {
@@ -99,7 +91,9 @@ public final class MainShell {
         new HashMap<String, RadioMenuItem>();
     private final List<FocusDisposer> focusDisposers = new ArrayList<FocusDisposer>();
     private final NotificationCenter notifications = new NotificationCenter();
-    private static final int ANIMATION_MILLIS = 180;
+    private final ShellMotion motion;
+    private final ShellViewFactory views;
+    private final ShellDialogs dialogs;
     // Bounded so long sessions cannot retain every workspace forever.
     private static final int MAX_CACHED_VIEWS = 3;
     private HBox headerBar;
@@ -110,13 +104,15 @@ public final class MainShell {
     private UsageView usageView;
     private CommandPalette palette;
     private String currentRoute = "Chat";
-    private volatile boolean reducedMotion;
     // Providers can add or remove accounts and models, so dependent views reload.
     private boolean chatStale;
     private boolean modelsStale;
 
     public MainShell(AppState stateValue) {
         this.state = stateValue;
+        this.motion = new ShellMotion(stateValue);
+        this.views = new ShellViewFactory(stateValue);
+        this.dialogs = new ShellDialogs(stateValue);
         build();
     }
 
@@ -162,7 +158,7 @@ public final class MainShell {
         show("Chat");
         if (chatView != null) {
             chatView.newConversation();
-            animate(content);
+            motion.animate(content);
         }
     }
 
@@ -186,7 +182,7 @@ public final class MainShell {
         navigationGroup.selectedToggleProperty().addListener(new NavigationListener());
         root.widthProperty().addListener(new ResponsiveListener());
         root.sceneProperty().addListener(new SceneLifecycleListener());
-        loadMotionPreference();
+        motion.loadPreference();
         show("Chat");
     }
 
@@ -299,30 +295,6 @@ public final class MainShell {
         return System.getProperty("os.name", "").toLowerCase().contains("mac");
     }
 
-    private void loadMotionPreference() {
-        try {
-            state.getExecutor().submit(new MotionPreferenceTask());
-        } catch (RuntimeException error) {
-            // Keep full motion when the preference cannot be read.
-            this.reducedMotion = false;
-        }
-    }
-
-    private void animate(Node node) {
-        if (node == null || this.reducedMotion) {
-            return;
-        }
-        FadeTransition fade = new FadeTransition(Duration.millis(ANIMATION_MILLIS), node);
-        fade.setFromValue(0.4);
-        fade.setToValue(1.0);
-        TranslateTransition slide =
-            new TranslateTransition(Duration.millis(ANIMATION_MILLIS), node);
-        slide.setFromY(6);
-        slide.setToY(0);
-        ParallelTransition transition = new ParallelTransition(fade, slide);
-        transition.play();
-    }
-
     private Parent header() {
         for (int index = 0; index < PRIMARY_NAMES.length; index++) {
             String route = PRIMARY_NAMES[index];
@@ -430,7 +402,7 @@ public final class MainShell {
         if ("Usage".equals(name) && usageView != null) {
             usageView.refresh();
         }
-        animate(view);
+        motion.animate(view);
     }
 
     /** Drops the least recently shown workspaces beyond the cache bound. */
@@ -472,42 +444,93 @@ public final class MainShell {
     }
 
     private void runCommand(String commandId) {
+        if (runChatCommand(commandId) || runViewCommand(commandId)
+                || runWindowCommand(commandId) || runSystemCommand(commandId)) {
+            return;
+        }
+    }
+
+    private boolean runChatCommand(String commandId) {
         if ("new-chat".equals(commandId)) {
             newChat();
-        } else if ("open-palette".equals(commandId)) {
+            return true;
+        }
+        if ("open-palette".equals(commandId)) {
             if (palette != null) {
                 palette.open();
             }
-        } else if ("toggle-theme".equals(commandId)) {
+            return true;
+        }
+        if ("toggle-theme".equals(commandId)) {
             ThemeManager.toggle(root.getScene(), state);
-        } else if ("refresh-view".equals(commandId)) {
+            return true;
+        }
+        if ("refresh-view".equals(commandId)) {
             refreshCurrentView();
-        } else if ("open-settings".equals(commandId)) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean runViewCommand(String commandId) {
+        if ("open-settings".equals(commandId)) {
             show("Settings");
-        } else if ("check-updates".equals(commandId)) {
+            return true;
+        }
+        if ("check-updates".equals(commandId)) {
             checkForUpdates();
-        } else if ("toggle-navigation".equals(commandId)) {
+            return true;
+        }
+        if ("toggle-navigation".equals(commandId)) {
             if (navigationToggle != null) {
                 navigationToggle.setSelected(!navigationToggle.isSelected());
             }
             applyNavigationVisibility();
-        } else if ("full-screen".equals(commandId)) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean runWindowCommand(String commandId) {
+        if ("full-screen".equals(commandId)) {
             toggleFullScreen();
-        } else if ("minimize".equals(commandId)) {
-            Stage stage = stage();
-            if (stage != null) {
-                stage.setIconified(true);
-            }
-        } else if ("maximize".equals(commandId)) {
-            Stage stage = stage();
-            if (stage != null) {
-                stage.setMaximized(!stage.isMaximized());
-            }
-        } else if ("clear-notifications".equals(commandId)) {
+            return true;
+        }
+        if ("minimize".equals(commandId)) {
+            minimizeWindow();
+            return true;
+        }
+        if ("maximize".equals(commandId)) {
+            maximizeWindow();
+            return true;
+        }
+        return false;
+    }
+
+    private boolean runSystemCommand(String commandId) {
+        if ("clear-notifications".equals(commandId)) {
             notifications.clear();
             refreshNotifications();
-        } else if ("quit".equals(commandId)) {
+            return true;
+        }
+        if ("quit".equals(commandId)) {
             Platform.exit();
+            return true;
+        }
+        return false;
+    }
+
+    private void minimizeWindow() {
+        Stage stage = stage();
+        if (stage != null) {
+            stage.setIconified(true);
+        }
+    }
+
+    private void maximizeWindow() {
+        Stage stage = stage();
+        if (stage != null) {
+            stage.setMaximized(!stage.isMaximized());
         }
     }
 
@@ -633,71 +656,16 @@ public final class MainShell {
             chatView = new ChatView(state);
             return chatView.root();
         }
-        if ("Edit".equals(name)) {
-            return new com.tetherolide.ui.edit.EditView(state).root();
-        }
-        if ("Agents".equals(name)) {
-            return new com.tetherolide.ui.agents.AgentsView(state).root();
-        }
-        if ("Models".equals(name)) {
-            return new com.tetherolide.ui.models.ModelsView(state).root();
-        }
-        if ("Library".equals(name)) {
-            return new com.tetherolide.ui.library.LibraryView(state).root();
-        }
-        if ("Providers".equals(name)) {
-            return new com.tetherolide.ui.providers.ProvidersView(state).root();
-        }
-        if ("Integrations".equals(name)) {
-            return new com.tetherolide.ui.integrations.IntegrationsView(state).root();
-        }
         if ("Usage".equals(name)) {
             usageView = new UsageView(state);
             return usageView.root();
         }
-        if ("Data".equals(name)) {
-            return new com.tetherolide.ui.data.DataView(state).root();
-        }
-        if ("Diagnostics".equals(name)) {
-            return new com.tetherolide.ui.diagnostics.DiagnosticsView(state).root();
-        }
-        if ("Settings".equals(name)) {
-            return new com.tetherolide.ui.settings.SettingsView(state).root();
-        }
-        return new javafx.scene.control.Label("Unknown workspace: " + name);
+        return views.create(name);
     }
 
     private Window window() {
         Scene scene = root.getScene();
         return scene == null ? null : scene.getWindow();
-    }
-
-    private void showInfo(String title, String message) {
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle(title);
-        alert.setHeaderText(null);
-        alert.setContentText(message);
-        ThemeManager.install(alert, state);
-        alert.showAndWait();
-    }
-
-    private void showError(String title, String message) {
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle(title);
-        alert.setHeaderText(null);
-        alert.setContentText(message);
-        ThemeManager.install(alert, state);
-        alert.showAndWait();
-    }
-
-    private boolean confirm(String title, String message) {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, message,
-            ButtonType.CANCEL, ButtonType.OK);
-        alert.setTitle(title);
-        alert.setHeaderText(null);
-        ThemeManager.install(alert, state);
-        Optional<ButtonType> answer = alert.showAndWait();
-        return answer.isPresent() && answer.get() == ButtonType.OK;
     }
 
     private class CommandHandler implements EventHandler<ActionEvent> {
@@ -732,7 +700,7 @@ public final class MainShell {
 
     private class AboutHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
-            showInfo("About Tetherolide",
+            dialogs.showInfo("About Tetherolide",
                 "Tetherolide\nLocal-first agent workbench for chat, editing and research.");
         }
     }
@@ -740,7 +708,7 @@ public final class MainShell {
     private class ShortcutsHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             String modifier = Shortcuts.displayName();
-            showInfo("Keyboard shortcuts",
+            dialogs.showInfo("Keyboard shortcuts",
                 modifier + "+Enter  Send the current message\n"
                 + "Escape  Cancel the current action\n"
                 + modifier + "+K  Command palette\n"
@@ -761,7 +729,7 @@ public final class MainShell {
                 state.getExecutor().submit(new ExportTask(chosen.toPath()));
             } catch (RuntimeException error) {
                 postNotification(NotificationSeverity.ERROR, "Export failed", error.getMessage(), "Data");
-                showError("Export failed", error.getMessage());
+                dialogs.showError("Export failed", error.getMessage());
             }
         }
     }
@@ -774,7 +742,7 @@ public final class MainShell {
             if (chosen == null) {
                 return;
             }
-            if (!confirm("Import data", "Restore " + chosen.getName()
+            if (!dialogs.confirm("Import data", "Restore " + chosen.getName()
                     + " over the current data? Restart Tetherolide afterwards.")) {
                 return;
             }
@@ -783,7 +751,7 @@ public final class MainShell {
                     new ImportTask(chosen.toPath(), state.getDataDirectory()));
             } catch (RuntimeException error) {
                 postNotification(NotificationSeverity.ERROR, "Import failed", error.getMessage(), "Data");
-                showError("Import failed", error.getMessage());
+                dialogs.showError("Import failed", error.getMessage());
             }
         }
     }
@@ -839,7 +807,7 @@ public final class MainShell {
         }
 
         public void run() {
-            showInfo(this.title, this.message);
+            dialogs.showInfo(this.title, this.message);
         }
     }
 
@@ -853,7 +821,7 @@ public final class MainShell {
         }
 
         public void run() {
-            showError(this.title, this.message);
+            dialogs.showError(this.title, this.message);
         }
     }
 
@@ -862,19 +830,6 @@ public final class MainShell {
             if (notificationBell != null) {
                 notificationBell.refresh();
             }
-        }
-    }
-
-    private class MotionPreferenceTask implements Runnable {
-        public void run() {
-            boolean value;
-            try {
-                value = "true".equalsIgnoreCase(
-                    state.getSettings().get("ui.reducedMotion", "false"));
-            } catch (RuntimeException error) {
-                value = false;
-            }
-            reducedMotion = value;
         }
     }
 
