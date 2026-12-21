@@ -726,9 +726,9 @@ public class InteractionHarnessTest {
             runFx(new ShowWorkspace("Models"));
             awaitFx("the model catalog to load", new CatalogLoaded(2));
 
-            runFx(new ApplyFilter(SECOND_MODEL, SECOND_MODEL));
-            runFx(new ApplyFilter(FIXTURE_MODEL, FIXTURE_MODEL));
-            runFx(new ApplyFilter("", ""));
+            applyFilter(SECOND_MODEL, SECOND_MODEL);
+            applyFilter(FIXTURE_MODEL, FIXTURE_MODEL);
+            applyFilter("", "");
         } finally {
             server.stop(0);
         }
@@ -776,13 +776,18 @@ public class InteractionHarnessTest {
         return null; // why: this subtree holds no catalog table
     }
 
-    private final class ApplyFilter implements Runnable {
-        private final String filterText;
-        private final String expectedId;
+    /** The filter is debounced, so the text is set first and the catalog awaited after. */
+    private void applyFilter(String filterText, String expectedId) throws Exception {
+        runFx(new SetFilterText(filterText));
+        awaitFx("the catalog to filter by \"" + filterText + "\"",
+            new CatalogFiltered(expectedId));
+    }
 
-        ApplyFilter(String filterValue, String idValue) {
-            this.filterText = filterValue;
-            this.expectedId = idValue;
+    private final class SetFilterText implements Runnable {
+        private final String filterText;
+
+        SetFilterText(String value) {
+            this.filterText = value;
         }
 
         public void run() {
@@ -792,18 +797,30 @@ public class InteractionHarnessTest {
                 "Filter the loaded model catalog by identifier");
             assertNotNull(filter, "the model filter field is missing");
             filter.setText(this.filterText);
+        }
+    }
+
+    private final class CatalogFiltered implements FxCondition {
+        private final String expectedId;
+
+        CatalogFiltered(String value) {
+            this.expectedId = value;
+        }
+
+        public boolean holds() {
             java.util.List<?> items = firstItems();
-            assertNotNull(items, "the model list is missing");
-            if (expectedId.length() == 0) {
-                assertEquals(2, items.size(),
-                    "clearing the filter did not restore the catalog");
-                return;
+            if (items == null) {
+                return false;
             }
-            assertEquals(1, items.size(),
-                "filter \"" + filterText + "\" did not narrow the catalog to one model");
+            if (expectedId.length() == 0) {
+                return items.size() == 2;
+            }
+            if (items.size() != 1) {
+                return false;
+            }
             Object first = items.get(0);
-            assertEquals(expectedId, ((ModelDescriptor) first).getId(),
-                "filter \"" + filterText + "\" kept the wrong model");
+            return first instanceof ModelDescriptor
+                && expectedId.equals(((ModelDescriptor) first).getId());
         }
     }
 
