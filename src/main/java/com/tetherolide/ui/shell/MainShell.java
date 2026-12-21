@@ -11,8 +11,6 @@ import com.tetherolide.ui.notifications.NotificationBell;
 import com.tetherolide.ui.notifications.NotificationCenter;
 import com.tetherolide.ui.notifications.NotificationSeverity;
 import com.tetherolide.ui.palette.CommandPalette;
-import com.tetherolide.ui.palette.PaletteActions;
-import com.tetherolide.ui.palette.PaletteEntry;
 import com.tetherolide.ui.theme.ThemeManager;
 import com.tetherolide.ui.usage.UsageView;
 import com.tetherolide.update.UpdateCheckResult;
@@ -34,8 +32,6 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
-import javafx.scene.control.SplitPane;
-import javafx.scene.control.TabPane;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -52,7 +48,6 @@ import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import java.io.File;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -97,6 +92,7 @@ public final class MainShell {
     private final ShellMotion motion;
     private final ShellViewFactory views;
     private final ShellDialogs dialogs;
+    private final DataTransferActions transfers;
     // Bounded so long sessions cannot retain every workspace forever.
     private static final int MAX_CACHED_VIEWS = 3;
     private HBox headerBar;
@@ -116,6 +112,7 @@ public final class MainShell {
         this.motion = new ShellMotion(stateValue);
         this.views = new ShellViewFactory(stateValue);
         this.dialogs = new ShellDialogs(stateValue);
+        this.transfers = new DataTransferActions(stateValue, this.dialogs, this);
         build();
     }
 
@@ -175,7 +172,7 @@ public final class MainShell {
         top.getChildren().add(menuBar);
         top.getChildren().add(header());
         root.setTop(top);
-        this.palette = new CommandPalette(state, new ShellPaletteActions());
+        this.palette = new CommandPalette(state, new ShellPaletteActions(this));
         StackPane centerLayer = new StackPane(content, palette.overlay());
         root.setCenter(centerLayer);
         content.getStyleClass().add("content-surface");
@@ -186,7 +183,7 @@ public final class MainShell {
         addSecondaryMenuItems();
         postRecoveryNotices();
         navigationGroup.selectedToggleProperty().addListener(new NavigationListener());
-        root.widthProperty().addListener(new ResponsiveListener());
+        root.widthProperty().addListener(new ShellResponsiveListener(headerBar));
         root.sceneProperty().addListener(new SceneLifecycleListener());
         motion.loadPreference();
         show("Chat");
@@ -365,6 +362,13 @@ public final class MainShell {
         return route == null ? "" : route;
     }
 
+    /** Palette label for the update command; the menu spells it differently. */
+    static final String CHECK_UPDATES_LABEL = "Check for updates";
+
+    String[] workspaceNames() {
+        return NAMES.clone();
+    }
+
     /** Views whose data comes from the Providers workspace. */
     static boolean isProviderDependent(String route) {
         return "Chat".equals(route) || "Models".equals(route);
@@ -425,7 +429,7 @@ public final class MainShell {
         if (isNavigationControl(owner)) {
             return;
         }
-        Node target = firstFocusable(view);
+        Node target = FocusTraversal.firstFocusable(view);
         if (target != null) {
             Platform.runLater(new FocusTask(target));
         }
@@ -434,31 +438,6 @@ public final class MainShell {
     private boolean isNavigationControl(Node node) {
         return node != null && (node.getStyleClass().contains("nav-button")
             || node.getStyleClass().contains("nav-more"));
-    }
-
-    private static Node firstFocusable(Node node) {
-        if (node == null || !node.isVisible()) {
-            return null;
-        }
-        if (node.isFocusTraversable() && isMeaningful(node)) {
-            return node;
-        }
-        if (node instanceof Parent) {
-            List<Node> children = ((Parent) node).getChildrenUnmodifiable();
-            for (int index = 0; index < children.size(); index++) {
-                Node found = firstFocusable(children.get(index));
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
-
-    /** Panes that only host content are skipped in favour of a real control. */
-    private static boolean isMeaningful(Node node) {
-        return !(node instanceof ScrollPane) && !(node instanceof SplitPane)
-            && !(node instanceof TabPane);
     }
 
     private static final class FocusTask implements Runnable {
@@ -526,7 +505,7 @@ public final class MainShell {
         select(route);
     }
 
-    private void runCommand(String commandId) {
+    void runCommand(String commandId) {
         if (runChatCommand(commandId) || runViewCommand(commandId)
                 || runWindowCommand(commandId) || runSystemCommand(commandId)) {
             return;
@@ -805,14 +784,8 @@ public final class MainShell {
             DirectoryChooser chooser = new DirectoryChooser();
             chooser.setTitle("Export data to folder");
             File chosen = chooser.showDialog(window());
-            if (chosen == null) {
-                return;
-            }
-            try {
-                state.getExecutor().submit(new ExportTask(chosen.toPath()));
-            } catch (RuntimeException error) {
-                postNotification(NotificationSeverity.ERROR, "Export failed", error.getMessage(), "Data");
-                dialogs.showError("Export failed", error.getMessage());
+            if (chosen != null) {
+                transfers.export(chosen.toPath());
             }
         }
     }
@@ -829,83 +802,16 @@ public final class MainShell {
                     + " over the current data? Restart Tetherolide afterwards.")) {
                 return;
             }
-            try {
-                state.getExecutor().submit(
-                    new ImportTask(chosen.toPath(), state.getDataDirectory()));
-            } catch (RuntimeException error) {
-                postNotification(NotificationSeverity.ERROR, "Import failed", error.getMessage(), "Data");
-                dialogs.showError("Import failed", error.getMessage());
-            }
+            transfers.importBackup(chosen.toPath());
         }
     }
 
-    private class ExportTask implements Runnable {
-        private final Path destination;
-
-        ExportTask(Path destinationValue) {
-            this.destination = destinationValue;
-        }
-
-        public void run() {
-            try {
-                Path backup = state.getBackups().backup(this.destination);
-                Platform.runLater(new ShowMessage("Export complete",
-                    "Backup written to " + backup));
-            } catch (RuntimeException error) {
-                postNotification(NotificationSeverity.ERROR, "Export failed", error.getMessage(), "Data");
-                Platform.runLater(new ShowError("Export failed", error.getMessage()));
-            }
-        }
+    void reportExportFailure(String message) {
+        postNotification(NotificationSeverity.ERROR, "Export failed", message, "Data");
     }
 
-    private class ImportTask implements Runnable {
-        private final Path source;
-        private final Path target;
-
-        ImportTask(Path sourceValue, Path targetValue) {
-            this.source = sourceValue;
-            this.target = targetValue;
-        }
-
-        public void run() {
-            try {
-                state.getBackups().verify(this.source);
-                state.getBackups().restore(this.source, this.target);
-                Platform.runLater(new ShowMessage("Import complete",
-                    "Restart Tetherolide to use the restored data."));
-            } catch (RuntimeException error) {
-                postNotification(NotificationSeverity.ERROR, "Import failed", error.getMessage(), "Data");
-                Platform.runLater(new ShowError("Import failed", error.getMessage()));
-            }
-        }
-    }
-
-    private class ShowMessage implements Runnable {
-        private final String title;
-        private final String message;
-
-        ShowMessage(String titleValue, String messageValue) {
-            this.title = titleValue;
-            this.message = messageValue;
-        }
-
-        public void run() {
-            dialogs.showInfo(this.title, this.message);
-        }
-    }
-
-    private class ShowError implements Runnable {
-        private final String title;
-        private final String message;
-
-        ShowError(String titleValue, String messageValue) {
-            this.title = titleValue;
-            this.message = messageValue;
-        }
-
-        public void run() {
-            dialogs.showError(this.title, this.message);
-        }
+    void reportImportFailure(String message) {
+        postNotification(NotificationSeverity.ERROR, "Import failed", message, "Data");
     }
 
     private class NotificationRefresh implements Runnable {
@@ -953,22 +859,6 @@ public final class MainShell {
             }
             target.requestFocus();
             event.consume();
-        }
-    }
-
-    private class ResponsiveListener implements ChangeListener<Number> {
-        public void changed(ObservableValue<? extends Number> source, Number oldValue,
-                            Number newValue) {
-            if (headerBar == null) {
-                return;
-            }
-            double width = newValue.doubleValue();
-            boolean compact = width < 820;
-            if (compact && !headerBar.getStyleClass().contains("compact")) {
-                headerBar.getStyleClass().add("compact");
-            } else if (!compact) {
-                headerBar.getStyleClass().remove("compact");
-            }
         }
     }
 
@@ -1031,43 +921,6 @@ public final class MainShell {
         public void run() {
             if (palette != null) {
                 palette.open();
-            }
-        }
-    }
-
-    private class ShellPaletteActions implements PaletteActions {
-
-        public List<PaletteEntry> staticEntries() {
-            ArrayList<PaletteEntry> entries = new ArrayList<PaletteEntry>();
-            for (int index = 0; index < NAMES.length; index++) {
-                entries.add(new PaletteEntry(PaletteEntry.WORKSPACE,
-                    displayName(NAMES[index]), "Workspace", NAMES[index]));
-            }
-            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "New chat",
-                "Command", "new-chat"));
-            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Toggle theme",
-                "Command", "toggle-theme"));
-            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Refresh current view",
-                "Command", "refresh-view"));
-            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Open settings",
-                "Command", "open-settings"));
-            entries.add(new PaletteEntry(PaletteEntry.COMMAND, "Check for updates",
-                "Command", "check-updates"));
-            return entries;
-        }
-
-        public void activate(PaletteEntry entry) {
-            if (entry == null) {
-                return;
-            }
-            if (PaletteEntry.WORKSPACE.equals(entry.getKind())) {
-                show(entry.getTarget());
-            } else if (PaletteEntry.CONVERSATION.equals(entry.getKind())) {
-                show("Chat");
-            } else if (PaletteEntry.KNOWLEDGE.equals(entry.getKind())) {
-                show("Library");
-            } else if (PaletteEntry.COMMAND.equals(entry.getKind())) {
-                runCommand(entry.getTarget());
             }
         }
     }
