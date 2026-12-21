@@ -25,9 +25,11 @@ public class BoundedPlatformExecutor implements TaskExecutor {
             throw new IllegalArgumentException("Queue capacity must be at least one");
         }
         this.name = nameValue;
-        this.delegate = new ThreadPoolExecutor(poolSizeValue, poolSizeValue, 0L,
-            TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(queueCapacityValue),
+        this.delegate = new ThreadPoolExecutor(poolSizeValue, poolSizeValue, 30L,
+            TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(queueCapacityValue),
             new NamedThreadFactory(nameValue), new ExplicitRejection(nameValue));
+        // why: an idle view must release its worker threads instead of pinning one forever.
+        this.delegate.allowCoreThreadTimeOut(true);
     }
 
     public void submit(Runnable task) {
