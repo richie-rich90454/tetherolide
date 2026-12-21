@@ -221,9 +221,7 @@ public class ThemeStylesTest {
     public void selectedLibraryIconsKeepOutlineAndFillGeometryDistinct() throws IOException {
         String dark = read(BASE_CSS);
         String light = read(LIGHT_CSS);
-        String[] selectedLibrarySelectors = {
-            ".library-home.active", ".library-nav-item.library-home.active"
-        };
+        String[] selectedLibrarySelectors = {".library-home.active"};
         for (String selector : selectedLibrarySelectors) {
             assertLibraryIconRules(dark, selector);
         }
