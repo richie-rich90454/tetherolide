@@ -15,7 +15,28 @@ import java.time.format.DateTimeFormatter;
  */
 final class ProviderRows {
 
+    /** No field blocks submission. */
+    static final int FIELD_NONE = -1;
+    static final int FIELD_PROVIDER = 0;
+    static final int FIELD_ENDPOINT = 1;
+    static final int FIELD_AUTHORIZE_URL = 2;
+    static final int FIELD_TOKEN_URL = 3;
+    static final int FIELD_CLIENT_ID = 4;
+    static final int FIELD_REDIRECT_URI = 5;
+
     private ProviderRows() {
+    }
+
+    /** Screen-reader summary of an account row: provider, endpoint, state and model count. */
+    static String accountAccessibleText(ProviderAccount account, int modelCount) {
+        if (account == null) {
+            return "";
+        }
+        String endpoint = account.getEndpoint();
+        String target = endpoint == null || endpoint.length() == 0
+            ? "default endpoint" : endpoint;
+        return account.getDisplayName() + ", provider " + account.getProviderId()
+            + ", endpoint " + target + ", " + stateLine(account, modelCount);
     }
 
     /** One line naming the provider and endpoint of an account. */
@@ -194,28 +215,58 @@ final class ProviderRows {
     /** Inline form validation; an empty string means the form may be submitted. */
     static String validationMessage(String provider, String endpoint, String mode,
             String authorizeUrl, String tokenUrl, String clientId, String redirectUri) {
+        return messageFor(firstInvalidField(provider, endpoint, mode, authorizeUrl,
+            tokenUrl, clientId, redirectUri));
+    }
+
+    /**
+     * Index of the first field that blocks submission, or {@link #FIELD_NONE}. The
+     * form uses it to attach the message to the control that needs fixing.
+     */
+    static int firstInvalidField(String provider, String endpoint, String mode,
+            String authorizeUrl, String tokenUrl, String clientId, String redirectUri) {
         if (provider == null || provider.length() == 0) {
-            return "Choose a provider first.";
+            return FIELD_PROVIDER;
         }
         if (endpoint != null && endpoint.trim().length() > 0 && !isHttpUrl(endpoint.trim())) {
-            return "The endpoint must start with http:// or https://.";
+            return FIELD_ENDPOINT;
         }
         if (!isOAuthMode(mode)) {
-            return "";
+            return FIELD_NONE;
         }
         if (!"device-code".equals(mode) && isEmpty(authorizeUrl)) {
-            return "Enter the authorization URL from the provider documentation.";
+            return FIELD_AUTHORIZE_URL;
         }
         if (isEmpty(tokenUrl)) {
-            return "Enter the token URL from the provider documentation.";
+            return FIELD_TOKEN_URL;
         }
         if (isEmpty(clientId)) {
-            return "Enter the client ID.";
+            return FIELD_CLIENT_ID;
         }
         if ("oauth-authorization-code-pkce".equals(mode) && isEmpty(redirectUri)) {
-            return "Enter the redirect URI.";
+            return FIELD_REDIRECT_URI;
         }
-        return "";
+        return FIELD_NONE;
+    }
+
+    /** The inline message for one invalid field index; empty when nothing is wrong. */
+    static String messageFor(int field) {
+        switch (field) {
+            case FIELD_PROVIDER:
+                return "Choose a provider first.";
+            case FIELD_ENDPOINT:
+                return "The endpoint must start with http:// or https://.";
+            case FIELD_AUTHORIZE_URL:
+                return "Enter the authorization URL from the provider documentation.";
+            case FIELD_TOKEN_URL:
+                return "Enter the token URL from the provider documentation.";
+            case FIELD_CLIENT_ID:
+                return "Enter the client ID.";
+            case FIELD_REDIRECT_URI:
+                return "Enter the redirect URI.";
+            default:
+                return "";
+        }
     }
 
     static boolean isOAuthMode(String mode) {

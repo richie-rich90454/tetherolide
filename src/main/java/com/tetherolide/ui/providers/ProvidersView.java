@@ -42,6 +42,8 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.TitledPane;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -60,6 +62,9 @@ import java.util.concurrent.TimeUnit;
 public final class ProvidersView {
 
     private static final double COMPACT_WIDTH = 900;
+
+    /** Keyboard shortcut that moves focus between the account list and the detail pane. */
+    static final String FOCUS_SWITCH_SHORTCUT = "F6";
 
     // Package-private so the extracted helper classes in this package can share them.
     final AppState state;
@@ -124,6 +129,8 @@ public final class ProvidersView {
     boolean applyingSnapshot;
     boolean compactForm;
     private StackRow accountsWorkspace;
+    private VBox masterColumn;
+    private VBox detailColumn;
     final ProviderAccountTasks tasks;
     final ProviderFormController formController;
     final ProviderModelTableController modelController;
@@ -165,6 +172,7 @@ public final class ProvidersView {
         scopesField.getStyleClass().add("text-field");
         deviceUrlField.getStyleClass().add("text-field");
         formError.getStyleClass().add("status-error");
+        formError.setAccessibleRole(AccessibleRole.TEXT);
         formError.setWrapText(true);
         providerBox.setPromptText("Choose a provider");
         providerBox.setAccessibleText("Provider");
@@ -241,16 +249,17 @@ public final class ProvidersView {
         VBox inner = new VBox();
         inner.getStyleClass().add("page-inner");
         inner.setId("providers-workspace");
+        inner.addEventFilter(KeyEvent.KEY_PRESSED, new FocusSwitchHandler());
         inner.getChildren().add(new PageHeader("Providers",
             "Connect model services, manage credentials, and inspect available models.", null));
 
-        VBox masterColumn = new VBox(12);
+        masterColumn = new VBox(12);
         masterColumn.getStyleClass().add("workspace-column");
         masterColumn.setId("providers-master");
         masterColumn.getChildren().add(new SectionCard("Accounts",
             "Select an account to inspect its configuration and models.", accountContent));
 
-        VBox detailColumn = new VBox(12);
+        detailColumn = new VBox(12);
         detailColumn.getStyleClass().add("workspace-column");
         detailColumn.setId("providers-detail");
         detailColumn.getChildren().add(detailController.card());
@@ -267,6 +276,71 @@ public final class ProvidersView {
         scroll.widthProperty().addListener(new WidthListener());
         accountsWorkspace.apply(scroll.getWidth());
         return scroll;
+    }
+
+    /** Moves focus between the account list and the first control of the detail pane. */
+    private final class FocusSwitchHandler implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (event.getCode() != KeyCode.F6) {
+                return;
+            }
+            event.consume();
+            Node target;
+            if (focusInside(masterColumn)) {
+                target = firstFocusable(detailColumn);
+                if (target == null) {
+                    target = detailColumn;
+                }
+            } else {
+                target = accountList;
+            }
+            target.requestFocus();
+        }
+    }
+
+    private boolean focusInside(Node ancestor) {
+        if (ancestor == null || ancestor.getScene() == null) {
+            return false;
+        }
+        Node owner = ancestor.getScene().getFocusOwner();
+        return owner != null && isInside(ancestor, owner);
+    }
+
+    /** First enabled, visible, focus-traversable control under a parent, or null. */
+    static Node firstFocusable(Parent parent) {
+        if (isFocusable(parent)) {
+            return parent;
+        }
+        List<Node> children = parent.getChildrenUnmodifiable();
+        for (int index = 0; index < children.size(); index++) {
+            Node child = children.get(index);
+            if (isFocusable(child)) {
+                return child;
+            }
+            if (child instanceof Parent) {
+                Node found = firstFocusable((Parent) child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isFocusable(Node node) {
+        return node.isFocusTraversable() && !node.isDisabled() && node.isVisible();
+    }
+
+    /** True when node is ancestor itself or one of its descendants. */
+    static boolean isInside(Node ancestor, Node node) {
+        Node current = node;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            current = current.getParent();
+        }
+        return false;
     }
 
     private TitledPane inspectorPane() {
@@ -458,7 +532,7 @@ public final class ProvidersView {
     private class SearchListener implements ChangeListener<String> {
         public void changed(ObservableValue<? extends String> source, String oldValue,
                             String newValue) {
-            modelController.refresh();
+            modelController.debouncedRefresh();
         }
     }
 
@@ -505,7 +579,7 @@ public final class ProvidersView {
             showReadOnly("Authorize in your browser", "Open this URL, sign in, then paste the "
                 + "code from your redirect URL.\n\n" + url);
             TextInputDialog input = new TextInputDialog();
-            input.initOwner(window());
+            input.initOwner(ownerWindow());
             ThemeManager.install(input, state);
             input.setTitle("Authorization code");
             input.setHeaderText("Paste the authorization code or the full redirect URL. "
@@ -554,7 +628,7 @@ public final class ProvidersView {
 
     private void showReadOnly(String title, String message) {
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        dialog.initOwner(window());
+        dialog.initOwner(ownerWindow());
         ThemeManager.install(dialog, state);
         dialog.setTitle(title);
         dialog.getDialogPane().getButtonTypes().add(ButtonType.OK);
@@ -677,7 +751,7 @@ public final class ProvidersView {
         }
     }
 
-    Window window() {
+    Window ownerWindow() {
         return accountList.getScene() == null ? null : accountList.getScene().getWindow();
     }
 

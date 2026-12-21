@@ -6,6 +6,7 @@ import com.tetherolide.ui.components.Ui;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.scene.AccessibleAttribute;
 import javafx.scene.Node;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
@@ -97,18 +98,60 @@ final class ProviderFormController {
         new AddHandler().handle(null);
     }
 
+    /** Announces an inline error and attaches it to the field that needs fixing. */
+    private void showError(String message, Node field) {
+        clearFieldHelp();
+        view.formError.setText(message);
+        view.formError.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
+        if (field != null) {
+            field.setAccessibleHelp(message);
+        }
+    }
+
+    private void clearFieldHelp() {
+        Node[] fields = formFields();
+        for (int index = 0; index < fields.length; index++) {
+            fields[index].setAccessibleHelp(null);
+        }
+    }
+
+    private Node[] formFields() {
+        return new Node[] { view.providerBox, view.endpointField, view.authorizeUrlField,
+            view.tokenUrlField, view.clientIdField, view.redirectUriField };
+    }
+
+    private Node fieldFor(int invalid) {
+        switch (invalid) {
+            case ProviderRows.FIELD_PROVIDER:
+                return view.providerBox;
+            case ProviderRows.FIELD_ENDPOINT:
+                return view.endpointField;
+            case ProviderRows.FIELD_AUTHORIZE_URL:
+                return view.authorizeUrlField;
+            case ProviderRows.FIELD_TOKEN_URL:
+                return view.tokenUrlField;
+            case ProviderRows.FIELD_CLIENT_ID:
+                return view.clientIdField;
+            case ProviderRows.FIELD_REDIRECT_URI:
+                return view.redirectUriField;
+            default:
+                return null;
+        }
+    }
+
     private class AddHandler implements EventHandler<ActionEvent> {
         public void handle(ActionEvent event) {
             String provider = view.providerBox.getSelectionModel().getSelectedItem();
             String mode = view.authTypeBox.getSelectionModel().getSelectedItem();
-            String message = ProviderRows.validationMessage(provider, view.endpointField.getText(),
-                mode, view.authorizeUrlField.getText(), view.tokenUrlField.getText(),
-                view.clientIdField.getText(), view.redirectUriField.getText());
-            if (message.length() > 0) {
-                view.formError.setText(message);
+            int invalid = ProviderRows.firstInvalidField(provider,
+                view.endpointField.getText(), mode, view.authorizeUrlField.getText(),
+                view.tokenUrlField.getText(), view.clientIdField.getText(),
+                view.redirectUriField.getText());
+            if (invalid != ProviderRows.FIELD_NONE) {
+                showError(ProviderRows.messageFor(invalid), fieldFor(invalid));
                 return;
             }
-            view.formError.setText("");
+            showError("", null);
             OAuthConfig config = null;
             if (oauthSelected()) {
                 config = new OAuthConfig();
@@ -200,7 +243,7 @@ final class ProviderFormController {
         public void run() {
             view.addButton.setDisable(false);
             if (this.error != null) {
-                view.formError.setText("Could not add the account: " + this.error);
+                showError("Could not add the account: " + this.error, null);
                 return;
             }
             view.applySnapshot(this.snapshot);

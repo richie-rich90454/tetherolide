@@ -75,7 +75,7 @@ final class ProviderAccountListController {
             confirm.setContentText("This removes the account, its stored credential reference "
                 + "and its discovered models. This cannot be undone.");
             confirm.getButtonTypes().setAll(ButtonType.CANCEL, ButtonType.OK);
-            confirm.initOwner(view.window());
+            confirm.initOwner(view.ownerWindow());
             Optional<ButtonType> answer = confirm.showAndWait();
             if (!answer.isPresent() || answer.get() != ButtonType.OK) {
                 return;
@@ -114,6 +114,7 @@ final class ProviderAccountListController {
             if (empty || item == null || index < 0 || index >= accounts.size()) {
                 setText(null);
                 setGraphic(null);
+                setAccessibleText(null);
                 return;
             }
             ProviderAccount account = accounts.get(index);
@@ -127,6 +128,8 @@ final class ProviderAccountListController {
             }
             setText(null);
             setGraphic(layout);
+            // The row is drawn from a graphic, so the summary must be spoken explicitly.
+            setAccessibleText(ProviderRows.accountAccessibleText(account, count));
         }
     }
 

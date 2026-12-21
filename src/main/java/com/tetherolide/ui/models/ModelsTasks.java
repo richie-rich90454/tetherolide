@@ -48,7 +48,6 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
-import javafx.stage.Window;
 import javafx.util.Callback;
 import java.io.File;
 import java.io.IOException;
@@ -81,6 +80,12 @@ final class ModelsTasks {
         public void changed(ObservableValue<? extends String> source,
                             String oldValue, String newValue) {
             // Filtering runs against the already-loaded catalog, not the database.
+            view.filterDebounce.playFromStart();
+        }
+    }
+
+    class FilterDebounceHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
             view.applyFilterInMemory();
         }
     }
@@ -104,8 +109,7 @@ final class ModelsTasks {
         FileChooser chooser = new FileChooser();
         chooser.setTitle(title);
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
-        Window window = view.list.getScene() == null ? null : view.list.getScene().getWindow();
-        return chooser.showOpenDialog(window);
+        return chooser.showOpenDialog(view.ownerWindow());
     }
 
     class ImportCatalogHandler implements EventHandler<ActionEvent> {

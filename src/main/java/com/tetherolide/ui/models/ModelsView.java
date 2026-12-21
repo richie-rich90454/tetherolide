@@ -24,8 +24,10 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.event.EventHandler;
 import javafx.geometry.Orientation;
 import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
@@ -41,9 +43,13 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
+import javafx.util.Duration;
 
 /**
  * Model catalog workspace: a catalog table on the left, a details and
@@ -58,10 +64,17 @@ public final class ModelsView {
     static final int SECOND = 1;
     static final int MAX_STORED_ROWS = 5;
     static final int TABLE_ROWS = 8;
+    static final int FILTER_DEBOUNCE_MILLIS = 150;
+
+    /** Keyboard shortcut that moves focus between the catalog list and the details pane. */
+    static final String FOCUS_SWITCH_SHORTCUT = "F6";
 
     final AppState state;
     final ModelsTasks tasks = new ModelsTasks(this);
     final TextField filter = new TextField();
+    // why: rebuilding on every keystroke is wasteful; wait for a typing pause instead.
+    final PauseTransition filterDebounce =
+        new PauseTransition(Duration.millis(FILTER_DEBOUNCE_MILLIS));
     final ObservableList<ModelDescriptor> models = FXCollections.observableArrayList();
     final TableView<ModelDescriptor> list = new TableView<ModelDescriptor>(models);
     final VBox listArea = new VBox(8);
@@ -117,6 +130,7 @@ public final class ModelsView {
     ModelDescriptor lastSecondModel;
     private double currentWidth;
     private SplitPane workspaceSplit;
+    private TabPane detailTabs;
     final ModelDetailsPanel details = new ModelDetailsPanel(this);
     final ModelCatalogController catalog = new ModelCatalogController(this);
     final ModelComparisonController comparison = new ModelComparisonController(this);
@@ -158,6 +172,7 @@ public final class ModelsView {
         filter.getStyleClass().add("text-field");
         filter.setPromptText("Filter model identifiers");
         filter.setAccessibleText("Filter the loaded model catalog by identifier");
+        filterDebounce.setOnFinished(tasks.new FilterDebounceHandler());
         filter.textProperty().addListener(tasks.new FilterListener());
         list.setAccessibleText("Model catalog");
         list.setPlaceholder(new EmptyState("models", "No models discovered",
@@ -239,7 +254,7 @@ public final class ModelsView {
 
         Tab detailsTab = new Tab("Details", this.inspector.detailsScroll());
         Tab compareTab = new Tab("Compare", this.comparison.comparisonScroll());
-        TabPane detailTabs = new TabPane(detailsTab, compareTab);
+        detailTabs = new TabPane(detailsTab, compareTab);
         detailTabs.setAccessibleText("Model details and comparison");
         detailTabs.setId("models-detail-tabs");
 
@@ -251,6 +266,7 @@ public final class ModelsView {
         VBox page = new VBox(12);
         page.setId("models-workspace");
         page.getStyleClass().addAll("page", "page-inner");
+        page.addEventFilter(KeyEvent.KEY_PRESSED, new FocusSwitchHandler());
         page.getChildren().add(new PageHeader("Models",
             "Inspect discovered models and compare their capabilities and responses.",
             null));
@@ -265,6 +281,76 @@ public final class ModelsView {
         scroll.widthProperty().addListener(tasks.new WidthListener());
         applyWidth(scroll.getWidth());
         return scroll;
+    }
+
+    /** The window dialogs and choosers opened from this view belong to. */
+    Window ownerWindow() {
+        return list.getScene() == null ? null : list.getScene().getWindow();
+    }
+
+    /** Moves focus between the catalog list and the first control of the details pane. */
+    private final class FocusSwitchHandler implements EventHandler<KeyEvent> {
+        public void handle(KeyEvent event) {
+            if (event.getCode() != KeyCode.F6) {
+                return;
+            }
+            event.consume();
+            Node target;
+            if (focusInside(listArea)) {
+                target = firstFocusable(detailTabs);
+                if (target == null) {
+                    target = detailTabs;
+                }
+            } else {
+                target = list;
+            }
+            target.requestFocus();
+        }
+    }
+
+    private boolean focusInside(Node ancestor) {
+        if (ancestor.getScene() == null) {
+            return false;
+        }
+        Node owner = ancestor.getScene().getFocusOwner();
+        return owner != null && isInside(ancestor, owner);
+    }
+
+    /** First enabled, visible, focus-traversable control under a parent, or null. */
+    static Node firstFocusable(Parent parent) {
+        if (isFocusable(parent)) {
+            return parent;
+        }
+        List<Node> children = parent.getChildrenUnmodifiable();
+        for (int index = 0; index < children.size(); index++) {
+            Node child = children.get(index);
+            if (isFocusable(child)) {
+                return child;
+            }
+            if (child instanceof Parent) {
+                Node found = firstFocusable((Parent) child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isFocusable(Node node) {
+        return node.isFocusTraversable() && !node.isDisabled() && node.isVisible();
+    }
+
+    /** True when node is ancestor itself or one of its descendants. */
+    static boolean isInside(Node ancestor, Node node) {
+        Node current = node;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            current = current.getParent();
+        }
+        return false;
     }
 
     void refresh() {

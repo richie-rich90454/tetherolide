@@ -28,6 +28,9 @@ final class StackRow {
         if (stack == this.narrow) {
             return;
         }
+        // why: reparenting drops focus; restore it once the children have moved.
+        Node focused = this.host.getScene() == null
+            ? null : this.host.getScene().getFocusOwner();
         this.narrow = stack;
         if (stack) {
             ArrayList<Node> items = new ArrayList<Node>(this.row.getChildren());
@@ -40,5 +43,19 @@ final class StackRow {
             this.row.getChildren().setAll(items);
             this.host.getChildren().setAll(this.row);
         }
+        if (focused != null && contains(focused)) {
+            focused.requestFocus();
+        }
+    }
+
+    private boolean contains(Node node) {
+        Node current = node;
+        while (current != null) {
+            if (current == this.host) {
+                return true;
+            }
+            current = current.getParent();
+        }
+        return false;
     }
 }

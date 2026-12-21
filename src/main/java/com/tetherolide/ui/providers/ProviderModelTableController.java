@@ -1,10 +1,15 @@
 package com.tetherolide.ui.providers;
 
 import com.tetherolide.domain.ModelDescriptor;
+import java.util.ArrayList;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ObservableValue;
+import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
 import javafx.scene.control.TableColumn;
 import javafx.util.Callback;
+import javafx.util.Duration;
 
 /**
  * Owns the discovered-model table: its derived columns and the search-filtered
@@ -12,10 +17,20 @@ import javafx.util.Callback;
  */
 final class ProviderModelTableController {
 
+    static final int SEARCH_DEBOUNCE_MILLIS = 150;
+
     private final ProvidersView view;
+    // why: filtering on every keystroke rebuilds the table; wait for a typing pause.
+    private final PauseTransition searchDebounce =
+        new PauseTransition(Duration.millis(SEARCH_DEBOUNCE_MILLIS));
 
     ProviderModelTableController(ProvidersView viewValue) {
         this.view = viewValue;
+        this.searchDebounce.setOnFinished(new DebouncedRefreshHandler());
+    }
+
+    void debouncedRefresh() {
+        this.searchDebounce.playFromStart();
     }
 
     void installColumns() {
@@ -35,17 +50,24 @@ final class ProviderModelTableController {
 
     void refresh() {
         String query = view.modelSearch.getText() == null ? "" : view.modelSearch.getText();
-        view.modelRows.clear();
+        // Build off-list, then publish once so the table fires a single change.
+        ArrayList<ModelDescriptor> rows = new ArrayList<ModelDescriptor>();
         for (int index = 0; index < view.discoveredModels.size(); index++) {
             ModelDescriptor model = view.discoveredModels.get(index);
             if (ProviderRows.matches(model, query)) {
-                view.modelRows.add(model);
+                rows.add(model);
             }
         }
-        view.modelCountLabel.setText(view.modelRows.size() + " of "
-            + view.discoveredModels.size());
+        view.modelRows.setAll(rows);
+        view.modelCountLabel.setText(rows.size() + " of " + view.discoveredModels.size());
         if (view.modelTable.getSortOrder().size() > 0) {
             view.modelTable.sort();
+        }
+    }
+
+    private class DebouncedRefreshHandler implements EventHandler<ActionEvent> {
+        public void handle(ActionEvent event) {
+            refresh();
         }
     }
 

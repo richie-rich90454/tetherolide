@@ -68,7 +68,8 @@ final class ModelCatalogController {
     void updateModelOptions(int side, ComboBox<String> choice,
                             ObservableList<String> options) {
         String previous = choice.getValue();
-        options.clear();
+        // Build off-list, then publish once so the ComboBox fires a single change.
+        ArrayList<String> visible = new ArrayList<String>();
         ProviderAccount account = view.selectedAccount(side);
         if (account != null) {
             List<ModelDescriptor> found = modelsFor(account);
@@ -77,10 +78,11 @@ final class ModelCatalogController {
                 String label = label(model);
                 view.byLabel.put(label, model);
                 if (matchesFilter(model)) {
-                    options.add(label);
+                    visible.add(label);
                 }
             }
         }
+        options.setAll(visible);
         if (previous != null && options.contains(previous)) {
             choice.setValue(previous);
         } else {
@@ -89,17 +91,18 @@ final class ModelCatalogController {
     }
 
     void rebuildCatalog() {
-        view.models.clear();
+        ArrayList<ModelDescriptor> visible = new ArrayList<ModelDescriptor>();
         for (int index = 0; index < view.accounts.size(); index++) {
             List<ModelDescriptor> found = modelsFor(view.accounts.get(index));
             for (int modelIndex = 0; modelIndex < found.size(); modelIndex++) {
                 ModelDescriptor model = found.get(modelIndex);
                 view.byLabel.put(label(model), model);
                 if (matchesFilter(model)) {
-                    view.models.add(model);
+                    visible.add(model);
                 }
             }
         }
+        view.models.setAll(visible);
         view.listArea.getChildren().setAll(view.list);
         VBox.setVgrow(view.list, Priority.ALWAYS);
     }
