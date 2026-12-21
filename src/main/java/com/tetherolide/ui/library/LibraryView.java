@@ -38,6 +38,7 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import java.util.ArrayList;
@@ -292,12 +293,14 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
         Label shortcut = new Label(modifier + " K");
         shortcut.getStyleClass().add("library-search-shortcut");
         shortcut.setAccessibleText("Keyboard shortcut: " + modifier + " K");
+        shortcut.setMinWidth(Region.USE_PREF_SIZE);
         Tooltip.install(shortcut, new Tooltip("Focus search (" + modifier + " K)"));
         searchControl = new HBox(8, AppIcons.create("search"), queryField, shortcut);
         searchControl.getStyleClass().add("library-search-control");
         searchControl.setAlignment(Pos.CENTER_LEFT);
         queryField.getStyleClass().add("library-search-input");
         queryField.setMinWidth(90);
+        HBox.setHgrow(queryField, Priority.ALWAYS);
         HBox.setHgrow(searchControl, Priority.ALWAYS);
 
         overflowButton = new MenuButton("", AppIcons.create("more"));

@@ -15,42 +15,43 @@
     -fx-font-size: 13px;
 
     /* JavaFX base colors used by controls we do not fully restyle. */
-    -fx-base: #1a1a1a;
-    -fx-background: #000000;
+    -fx-base: #23211d;
+    -fx-background: #1c1a17;
     -fx-text-fill: #f5f5f5;
-    -fx-control-inner-background: #0f0f0f;
+    -fx-control-inner-background: #151310;
     -fx-accent: #c2a066;
     -fx-focus-color: #c2a066;
     -fx-faint-focus-color: #c2a06633;
     -fx-selection-bar: #3a3223;
     -fx-selection-bar-text: #f5f5f5;
     -fx-selection-bar-non-focused: #2a2722;
-    -fx-outer-border: #3a3a3a;
-    -fx-inner-border: #2a2a2a;
-    -fx-body-color: #1c1c1c;
+    -fx-outer-border: #3e3a34;
+    -fx-inner-border: #2e2a25;
+    -fx-body-color: #23211d;
     -fx-text-base-color: #f5f5f5;
     -fx-text-background-color: #f5f5f5;
     -fx-text-inner-color: #f5f5f5;
     -fx-mark-color: #080808;
     -fx-mark-highlight-color: transparent;
     -fx-shadow-highlight-color: transparent;
-    -fx-hover-base: #262626;
+    -fx-hover-base: #2b2824;
     -fx-pressed-base: #2b2720;
 
-    /* Surfaces */
-    -t-canvas: #000000;
-    -t-bg: #000000;
-    -t-chrome: #171717;
-    -t-panel: #1a1a1a;
-    -t-surface: #111111;
-    -t-elevated: #1c1c1c;
-    -t-input-bg: #0f0f0f;
-    -t-dialog: #000000;
-    -t-hover: #262626;
+    /* Surfaces: layered warm neutrals instead of a black canvas. Each step is
+     * lighter than the one below it so panels stay distinguishable. */
+    -t-canvas: #1c1a17;
+    -t-bg: #201e1b;
+    -t-chrome: #171512;
+    -t-panel: #23211d;
+    -t-surface: #191714;
+    -t-elevated: #2b2824;
+    -t-input-bg: #151310;
+    -t-dialog: #1f1d1a;
+    -t-hover: #302c27;
 
     /* Lines */
-    -t-border: #3a3a3a;
-    -t-separator: #292929;
+    -t-border: #3e3a34;
+    -t-separator: #2e2a25;
 
     /* Text */
     -t-text: #f5f5f5;
@@ -77,21 +78,21 @@
     -t-action: #c2a066;
     -t-action-hover: #d8ba7d;
     -t-nav-selected: #c2a066;
-    -t-library-selected: #5c5c5c;
+    -t-library-selected: #6b6b6b;
     -t-library-selected-foreground: #f5f5f5;
-    -t-message-user: #1c1c1c;
-    -t-approval-surface: #252525;
-    -t-row-alternate: #242424;
+    -t-message-user: #26231f;
+    -t-approval-surface: #2a2724;
+    -t-row-alternate: #2d2a26;
     -t-positive: #c8b07a;
-    -t-danger: #cc6a55;
+    -t-danger: #d9806b;
     -t-shadow: #00000055;
 
     /* Overlay, large-area hover and scroll chrome. The hover and thumb values
      * are deliberately above 3:1 against the panel so non-text UI stays
      * perceivable, not just technically different. */
     -t-overlay: #00000099;
-    -t-hover-row: #6b6b64;
-    -t-scrollbar-thumb: #6b6b6b;
+    -t-hover-row: #75756e;
+    -t-scrollbar-thumb: #757575;
     -t-scrollbar-thumb-hover: #9a9a9a;
 
     /* Markdown code highlighting. Kept here so both themes share one source. */
@@ -249,6 +250,11 @@
 .card-heading {
     -fx-spacing: 8;
     -fx-alignment: center-left;
+}
+
+/* A titled section without card chrome. Workspaces may add a separator. */
+.provider-section {
+    -fx-background-color: transparent;
 }
 
 /* -------------------------------------------------------------------------
@@ -2044,6 +2050,7 @@
     -fx-border-radius: 4;
     -fx-padding: 2 8 2 8;
     -fx-min-height: 34;
+    -fx-min-width: 240;
     -fx-pref-width: 340;
     -fx-max-width: 420;
     -fx-spacing: 6;
@@ -2064,14 +2071,19 @@
     -fx-padding: 2 6 2 6;
     -fx-font-size: 10px;
 }
-.library-filter-choice { -fx-min-height: 32; -fx-pref-height: 32; -fx-pref-width: 136; }
+.library-filter-choice {
+    -fx-min-height: 32;
+    -fx-pref-height: 32;
+    -fx-min-width: 120;
+    -fx-pref-width: 136;
+}
 .library-narrow-filter { -fx-min-height: 32; -fx-font-size: 11px; }
 .library-sort-choice {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-padding: 1 2 1 2;
-    -fx-min-width: 22;
-    -fx-pref-width: 22;
+    -fx-padding: 1 6 1 6;
+    -fx-min-width: 88;
+    -fx-pref-width: 88;
     -fx-min-height: 26;
 }
 .library-form-card { -fx-padding: 12 14 11 14; }

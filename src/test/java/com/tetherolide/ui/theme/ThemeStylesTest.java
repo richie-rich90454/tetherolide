@@ -105,9 +105,10 @@ public class ThemeStylesTest {
     public void themesKeepAnchoredCanvasAndReadableSelectedNavigationIcons() throws IOException {
         String dark = read(BASE_CSS);
         String light = read(LIGHT_CSS);
-        Assertions.assertEquals("#000000", rootToken(dark, "-fx-background"));
-        Assertions.assertEquals("#000000", rootToken(dark, "-t-canvas"));
-        Assertions.assertEquals("#000000", rootToken(dark, "-t-bg"));
+        // The dark canvas is a layered neutral, not pure black.
+        Assertions.assertEquals("#1c1a17", rootToken(dark, "-fx-background"));
+        Assertions.assertEquals("#1c1a17", rootToken(dark, "-t-canvas"));
+        Assertions.assertEquals("#201e1b", rootToken(dark, "-t-bg"));
         Assertions.assertEquals("#ffffff", rootToken(light, "-fx-background"));
         Assertions.assertEquals("#ffffff", rootToken(light, "-t-canvas"));
         Assertions.assertEquals("#f7f5f1", rootToken(light, "-t-bg"),

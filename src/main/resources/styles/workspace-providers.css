@@ -44,3 +44,24 @@
 #providers-inspector > .content {
     -fx-padding: 10;
 }
+
+/* The three provider areas read as one page of sections, not stacked boxes:
+ * no card fill or outline, just whitespace and a single rule between them. */
+#providers-workspace .provider-section {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent transparent -t-separator transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-border-radius: 0;
+}
+
+/* Modena dims a disabled table to 40% opacity, and that opacity multiplies over
+ * the placeholder too. The table is only disabled while it has no rows, so keep
+ * it visually active and let the placeholder carry the empty state. */
+#providers-model-table:disabled {
+    -fx-opacity: 1;
+}
+
+#providers-model-table .placeholder .label {
+    -fx-text-fill: -t-text-secondary;
+}

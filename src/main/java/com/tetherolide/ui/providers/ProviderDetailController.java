@@ -37,7 +37,7 @@ final class ProviderDetailController {
             view.signInButton, view.deleteButton);
         VBox content = new VBox(8, heading, view.detailProvider, view.detailEndpoint,
             view.detailHealth, view.accountStatus, actions);
-        return new SectionCard("Account detail",
+        return view.section("Account detail",
             "Endpoint, authentication and actions for the selected account.", content);
     }
 
@@ -48,7 +48,9 @@ final class ProviderDetailController {
             view.detailEndpoint.setText("");
             view.detailAuth.setText("No account");
             view.detailModels.setText(ProviderRows.modelCountText(-1));
-            Ui.setStatus(view.detailHealth, "No account selected");
+            // why: the heading already says "No account selected"; repeating it here
+            // would show the same sentence twice in the same section.
+            Ui.setStatus(view.detailHealth, "");
             Ui.setStatus(view.accountStatus, "");
             return;
         }

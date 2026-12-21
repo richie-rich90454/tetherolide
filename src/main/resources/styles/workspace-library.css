@@ -148,5 +148,6 @@
 }
 
 .library-root .library-sort-choice {
-    -fx-min-width: 64;
+    -fx-min-width: 88;
+    -fx-pref-width: 88;
 }

@@ -25,6 +25,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
+import javafx.geometry.Insets;
 import javafx.scene.Parent;
 import javafx.scene.Node;
 import javafx.scene.AccessibleRole;
@@ -256,14 +257,14 @@ public final class ProvidersView {
         masterColumn = new VBox(12);
         masterColumn.getStyleClass().add("workspace-column");
         masterColumn.setId("providers-master");
-        masterColumn.getChildren().add(new SectionCard("Accounts",
+        masterColumn.getChildren().add(section("Accounts",
             "Select an account to inspect its configuration and models.", accountContent));
 
         detailColumn = new VBox(12);
         detailColumn.getStyleClass().add("workspace-column");
         detailColumn.setId("providers-detail");
         detailColumn.getChildren().add(detailController.card());
-        detailColumn.getChildren().add(new SectionCard("Discovered models",
+        detailColumn.getChildren().add(section("Discovered models",
             "Search, sort and re-check what the selected account reports.", modelContent));
 
         HBox.setHgrow(detailColumn, Priority.ALWAYS);
@@ -341,6 +342,18 @@ public final class ProvidersView {
             current = current.getParent();
         }
         return false;
+    }
+
+    /**
+     * A flat provider section: no card chrome, separated from the next section
+     * by whitespace and a single rule. Shared with the detail controller so the
+     * three sections stay identical.
+     */
+    SectionCard section(String title, String hint, Node content) {
+        SectionCard card = new SectionCard(title, hint, content);
+        card.getStyleClass().add("provider-section");
+        card.setPadding(new Insets(0, 0, 14, 0));
+        return card;
     }
 
     private TitledPane inspectorPane() {
