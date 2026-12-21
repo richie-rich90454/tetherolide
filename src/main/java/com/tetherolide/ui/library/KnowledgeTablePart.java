@@ -191,7 +191,8 @@ final class KnowledgeTablePart {
                 KnowledgeItem item = cell.getValue();
                 String value;
                 if (field == 0) {
-                    value = item.isFavorite() ? "★" : "☆";
+                    // The favorite column renders star icons in its cell factory.
+                    value = "";
                 } else if (field == 1) {
                     value = item.getTitle();
                 } else if (field == 2) {

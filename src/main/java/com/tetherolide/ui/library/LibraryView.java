@@ -7,16 +7,20 @@ import com.tetherolide.knowledge.KnowledgeCollectionRepository;
 import com.tetherolide.knowledge.KnowledgeItem;
 import com.tetherolide.search.SearchHit;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.accessibility.Shortcuts;
 import com.tetherolide.ui.components.AppIcons;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.AccessibleRole;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -27,9 +31,11 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -42,6 +48,9 @@ import java.util.UUID;
 public final class LibraryView implements LibraryBackground.ErrorSink,
         LibraryDialogs.Host, LibraryTransfer.Host, LibraryBulk.Host,
         LibrarySidebar.Host, LibraryPageController.Host, LibraryEditor.Host {
+
+    /** Below this width the header wraps and the editor rail takes over the workspace. */
+    static final double NARROW_WIDTH = 820;
 
     private final AppState state;
     private final KnowledgeCollectionRepository collections;
@@ -57,6 +66,16 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
     private MenuButton narrowFilterChoice;
     private MenuButton bulkChoice;
     private Button newItemButton;
+    private Label headerTitle;
+    private HBox searchControl;
+    private MenuButton overflowButton;
+    private final HBox headerRow = new HBox(8);
+    private final FlowPane headerFlow = new FlowPane(8, 6);
+    private final VBox headerSlot = new VBox();
+    private boolean headerNarrow;
+    private boolean headerReady;
+    private boolean narrowLayout;
+    private Boolean railTakeover;
     private UUID selectedCollection;
     private final VBox mainWorkspace = new VBox(8);
     private final HBox columns = new HBox(16);
@@ -93,15 +112,14 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
         root.getStyleClass().add("library-root");
         root.setCenter(columns);
         columns.getStyleClass().add("library-columns");
-        columns.getChildren().add(mainWorkspace);
-        columns.getChildren().add(editor.rail());
-        HBox.setHgrow(mainWorkspace, Priority.ALWAYS);
-        HBox.setHgrow(editor.rail(), Priority.NEVER);
         mainWorkspace.setMinWidth(0);
         root.setLeft(sidebar.node());
         BorderPane.setMargin(root.getLeft(), new Insets(0, 18, 0, 0));
         this.chrome = new LibraryChrome(root, queryField);
         chrome.install();
+        root.widthProperty().addListener(new WidthListener());
+        editor.rail().visibleProperty().addListener(new RailVisibilityListener());
+        applyWidth(root.getWidth());
         root.addEventFilter(KeyEvent.KEY_PRESSED, new EditorKeyHandler());
         refresh();
     }
@@ -212,9 +230,7 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
             sortItem("Created", "created"), new javafx.scene.control.SeparatorMenuItem(),
             sortDirectionItem("Newest first", false), sortDirectionItem("Oldest first", true));
         sortChoice.getStyleClass().add("library-sort-choice");
-        sortChoice.setPrefWidth(96);
         narrowFilterChoice = sidebar.narrowFilterChoice();
-        narrowFilterChoice.setPrefWidth(116);
         FocusSupport.install(queryField, "Search saved knowledge and conversations");
         FocusSupport.install(sortChoice, "Sort knowledge entries");
         FocusSupport.install(narrowFilterChoice, "Filter knowledge entries");
@@ -262,30 +278,31 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
     }
 
     private void buildWorkspace() {
-        HBox header = buildWorkspaceHeader();
+        Node header = buildWorkspaceHeader();
         HBox toolbar = buildWorkspaceToolbar();
         VBox results = buildWorkspaceResults();
         mainWorkspace.getChildren().setAll(header, toolbar, results);
         VBox.setVgrow(results, Priority.ALWAYS);
     }
 
-    private HBox buildWorkspaceHeader() {
-        Label title = new Label("Knowledge Library");
-        title.getStyleClass().add("chat-title");
-        Label shortcut = new Label("Ctrl K");
+    private Node buildWorkspaceHeader() {
+        headerTitle = new Label("Knowledge Library");
+        headerTitle.getStyleClass().add("chat-title");
+        String modifier = Shortcuts.displayName();
+        Label shortcut = new Label(modifier + " K");
         shortcut.getStyleClass().add("library-search-shortcut");
-        shortcut.setAccessibleText("Keyboard shortcut: Ctrl K");
-        HBox searchControl = new HBox(8, AppIcons.create("search"), queryField, shortcut);
+        shortcut.setAccessibleText("Keyboard shortcut: " + modifier + " K");
+        Tooltip.install(shortcut, new Tooltip("Focus search (" + modifier + " K)"));
+        searchControl = new HBox(8, AppIcons.create("search"), queryField, shortcut);
         searchControl.getStyleClass().add("library-search-control");
         searchControl.setAlignment(Pos.CENTER_LEFT);
         queryField.getStyleClass().add("library-search-input");
-        queryField.setPrefWidth(280);
         queryField.setMinWidth(90);
         HBox.setHgrow(searchControl, Priority.ALWAYS);
 
-        MenuButton overflow = new MenuButton("", AppIcons.create("more"));
-        overflow.getStyleClass().add("nav-more");
-        overflow.getItems().setAll(
+        overflowButton = new MenuButton("", AppIcons.create("more"));
+        overflowButton.getStyleClass().add("nav-more");
+        overflowButton.getItems().setAll(
             commandItem("New entry", "add"),
             commandItem("Import files...", "import"),
             commandItem("From conversation", "conversation-action"),
@@ -297,19 +314,40 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
             commandItem("Toggle favorite", "favorite"),
             commandItem("Archive or restore", "archive"),
             commandItem("Delete selected", "delete"));
-        overflow.setAccessibleText("More library actions");
-        FocusSupport.install(overflow, "More library actions");
+        overflowButton.setAccessibleText("More library actions");
+        overflowButton.setTooltip(new Tooltip("More library actions"));
+        FocusSupport.install(overflowButton, "More library actions");
 
         newItemButton = libraryButton("Add", "primary-button", "add");
         newItemButton.setGraphic(AppIcons.create("plus"));
         newItemButton.setAccessibleText("Add knowledge");
+        newItemButton.setTooltip(new Tooltip("Add knowledge"));
         FocusSupport.install(newItemButton, "Add knowledge");
 
-        HBox header = new HBox(8, title, Ui.spacer(), searchControl, narrowFilterChoice,
-            sortChoice, overflow, newItemButton);
-        header.getStyleClass().add("library-header");
-        header.setAlignment(Pos.CENTER_LEFT);
-        return header;
+        narrowFilterChoice.setTooltip(new Tooltip("Filter knowledge entries"));
+        sortChoice.setTooltip(new Tooltip("Sort knowledge entries"));
+
+        headerRow.getStyleClass().add("library-header");
+        headerRow.setAlignment(Pos.CENTER_LEFT);
+        headerFlow.getStyleClass().add("library-header");
+        headerFlow.setAlignment(Pos.CENTER_LEFT);
+        headerSlot.getChildren().setAll(headerRow);
+        applyHeaderLayout(false);
+        return headerSlot;
+    }
+
+    private void applyHeaderLayout(boolean narrow) {
+        headerRow.getChildren().clear();
+        headerFlow.getChildren().clear();
+        if (narrow) {
+            headerFlow.getChildren().addAll(headerTitle, searchControl, narrowFilterChoice,
+                sortChoice, overflowButton, newItemButton);
+            headerSlot.getChildren().setAll(headerFlow);
+        } else {
+            headerRow.getChildren().addAll(headerTitle, Ui.spacer(), searchControl,
+                narrowFilterChoice, sortChoice, overflowButton, newItemButton);
+            headerSlot.getChildren().setAll(headerRow);
+        }
     }
 
     private HBox buildWorkspaceToolbar() {
@@ -349,6 +387,51 @@ public final class LibraryView implements LibraryBackground.ErrorSink,
         results.getStyleClass().add("library-results");
         VBox.setVgrow(page.tableStack(), Priority.ALWAYS);
         return results;
+    }
+
+    /** Reflows the header and the editor rail for the current workspace width. */
+    private void applyWidth(double width) {
+        narrowLayout = width > 0 && width < NARROW_WIDTH;
+        editor.setCompact(narrowLayout);
+        if (!headerReady || headerNarrow != narrowLayout) {
+            headerReady = true;
+            headerNarrow = narrowLayout;
+            applyHeaderLayout(narrowLayout);
+        }
+        updateColumns();
+    }
+
+    private void updateColumns() {
+        boolean takeover = narrowLayout && editor.isVisible();
+        if (railTakeover != null && railTakeover.booleanValue() == takeover) {
+            return;
+        }
+        railTakeover = Boolean.valueOf(takeover);
+        columns.getChildren().clear();
+        if (takeover) {
+            // Narrow: the editor replaces the list instead of squeezing beside it.
+            columns.getChildren().add(editor.rail());
+            HBox.setHgrow(editor.rail(), Priority.ALWAYS);
+        } else {
+            columns.getChildren().add(mainWorkspace);
+            columns.getChildren().add(editor.rail());
+            HBox.setHgrow(mainWorkspace, Priority.ALWAYS);
+            HBox.setHgrow(editor.rail(), Priority.NEVER);
+        }
+    }
+
+    private final class WidthListener implements ChangeListener<Number> {
+        public void changed(ObservableValue<? extends Number> source,
+                            Number oldWidth, Number newWidth) {
+            applyWidth(newWidth.doubleValue());
+        }
+    }
+
+    private final class RailVisibilityListener implements ChangeListener<Boolean> {
+        public void changed(ObservableValue<? extends Boolean> source,
+                            Boolean oldValue, Boolean newValue) {
+            updateColumns();
+        }
     }
 
     public void applyFilter(String filter, boolean favoriteOnly, boolean archiveOnly,

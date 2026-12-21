@@ -16,6 +16,7 @@ import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.theme.ThemeManager;
 import javafx.application.Platform;
@@ -27,6 +28,7 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.AccessibleRole;
@@ -43,6 +45,7 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
@@ -190,9 +193,11 @@ public final class EditView {
     private SectionCard createHeaderCard() {
         VBox body = new VBox(12);
 
-        HBox projectBar = new HBox(8);
+        FlowPane projectBar = new FlowPane();
+        projectBar.setHgap(8);
+        projectBar.setVgap(6);
+        projectBar.setAlignment(Pos.CENTER_LEFT);
         projectBox.setMinWidth(160);
-        HBox.setHgrow(projectBox, Priority.SOMETIMES);
         projectBar.getChildren().add(fieldLabel("Project", projectBox));
         projectBar.getChildren().add(projectBox);
         projectBar.getChildren().add(Ui.button("New", "ghost-button",
@@ -519,13 +524,7 @@ public final class EditView {
     }
 
     private String clip(String text, int limit) {
-        if (text == null) {
-            return "";
-        }
-        if (text.length() <= limit) {
-            return text;
-        }
-        return text.substring(0, limit) + "...";
+        return TextFormat.truncate(text, limit);
     }
 
     private class WidthListener implements ChangeListener<Number> {

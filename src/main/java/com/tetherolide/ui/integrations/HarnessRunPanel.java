@@ -7,6 +7,7 @@ import com.tetherolide.harness.HarnessListener;
 import com.tetherolide.policy.ErrorText;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import java.util.ArrayList;
 import java.util.List;
@@ -273,9 +274,7 @@ public final class HarnessRunPanel {
 
         public void onEvent(String method, String payloadJson) {
             String safe = ErrorText.safe(payloadJson, "(payload withheld)");
-            if (safe.length() > MAX_EVENT_CHARS) {
-                safe = safe.substring(0, MAX_EVENT_CHARS) + "...";
-            }
+            safe = TextFormat.truncate(safe, MAX_EVENT_CHARS);
             append("event " + method + ": " + safe + "\n");
         }
 

@@ -62,7 +62,7 @@ class LibraryTextTest {
     @Test
     void sortIndicatorMarksOnlyTheActiveColumn() {
         Assertions.assertEquals("", LibraryText.sortIndicator("title", "updated", true));
-        Assertions.assertEquals("▲", LibraryText.sortIndicator("title", "title", true));
-        Assertions.assertEquals("▼", LibraryText.sortIndicator("updated", "updated", false));
+        Assertions.assertEquals("↑", LibraryText.sortIndicator("title", "title", true));
+        Assertions.assertEquals("↓", LibraryText.sortIndicator("updated", "updated", false));
     }
 }

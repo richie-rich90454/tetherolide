@@ -89,10 +89,15 @@ final class SettingsRows {
         HBox row = new HBox();
         row.getStyleClass().add("settings-row");
         row.setAlignment(Pos.CENTER_LEFT);
+        row.setMinWidth(0);
         VBox text = new VBox();
         text.getStyleClass().add("settings-row-text");
+        text.setMinWidth(0);
         if (!labelNode.getStyleClass().contains("settings-row-label")) {
             labelNode.getStyleClass().add("settings-row-label");
+        }
+        if (labelNode instanceof Label) {
+            ((Label) labelNode).setWrapText(true);
         }
         text.getChildren().add(labelNode);
         if (description != null && description.length() > 0) {

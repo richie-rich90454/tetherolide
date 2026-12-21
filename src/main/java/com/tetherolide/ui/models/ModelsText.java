@@ -3,7 +3,7 @@ package com.tetherolide.ui.models;
 import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.provider.ProviderHealth;
-import java.time.Instant;
+import com.tetherolide.ui.components.TextFormat;
 import java.util.ArrayList;
 import java.util.UUID;
 
@@ -133,7 +133,7 @@ final class ModelsText {
         if (epochMillis <= 0L) {
             return "never";
         }
-        return Instant.ofEpochMilli(epochMillis).toString();
+        return TextFormat.dateTime(epochMillis);
     }
 
     static UUID accountId(String value) {

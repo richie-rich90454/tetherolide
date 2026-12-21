@@ -10,10 +10,9 @@ import com.tetherolide.diagnostics.SelfTestStatus;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.PageHeader;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -187,7 +186,9 @@ public class DiagnosticsView {
     private HBox metricRow(String captionText, Label value) {
         Label caption = new Label(captionText);
         caption.getStyleClass().add("metric-caption");
-        caption.setMinWidth(150);
+        caption.setWrapText(true);
+        caption.setMinWidth(0);
+        caption.setPrefWidth(150);
         value.getStyleClass().add("metric-value");
         value.setWrapText(true);
         value.setMaxWidth(Double.MAX_VALUE);
@@ -305,7 +306,7 @@ public class DiagnosticsView {
 
     private void markFresh() {
         freshness.getStyleClass().remove("status-error");
-        freshness.setText("Updated " + new SimpleDateFormat("HH:mm:ss").format(new Date()));
+        freshness.setText("Updated " + TextFormat.time(System.currentTimeMillis()));
     }
 
     private void showFreshnessError(String message) {
@@ -338,7 +339,7 @@ public class DiagnosticsView {
         agentValue.setText(Integer.toString(snapshot.getActiveAgents()));
         databaseValue.setText(snapshot.isDatabaseHealthy() ? "Healthy" : "Unavailable");
         setTone(databaseValue, snapshot.isDatabaseHealthy() ? "metric-ok" : "metric-error");
-        cacheValue.setText(String.format("%.1f%%", snapshot.getCacheHitRate() * 100.0));
+        cacheValue.setText(TextFormat.percent(snapshot.getCacheHitRate()));
         uptimeValue.setText((snapshot.getUptimeMillis() / 1000) + " s");
         providerValue.setText(Integer.toString(snapshot.getProviderAccountCount()));
         modelValue.setText(Integer.toString(snapshot.getDiscoveredModelCount()));

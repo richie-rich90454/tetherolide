@@ -6,6 +6,7 @@ import com.tetherolide.mcp.McpResourceTemplateInfo;
 import com.tetherolide.mcp.McpServerConfig;
 import com.tetherolide.mcp.McpServerStatus;
 import com.tetherolide.mcp.McpToolInfo;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import java.util.List;
 import javafx.scene.control.Label;
@@ -145,12 +146,6 @@ final class McpDetailRenderer {
     }
 
     static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        if (value.length() <= max) {
-            return value;
-        }
-        return value.substring(0, max) + "...";
+        return TextFormat.truncate(value, max);
     }
 }

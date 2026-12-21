@@ -4,9 +4,8 @@ import com.tetherolide.domain.ModelCapabilities;
 import com.tetherolide.domain.ModelDescriptor;
 import com.tetherolide.domain.ProviderAccount;
 import com.tetherolide.provider.ProviderHealth;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
+import com.tetherolide.ui.components.TextFormat;
+import java.util.Locale;
 
 /**
  * Pure text helpers for the Providers view: account rows, model columns,
@@ -120,10 +119,7 @@ final class ProviderRows {
         if (count == 0) {
             return "no models";
         }
-        if (count == 1) {
-            return "1 model";
-        }
-        return count + " models";
+        return TextFormat.plural(count, "model", "models");
     }
 
     /** Comma-separated capability names, or "text" when nothing extra is known. */
@@ -189,7 +185,7 @@ final class ProviderRows {
         if ("unavailable".equals(status)) {
             return "Unavailable";
         }
-        return status.substring(0, 1).toUpperCase() + status.substring(1);
+        return status.substring(0, 1).toUpperCase(Locale.ROOT) + status.substring(1);
     }
 
     /** Case-insensitive match across the model id, provider, capabilities and availability. */
@@ -308,7 +304,6 @@ final class ProviderRows {
         if (millis <= 0) {
             return "";
         }
-        DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-        return format.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+        return TextFormat.dateTime(millis);
     }
 }

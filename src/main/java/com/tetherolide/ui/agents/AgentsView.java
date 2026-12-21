@@ -16,6 +16,7 @@ import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.DesignTokens;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import java.util.ArrayList;
 import java.util.List;
@@ -322,12 +323,12 @@ public final class AgentsView {
             && value != AgentState.CANCELLED;
     }
 
-    /** ISO-8601 timestamp for a stored millisecond value, or a not-recorded label. */
+    /** Local date and time for a stored millisecond value, or a not-recorded label. */
     static String timestampLabel(long epochMillis) {
         if (epochMillis <= 0L) {
             return "not recorded";
         }
-        return java.time.Instant.ofEpochMilli(epochMillis).toString();
+        return TextFormat.dateTime(epochMillis);
     }
 
     /** One-line preview that never grows past the event pane width. */
@@ -336,10 +337,7 @@ public final class AgentsView {
             return "";
         }
         String single = raw.replace('\n', ' ').replace('\r', ' ');
-        if (single.length() <= PAYLOAD_PREVIEW) {
-            return single;
-        }
-        return single.substring(0, PAYLOAD_PREVIEW) + "...";
+        return TextFormat.truncate(single, PAYLOAD_PREVIEW);
     }
 
     private static String failureText(Exception error) {

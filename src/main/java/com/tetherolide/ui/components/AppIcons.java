@@ -6,9 +6,13 @@ import javafx.scene.shape.Circle;
 import javafx.scene.shape.Line;
 import javafx.scene.shape.Polygon;
 import javafx.scene.shape.Rectangle;
+import javafx.scene.transform.Scale;
 
 /** Small original line icons drawn with JavaFX shapes, so no renderer or font is required. */
 public final class AppIcons {
+
+    /** Coordinate space the bundled SVG files are authored in. */
+    private static final double SVG_UNITS = 24.0;
 
     private AppIcons() {
     }
@@ -21,6 +25,9 @@ public final class AppIcons {
         if (!drawn) {
             Group svg = com.tetherolide.ui.icons.SvgIconLoader.create(name);
             if (svg != null) {
+                // SVG icons are 24-unit artwork; match the 20-unit hand-drawn set.
+                double scale = DesignTokens.ICON_LARGE / SVG_UNITS;
+                svg.getTransforms().add(new Scale(scale, scale));
                 return svg;
             }
             group.getChildren().add(outline(4, 4, 12, 12));

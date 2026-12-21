@@ -6,6 +6,7 @@ import com.tetherolide.storage.ConversationRepository;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.DesignTokens;
 import com.tetherolide.ui.components.PageHeader;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.usage.UsageAggregator;
 import com.tetherolide.usage.UsageBucket;
@@ -252,8 +253,8 @@ public final class UsageView {
         fillTable(providerTable, summary.getByProvider());
         fillTable(conversationTable, summary.getByConversation());
         UsageBucket totals = summary.getTotals();
-        Ui.setStatus(usageStatus, totals.getRequests() + " requests, "
-            + totals.getTotalTokens() + " tokens, " + totals.getCachedTokens()
+        Ui.setStatus(usageStatus, TextFormat.plural(totals.getRequests(), "request", "requests")
+            + ", " + totals.getTotalTokens() + " tokens, " + totals.getCachedTokens()
             + " cached, " + totals.getUncachedTokens() + " uncached, "
             + totals.getCompletionTokens() + " completion.");
         exportCsvItem.setDisable(false);
@@ -292,14 +293,7 @@ public final class UsageView {
 
     /** Formats a 0..1 ratio as one-decimal percent; clamped so bad input stays honest. */
     static String percent(double ratio) {
-        double bounded = ratio;
-        if (Double.isNaN(bounded) || bounded < 0.0) {
-            bounded = 0.0;
-        }
-        if (bounded > 1.0) {
-            bounded = 1.0;
-        }
-        return String.format(Locale.ROOT, "%.1f%%", bounded * 100.0);
+        return TextFormat.percent(ratio);
     }
 
     private static TableView<UsageBucket> bucketTable(String nameColumn, String accessibleText) {

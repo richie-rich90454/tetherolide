@@ -23,6 +23,7 @@ import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.EmptyState;
 import com.tetherolide.ui.components.PageHeader;
 import com.tetherolide.ui.components.SectionCard;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import javafx.application.Platform;
@@ -557,7 +558,7 @@ final class ModelsTasks {
 
     private static String shorten(String raw) {
         String single = raw.replace('\n', ' ');
-        return single.length() > 120 ? single.substring(0, 120) + "..." : single;
+        return TextFormat.truncate(single, 120);
     }
 
     class AddManualModelHandler implements EventHandler<ActionEvent> {

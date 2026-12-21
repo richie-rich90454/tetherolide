@@ -1,9 +1,7 @@
 package com.tetherolide.ui.notifications;
 
 import com.tetherolide.ui.accessibility.FocusSupport;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
+import com.tetherolide.ui.components.TextFormat;
 import java.util.List;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -33,8 +31,6 @@ import javafx.scene.shape.Line;
  */
 public final class NotificationBell {
 
-    private static final DateTimeFormatter TIME_FORMAT =
-        DateTimeFormatter.ofPattern("HH:mm");
     private static final int POPUP_WIDTH = 320;
 
     private final NotificationCenter center;
@@ -116,8 +112,7 @@ public final class NotificationBell {
             box.getChildren().add(detail);
         }
 
-        String meta = TIME_FORMAT.format(
-            Instant.ofEpochMilli(entry.getTimestamp()).atZone(ZoneId.systemDefault()));
+        String meta = TextFormat.time(entry.getTimestamp());
         if (entry.hasWorkspace()) {
             meta = entry.getWorkspace() + " - " + meta;
         }

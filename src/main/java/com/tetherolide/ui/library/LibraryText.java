@@ -1,11 +1,8 @@
 package com.tetherolide.ui.library;
 
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
+import com.tetherolide.ui.components.TextFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 
 /** Small text helpers shared by the library widgets. */
 final class LibraryText {
@@ -44,8 +41,7 @@ final class LibraryText {
         if (timestamp <= 0) {
             return "—";
         }
-        DateFormat format = new SimpleDateFormat("MMM d, yyyy", Locale.getDefault());
-        return format.format(new Date(timestamp));
+        return TextFormat.date(timestamp);
     }
 
     /** True when two field values mean the same text, ignoring surrounding space. */
@@ -70,7 +66,7 @@ final class LibraryText {
         if (columnKey == null || !columnKey.equals(activeSort)) {
             return "";
         }
-        return ascending ? "▲" : "▼";
+        return ascending ? "↑" : "↓";
     }
 
     static String makeTitle(String text, String role) {
@@ -78,6 +74,6 @@ final class LibraryText {
             return role == null || role.length() == 0 ? "Conversation message" : role + " message";
         }
         String firstLine = text.trim().split("\\R", 2)[0].trim();
-        return firstLine.length() > 68 ? firstLine.substring(0, 65) + "..." : firstLine;
+        return TextFormat.truncate(firstLine, 65);
     }
 }

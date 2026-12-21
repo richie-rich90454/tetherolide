@@ -70,6 +70,19 @@ final class LibraryEditor {
         return rail;
     }
 
+    private boolean compact;
+
+    /** Narrows the rail to a full-width column when the workspace is stacked. */
+    void setCompact(boolean value) {
+        if (compact == value) {
+            return;
+        }
+        compact = value;
+        rail.setMinWidth(value ? 0 : 280);
+        rail.setPrefWidth(value ? 0 : 320);
+        rail.setMaxWidth(value ? Double.MAX_VALUE : 360);
+    }
+
     boolean isVisible() {
         return rail.isVisible();
     }

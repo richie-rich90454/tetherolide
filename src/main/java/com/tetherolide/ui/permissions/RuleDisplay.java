@@ -1,6 +1,7 @@
 package com.tetherolide.ui.permissions;
 
 import com.tetherolide.policy.PermissionRule;
+import com.tetherolide.ui.components.TextFormat;
 
 /** Formats rules and audit lines for display. Audit text is reduced to one line. */
 public final class RuleDisplay {
@@ -37,10 +38,7 @@ public final class RuleDisplay {
             return "";
         }
         String line = raw.replace('\n', ' ').replace('\r', ' ');
-        if (line.length() > 400) {
-            return line.substring(0, 400) + "...";
-        }
-        return line;
+        return TextFormat.truncate(line, 400);
     }
 
     /** A short scope summary for the rule table: the dimensions that are not "*". */

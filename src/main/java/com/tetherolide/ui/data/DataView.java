@@ -6,6 +6,7 @@ import com.tetherolide.storage.BackupScheduler;
 import com.tetherolide.storage.BackupService;
 import com.tetherolide.ui.accessibility.FocusSupport;
 import com.tetherolide.ui.components.PageHeader;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import com.tetherolide.ui.components.UiThreadFactory;
 import com.tetherolide.ui.theme.ThemeManager;
@@ -44,11 +45,9 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -273,7 +272,7 @@ public class DataView {
     }
 
     static String formatTime(long millis) {
-        return new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date(millis));
+        return TextFormat.dateTime(millis);
     }
 
     static String formatSize(long bytes) {

@@ -16,11 +16,14 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.TitledPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import java.util.ArrayList;
@@ -159,6 +162,11 @@ final class LibrarySidebar {
 
     private Button navButton(String name, String icon, Label count, final Runnable action) {
         Label caption = new Label(name);
+        caption.setTextOverrun(OverrunStyle.ELLIPSIS);
+        caption.setMaxWidth(Double.MAX_VALUE);
+        caption.setMinWidth(0);
+        HBox.setHgrow(caption, Priority.ALWAYS);
+        Tooltip.install(caption, new Tooltip(name));
         HBox graphic = new HBox(8, AppIcons.create(icon), caption);
         if (count != null) {
             count.getStyleClass().add("badge");

@@ -6,6 +6,7 @@ import com.tetherolide.knowledge.KnowledgeCollectionRepository;
 import com.tetherolide.knowledge.KnowledgeItem;
 import com.tetherolide.search.SearchHit;
 import com.tetherolide.ui.accessibility.FocusSupport;
+import com.tetherolide.ui.components.TextFormat;
 import com.tetherolide.ui.components.Ui;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -191,7 +192,8 @@ final class LibraryPageController implements LibraryRefreshTask.Host {
         knowledgeTable.rows().clear();
         currentResultCount = visibleHits.size();
         pageStatus.setText(visibleHits.isEmpty() ? "No matching messages"
-            : "Page " + (offset / PAGE_SIZE + 1) + " · " + visibleHits.size() + " messages");
+            : "Page " + (offset / PAGE_SIZE + 1) + " · "
+                + TextFormat.plural(visibleHits.size(), "message", "messages"));
         previousButton.setDisable(offset <= 0);
         nextButton.setDisable(!hasMore);
         host.clearStatus();
