@@ -313,6 +313,7 @@ public class PermissionsSection {
 
     private Node fieldForRuleProblem(String problem) {
         if (problem == null) {
+            // why: no problem means there is no field to point at.
             return null;
         }
         if (problem.indexOf("Priority") >= 0) {
@@ -327,6 +328,7 @@ public class PermissionsSection {
         if (problem.indexOf("at least one") >= 0) {
             return toolField;
         }
+        // why: the problem text names no known field; show it without field help.
         return null;
     }
 

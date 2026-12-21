@@ -135,6 +135,7 @@ final class ProviderFormController {
             case ProviderRows.FIELD_REDIRECT_URI:
                 return view.redirectUriField;
             default:
+                // why: unknown field code; the message is shown without field help.
                 return null;
         }
     }

@@ -334,6 +334,7 @@ public final class ModelsView {
                 }
             }
         }
+        // why: nothing under this parent can take focus.
         return null;
     }
 

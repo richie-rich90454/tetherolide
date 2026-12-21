@@ -79,6 +79,7 @@ final class CollectionCounts {
 
     private static UUID uuid(byte[] value) {
         if (value == null || value.length != 16) {
+            // why: a malformed or missing id cannot name a collection, so its row is skipped.
             return null;
         }
         ByteBuffer buffer = ByteBuffer.wrap(value);
